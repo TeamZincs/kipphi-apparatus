@@ -4199,13 +4199,95 @@ export function sameValuePartner(
 export function draggedNodes<Node>(
     selected: Node,
     group: Iterable<Node> | null,
-    partner: Node | null,
+    partner: Node | Node[] | null,
 ): Node[] {
     if (group) return [...group];
 
-    if (partner && partner !== selected) return [selected, partner];
+    const partners =
+        partner === null || partner === undefined
+            ? []
+            : Array.isArray(partner)
+              ? partner
+              : [partner];
+    const out: Node[] = [selected];
 
-    return [selected];
+    for (const item of partners) {
+        if (item !== selected && !out.includes(item)) out.push(item);
+    }
+
+    return out;
+}
+
+/**
+ * 从 `node` 出发，沿**连续同值的背靠背交界**收集整串节点（含自己）。
+ *
+ * 链是 `start₁ → end₁ → start₂ → end₂ …`，交界是 `endₖ ↔ startₖ₊₁`。
+ * 只在交界两侧同值时才连着走 —— 断开的交界就是链的尽头。
+ *
+ * 用途：紫节点模式开着时，拖任意一个节点都要带上整串（"拖全体背靠背节点对"），
+ * 而不是只带交界那一个。只带一个的话，拖动过程中链上其余交界会裂开。
+ */
+export function sameValueChain(
+    node: EventStartNode<number> | EventEndNode<number>,
+): Array<EventStartNode<number> | EventEndNode<number>> {
+    const out = new Set<EventStartNode<number> | EventEndNode<number>>();
+
+    out.add(node);
+
+    /**
+     * 交界两侧是不是同值的一对。
+     *
+     * 两个 `instanceof` 顺带把 `HEAD` / `TAIL` 哨兵挡掉了 —— 它们不是
+     * `EventStartNode` / `EventEndNode` 的实例。
+     */
+    const linked = (end: any, start: any): boolean => {
+        if (!(end instanceof EventEndNode)) return false;
+        if (!(start instanceof EventStartNode)) return false;
+
+        return end.value === start.value;
+    };
+
+    // `node` 参与的那个交界：start 看左边，end 看右边
+    const originEnd: any =
+        node instanceof EventStartNode ? node.previous : node;
+    const originStart: any =
+        node instanceof EventStartNode ? node : node.next;
+
+    // 向右走到链尾
+    let end = originEnd;
+    let start = originStart;
+
+    while (linked(end, start)) {
+        out.add(end);
+        out.add(start);
+
+        const nextEnd = start?.next;
+        const nextStart = nextEnd?.next;
+
+        if (!nextEnd || !nextStart) break;
+
+        end = nextEnd;
+        start = nextStart;
+    }
+
+    // 向左走到链头
+    end = originEnd;
+    start = originStart;
+
+    while (linked(end, start)) {
+        out.add(end);
+        out.add(start);
+
+        const prevStart = end?.previous;
+        const prevEnd = prevStart?.previous;
+
+        if (!prevStart || !prevEnd) break;
+
+        end = prevEnd;
+        start = prevStart;
+    }
+
+    return [...out];
 }
 
 export class NumericEventCurveEditor extends EventSequenceEditor<number> {
@@ -4669,23 +4751,20 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         /*
          * 这次拖动要动哪些节点。
          *
-         * 伙伴**只看开关本身**（`sameValueLinked`），不看 `linkedDrag` ——
-         * 那个是按下时算好缓存的，只在 `mouseDown` 的 select 分支里重置；
-         * 触摸拖动、或从别的状态进来时会残留上一轮的 `true`，于是"没开绑定
-         * 也一直带着伙伴"。
+         * 紫节点模式开着 → **整串**背靠背的同值节点一起走（拖蓝拖红都一样），
+         * 不只是交界那一个：只带一个的话，链上其余交界会在拖动过程中裂开。
          *
-         * 开关关着就只画被拖的那个。
+         * 看开关本身（`sameValueLinked`）而不是 `linkedDrag` —— 后者是按下时
+         * 算好缓存的，触摸拖动会残留上一轮的值。
          */
         const partner = this.sameValueLinked
-            ? sameValuePartner(
-                  selected as EventStartNode<number> | EventEndNode<number>,
-              )
+            ? sameValueChain(selected as any)
             : null;
 
         for (const node of draggedNodes(
             selected as EventStartNode<any>,
             this.dragGroupStart ? this.dragGroupStart.keys() : null,
-            partner as EventStartNode<any> | null,
+            partner as any,
         )) {
             const start = entries.get(node);
 
@@ -4791,21 +4870,62 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                     this.selectedNode = snode.target;
 
                     /*
-                     * 多选联动：按下的节点在框选集合里 → 整批一起拖。
+                     * 多选联动：按下的节点属于框选集合 → 整批一起拖。
                      * 记每个节点**自己的**起点值，之后加同一个偏移。
+                     *
+                     * `nodesSelection` 只装开始节点，所以拖**结束节点**时不能
+                     * 直接 `has` —— 要看它配对的开始节点在不在集合里。
+                     *
+                     * 命中之后，每个开始节点左边的**背靠背结束节点**（交界处
+                     * 那个）也要进组：只拖 start 的话交界处会裂开。
+                     * 这里按几何关系取（`previous`），不看值是否相同 ——
+                     * 同值才联动是紫节点模式的事，另一条路径。
                      */
+                    const owner =
+                        this.selectedNode instanceof EventStartNode
+                            ? this.selectedNode
+                            : (this.selectedNode as EventEndNode<any>).previous;
+
                     this.dragGroupStart =
                         this.nodesSelection.size > 1 &&
-                        this.nodesSelection.has(this.selectedNode as any)
-                            ? new Map(
-                                  [...this.nodesSelection].map((node) => [
-                                      node,
-                                      {
-                                          value: (node as any).value as number,
-                                          beats: TC.toBeats((node as any).time),
-                                      },
-                                  ]),
-                              )
+                        owner instanceof EventStartNode &&
+                        this.nodesSelection.has(owner as any)
+                            ? (new Map(
+                                  [...this.nodesSelection].flatMap((node) => {
+                                      const entries: Array<
+                                          [any, { value: number; beats: number }]
+                                      > = [
+                                          [
+                                              node,
+                                              {
+                                                  value: (node as any).value as number,
+                                                  beats: TC.toBeats((node as any).time),
+                                              },
+                                          ],
+                                      ];
+                                      /*
+                                       * 交界处那个 end **只在紫节点模式下**才带。
+                                       *
+                                       * 无条件带的话，普通多选拖动也会牵连上一段的
+                                       * 结束节点 —— 看起来就是"没开绑定也连成一片"。
+                                       */
+                                      const partner = this.sameValueLinked
+                                          ? (node as any).previous
+                                          : null;
+
+                                      if (partner && partner.type !== NodeType.HEAD) {
+                                          entries.push([
+                                              partner,
+                                              {
+                                                  value: partner.value as number,
+                                                  beats: TC.toBeats(partner.time),
+                                              },
+                                          ]);
+                                      }
+
+                                      return entries;
+                                  }),
+                              ) as any)
                             : null;
                     /*
                      * 背靠背联动**不在这里缓存**。
