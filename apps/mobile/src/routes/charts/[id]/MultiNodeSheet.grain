@@ -8,15 +8,17 @@
      * `time` 走 `EventNodePairTimeChangeOperation` —— 它内部会找背靠背的
      * 另一个节点，整对一起移动。
      */
-    import { Op, type TimeT } from "kipphi";
+    import { NodeType, Op, TC, type TimeT } from "kipphi";
 
     import CodeField from "@kpa/ui/CodeField.grain";
+    import Segmented from "@kpa/ui/Segmented.grain";
     import {
         compileExpression,
         EXPRESSION_HELP,
         type ExpressionEvaluator
     } from "#/expression";
-    import { operationList, refreshAll } from "#/store";
+    import { _ } from "#/i18n";
+    import { operationList, refreshAll } from "./store";
 
     let { nodes, onclose } = $props<{
         nodes: any[];
@@ -30,6 +32,57 @@
     let field = $state<Field>("value");
     /** 表达式（`val` = 当前值 / 时刻，`node` = 节点对象） */
     let code = $state("val");
+
+    /*
+     * 框选只装**开始节点**（蓝），所以"批量改哪几个"要再选一次：
+     *
+     *   · start       —— 只改这些开始节点；
+     *   · end         —— 改它们各自配对的结束节点（红）；
+     *   · back-to-back —— 交界处成对：前一个 `end` + 这一个 `start`；
+     *   · face-to-face —— 段内成对：这个 `start` + 它自己的 `end`。
+     */
+    const START_END_KEYS = ["start", "end", "back-to-back", "face-to-face"] as const;
+
+    /** `Segmented` 只吃数字，这里用下标当值 */
+    let startEnd = $state(0);
+
+    /** 按当前模式挑出真正要改的节点 */
+    function pickedNodes(): any[] {
+        const startEndOption = START_END_KEYS[startEnd] ?? "start";
+        const sorted = [...nodes].sort((a, b) => (TC.gt(a.time, b.time) ? 1 : -1));
+
+        if (startEndOption === "end") {
+            return sorted
+                .map((node) => node.next)
+                .filter((node) => node.type === NodeType.MIDDLE);
+        }
+
+        if (startEndOption === "back-to-back") {
+            const out: any[] = [];
+            const first = sorted[0];
+
+            if (first && first.previous.type !== NodeType.HEAD) out.push(first.previous);
+            if (first) out.push(first);
+
+            for (let index = 1; index < sorted.length; index += 1) {
+                const node = sorted[index];
+
+                out.push(node.previous, node);
+            }
+
+            return out.filter((node) => node.type !== NodeType.HEAD);
+        }
+
+        if (startEndOption === "face-to-face") {
+            const out: any[] = [];
+
+            for (const node of sorted) out.push(node, node.next);
+
+            return out.filter((node) => node.type !== NodeType.TAIL);
+        }
+
+        return sorted;
+    }
 
     function apply(): void {
         if (!operationList || !nodes.length) return;
@@ -47,7 +100,7 @@
 
         const operations: Op.Operation[] = [];
 
-        for (const node of nodes) {
+        for (const node of pickedNodes()) {
             try {
                 operations.push(
                     field === "value"
@@ -78,6 +131,20 @@
         <span class="title">{nodes.length} 个节点</span>
         <button class="done" onclick={onclose}>关闭</button>
     </header>
+
+    <div class="field column">
+        <span>{_("main.multiNode.each")}</span>
+        <Segmented
+            variant="plain"
+            options={[
+                [0, _("main.multiNode.start")],
+                [1, _("main.multiNode.end")],
+                [2, _("main.multiNode.backToBack")],
+                [3, _("main.multiNode.faceToFace")]
+            ]}
+            bind:value={startEnd}
+        />
+    </div>
 
     <div class="field">
         <span>字段</span>
