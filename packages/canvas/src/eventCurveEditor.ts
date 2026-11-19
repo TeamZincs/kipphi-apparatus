@@ -4787,6 +4787,39 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             });
         }
 
+        /*
+         * 和 `EventNodesBatchTimeChangeOperation` 用同一套校验：
+         * **点与点** —— 目标时刻上有没有"不跟着走"的 start 节点。
+         *
+         * 不通过就不画 ghost，也不产生操作（松手时 `dragGhost` 为 null 直接返回）。
+         * 这样预览和实际行为一致：看见能落，松手就一定落得下去。
+         */
+        const movingNodes = new Set([...ghost.keys()]);
+
+        for (const [node, target] of ghost) {
+            // 时刻没动的节点（同值伙伴）不参与位置冲突
+            if (Math.abs(target.beats - TC.toBeats(node.time)) < 1e-9) continue;
+
+            let cursor: any = this.target?.head?.next ?? null;
+
+            while (cursor && cursor.type !== NodeType.TAIL) {
+                if (
+                    cursor instanceof EventStartNode &&
+                    !movingNodes.has(cursor) &&
+                    cursor !== node &&
+                    !cursor.isLastStart() &&
+                    Math.abs(TC.toBeats(cursor.time) - target.beats) < 1e-9
+                ) {
+                    // 目标时刻撞上一个不会移动的 start
+                    this.dragGhost = null;
+
+                    return;
+                }
+
+                cursor = cursor.next?.next ?? null;
+            }
+        }
+
         this.dragGhost = ghost;
     }
 
@@ -4820,24 +4853,42 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         const entries = [...ghost].sort((a, b) => b[1].beats - a[1].beats);
         const operations: O.Operation[] = [];
 
+        /*
+         * 时刻变更走**批量**操作：选中的节点步调一致地平移。
+         *
+         * 原来每个节点各发一条 `EventNodePairTimeChangeOperation`，它在构造期
+         * 只看"目标位置有没有节点" —— 批量拖动时那个节点往往正是同批稍后会被
+         * 移走的，于是互相误判 `ineffective`。批量操作把同批节点从冲突里排除。
+         *
+         * 只改值（不移动时刻）的节点仍走单独的值操作。
+         */
+        const moving = [...movable].map((node) => ({
+          node,
+          target: ghost.get(node as EventStartNode<any>),
+        })).filter((item): item is { node: EventStartNode<any>, target: { value: number; beats: number } } =>
+          !!item.target && TC.toBeats(item.node.time) !== item.target.beats,
+        );
+
         for (const [node, target] of entries) {
-            operations.push(
-                new O.EventNodeValueChangeOperation(node, target.value),
-            );
+          operations.push(
+          new O.EventNodeValueChangeOperation(node, target.value),
+          );
+        }
 
-            if (!movable.has(node)) continue;
+        // 用第一条算统一 delta；批量拖动本来就是所有节点挪同样的距离
+        if (moving.length > 0) {
+          const first = moving[0]!;
 
-            operations.push(
-                new O.EventNodePairTimeChangeOperation(node, [
-                    target.beats,
-                    0,
-                    1,
-                ]),
-            );
+          operations.push(
+          new O.EventNodesBatchTimeChangeOperation(
+          moving.map((item) => item.node),
+          [first.target.beats - TC.toBeats(first.node.time), 0, 1] as any,
+          ),
+          );
         }
 
         if (operations.length > 0) {
-            this.operationList.do(new O.ComplexOperation(...operations));
+          this.operationList.do(new O.ComplexOperation(...operations));
         }
     }
     downHandler(event: MouseEvent | TouchEvent) {
