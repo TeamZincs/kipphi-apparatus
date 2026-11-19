@@ -12,6 +12,7 @@
 
     import CodeField from "@kpa/ui/CodeField.grain";
     import Segmented from "@kpa/ui/Segmented.grain";
+    import TextField from "@kpa/ui/TextField.grain";
     import {
         compileExpression,
         EXPRESSION_HELP,
@@ -45,6 +46,48 @@
 
     /** `Segmented` 只吃数字，这里用下标当值 */
     let startEnd = $state(0);
+
+    /*
+     * 模板缓动封装：把选中的这一串节点压成一个"模板"，之后别处可以按名字引用。
+     *
+     * 至少两个节点 —— 一个节点封不出曲线。底层是
+     * `EncapsuleOperation.encapsule(lib, 序列, 节点集, 名字)`：删掉中间的节点、
+     * 给第一个换上模板求值器、把最后一个的值对上。
+     */
+    let templateName = $state("");
+
+    function encapsule(): void {
+        const name = templateName.trim();
+
+        if (!name || !operationList || nodes.length < 2) return;
+
+        const lib = operationList.chart.templateEasingLib;
+
+        if (lib.easings.has(name)) {
+            console.warn(_("main.events.templateNameOccupied"), name);
+
+            return;
+        }
+
+        const sequence = (nodes[0] as any)?.parentSeq;
+
+        if (!sequence) return;
+
+        try {
+            operationList.do(
+                Op.EncapsuleOperation.encapsule(
+                    lib,
+                    sequence,
+                    new Set(nodes) as any,
+                    name,
+                ) as any,
+            );
+            refreshAll();
+            onclose();
+        } catch (error) {
+            console.error("封装失败", error);
+        }
+    }
 
     /** 按当前模式挑出真正要改的节点 */
     function pickedNodes(): any[] {
@@ -166,6 +209,18 @@
     </div>
 
     <button class="apply" onclick={apply}>应用</button>
+
+    <div class="field">
+        <span>{_("main.events.encapsule")}</span>
+        <TextField
+            bind:value={templateName}
+            placeholder={_("main.events.templateName")}
+        />
+    </div>
+
+    <button class="apply" onclick={encapsule}>
+        {_("main.events.encapsule")}
+    </button>
 
     <p class="hint">
         {EXPRESSION_HELP}
