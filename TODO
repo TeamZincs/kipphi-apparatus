@@ -268,7 +268,7 @@
 | 35 | 模板缓动封装（追加7） | ✅ 旧实现在 `EventsSidebar.encapsule()`，已搬进两端 `MultiNodeSheet`：填模板名 → `Op.EncapsuleOperation.encapsule(lib, seq, nodes, name)` |
 | 36 | 缓动画布不反馈 audio（追加7） | ✅ 钩子是 `timescroll`：`easing` 类型不派发。两处都加了（外层 `EventSequenceEditors.scrollTimeBy`、子编辑器同名方法）—— 页面收到它才 `audio.currentTime +=` |
 | 37 | 两端基础组件进共享包 | ✅ 新建 `@kpa/ui`：BezierEditor / CodeField / EasingBox / NumField / Segmented / Switch / TextField 搬进去，删掉两端各一份的副本（`Segmented` 的 padding、`TextField` 的 `console.log` 早就漂了） |
-| 38 | 组件属性去 `{ get, set }` | 🟡 `Switch` / `Segmented` / `NumField` / `TextField` 已改成 `$bindable`（调用方零改动）；剩 `CodeField` / `EasingBox` / `BezierEditor`（后者有 `<script macro>` 拼字符串，面大） |
+| 38 | 组件属性去 `{ get, set }` | ✅ 七个基础组件全部走 `$bindable`（Switch / Segmented / NumField / TextField / CodeField / EasingBox / BezierEditor）；全仓 props 形状警告归零 |
 
 ### 建议实施顺序
 

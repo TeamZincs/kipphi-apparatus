@@ -16,8 +16,8 @@
      *   · 函数名（linear / ease / quad …）
      * 三种改法最终都落到同一个 id 上，互相保持同步。
      */
-    let { value } = $props<{
-        value: { get: () => number; set: (v: number) => void };
+    let { value = $bindable(0) } = $props<{
+        value?: number;
     }>();
 
     const EASE_OPTIONS: [number, string][] = [
@@ -29,14 +29,15 @@
     const EASE_KINDS = ["in", "out", "inout"] as const;
 
     /*
-     * 三段信息都做成**函数**，模板每次重算时从 `value.get()` 现读。
-     * 用 `$node` 又没给 `listen` 的话，外部改了 id 它不会重算，
-     * 方向 / 函数会停在旧值上。
+     * 三段信息都做成**函数**，模板每次重算时从 `value` 现读。
+     *
+     * `$bindable` 自己会接外部变化（`__binding$value.listen` 里重新赋值并
+     * 刷新用到它的属性），所以这里直接读本地变量就行。
      */
     const easeKind = (): string =>
-        easingArray[value.get()]?.easeType ?? "in";
+        easingArray[value]?.easeType ?? "in";
     const funcKind = (): string =>
-        easingArray[value.get()]?.funcType ?? "linear";
+        easingArray[value]?.funcType ?? "linear";
     const funcOptions = (): [number, string][] =>
         Object.keys(easingMap).map(
             (name, index) => [index, name] as [number, string]
@@ -47,7 +48,7 @@
         if (!Number.isInteger(id) || id < 0 || id >= easingArray.length) return;
         if (!(easingArray[id] instanceof Easing)) return;
 
-        value.set(id);
+        value = id;
     }
 
     function setEaseKind(kind: number): void {
@@ -76,7 +77,7 @@
         type="text"
         inputmode="numeric"
         bind:value={
-            get: () => (Number.isInteger(value.get()) ? String(value.get()) : ""),
+            get: () => (Number.isInteger(value) ? String(value) : ""),
             set: setId
         }
     />

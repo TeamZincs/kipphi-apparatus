@@ -201,9 +201,7 @@
     <div class="field column">
         <span>表达式</span>
         <CodeField
-            bind:value={get: () => code, set: (value: string) => {
-                code = value;
-            }}
+            bind:value={code}
             placeholder="val + 10"
         />
     </div>

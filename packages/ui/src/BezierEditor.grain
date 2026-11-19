@@ -8,11 +8,11 @@
         return [
             'get',
             ':',
-            `() => String(value.get()[${index}])`,
+            `() => String(value[${index}])`,
             ',',
             'set',
             ':',
-            `(v) => { const n = Number(v); if (!Number.isFinite(n)) return; const next = [...value.get()]; next[${index}] = n; value.set(next); }`
+            `(v) => { const n = Number(v); if (!Number.isFinite(n)) return; const next = [...value]; next[${index}] = n; value = next; }`
         ];
     }
 </script>
@@ -26,14 +26,9 @@
      * 值和桌面端一致：`[cp1x, cp1y, cp2x, cp2y]` 四元组，用绑定值传进来 ——
      * 画布拖动 / 输入框改值都走同一个 `set`，由调用方决定发什么操作。
      */
-    let { value } = $props<{
+    let { value = $bindable([0, 0, 1, 1]) } = $props<{
         /** `[cp1x, cp1y, cp2x, cp2y]` */
-        value: {
-            get: () => number[];
-            set: (v: number[]) => void;
-            /** 值由外部源驱动时由运行时接线（见 `ShellImpl.wireProps`） */
-            listen?: (update: () => void) => unknown;
-        };
+        value?: number[];
     }>();
 
     let container: HTMLDivElement | null = null;
@@ -44,14 +39,14 @@
 
         const next = canvas.getValue();
 
-        value.set(next);
+        value = next;
     }
 
     /** 外部值变了（撤销 / 输入框）→ 推回画布 */
     function syncCanvas(): void {
         if (!canvas) return;
 
-        const [x1, y1, x2, y2] = value.get();
+        const [x1, y1, x2, y2] = value;
 
         canvas.setValue(x1, y1, x2, y2);
     }

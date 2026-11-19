@@ -53,8 +53,8 @@
         { tag: [tags.operator, tags.punctuation], color: "#0184bc" }
     ];
 
-    let { value, placeholder = "" } = $props<{
-        value: { get: () => string; set: (v: string) => void };
+    let { value = $bindable(""), placeholder = "" } = $props<{
+        value?: string;
         placeholder?: string;
     }>();
 
@@ -96,7 +96,7 @@
 
     view = new EditorView({
         state: EditorState.create({
-            doc: value.get(),
+            doc: value,
             extensions: [
                 history(),
                 keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -108,7 +108,7 @@
                 placeholderExt(placeholder),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged) {
-                        value.set(update.state.doc.toString());
+                        value = update.state.doc.toString();
                     }
                 })
             ]
