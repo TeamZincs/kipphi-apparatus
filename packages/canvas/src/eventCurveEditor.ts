@@ -798,39 +798,15 @@ export class EventSequenceEditors extends EventTarget {
             }
 
             /*
-             * 拖到垃圾桶上松手 → 删除，不走正常的 commitDrag 落位置操作。
+             * 拖到垃圾桶上松手 → 交给子编辑器走"删除"分支。
              *
-             * 删除集合和"点一下桶"是同一套（见子编辑器的 deleteSelected）：
-             * 有框选就删框选那批，只有单选就删那一个。
+             * 只置标记、不在这里删：删完就 `return` 的话会跳过 `upHandler` 的
+             * 状态收尾（`state` 停在 `selecting`），下一次 `mousemove` 又会
+             * 重建 ghost —— 表现就是"删掉了但半透明副本还挂着"。
              */
-            if (this.dragOverTrash) {
-                this.dragOverTrash = false;
-
-                const dragged = this.activatedEditor as unknown as {
-                    dragGhost?: Map<EventStartNode<any>, unknown>;
-                    nodesSelection?: Set<EventStartNode<any>>;
-                };
-                /*
-                 * 删拖动的那批：优先 ghost 的 keys（单拖时也有），
-                 * 没有就退回框选集合。
-                 */
-                const nodes = dragged.dragGhost
-                    ? [...dragged.dragGhost.keys()]
-                    : [...(dragged.nodesSelection ?? [])];
-
-                // 清掉拖动预览，避免松手后还画着半透明副本
-                (dragged as any).dragGhost = null;
-
-                if (nodes.length > 0) {
-                    this.operationList.do(new O.MultiNodeDeleteOperation(nodes));
-                    dragged.nodesSelection?.clear();
-                }
-
-                this.activatedEditor.resetMagnifier();
-                this.draw();
-
-                return;
-            }
+            (this.activatedEditor as unknown as {
+                dropToTrashOnRelease: boolean;
+            }).dropToTrashOnRelease = this.dragOverTrash;
 
             this.dragOverTrash = false;
             this.activatedEditor.upHandler(event);
@@ -3269,6 +3245,14 @@ export abstract class EventSequenceEditor<
     dragGhost: Map<EventStartNode<any>, { value: number; beats: number }> | null =
         null;
 
+    /**
+     * 松手时落在垃圾桶上：外层置位，`upHandler` 里改成删除。
+     *
+     * 不能由外层直接删完 `return` —— 那样会跳过下面的状态收尾，`state` 停在
+     * `selecting`，下一次 `mousemove` 又走 `updateDragGhost` 把 ghost 重建出来。
+     */
+    dropToTrashOnRelease = false;
+
     constructor(
         type: EventType,
         canvas: HTMLCanvasElement,
@@ -4891,6 +4875,36 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
     }
 
     /**
+     * 拖到垃圾桶上松手：删掉这批，而不是落位置。
+     *
+     * 和"点一下桶"同一个删除入口（`MultiNodeDeleteOperation`，背靠背成对删）。
+     * 删完必须把 `dragGhost` / `dragGroupStart` / `selectedNode` 一起清掉 ——
+     * 留着 `selectedNode` 指向已脱离序列的节点，后面 `updateDragGhost` 还会
+     * 拿它算出一份 ghost 画出来。
+     */
+    private dropToTrash(): void {
+        const ghost = this.dragGhost;
+        const nodes = ghost && ghost.size > 0
+            ? [...ghost.keys()]
+            : [...this.nodesSelection];
+
+        this.dragGhost = null;
+        this.dragGroupStart = null;
+
+        if (nodes.length === 0) return;
+
+        this.operationList.do(new O.MultiNodeDeleteOperation(nodes));
+
+        this.nodesSelection.clear();
+        this.selectedNode = null;
+
+        this.dispatchEvent(new KPANodeSelectedEvent(null as any));
+        this.dispatchEvent(
+            new KPANodeScopeselectedEvent(this.nodesSelection as any),
+        );
+    }
+
+    /**
      * 松手：把 ghost 一次性落成操作。
      *
      * 按**时间倒序**提交 —— 时刻操作会改序列结构，从前往后的话后面那些
@@ -5080,8 +5094,11 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         // 边缘滚动只在拖动期间有效
         this.parentEditorSet.stopEdgeScroll();
 
-        // 松手：把这次拖动一次性落成操作（拖动期间只有 ghost 预览）
-        if (this.state === EventCurveEditorState.selecting) {
+        if (this.dropToTrashOnRelease) {
+            this.dropToTrashOnRelease = false;
+            this.dropToTrash();
+        } else if (this.state === EventCurveEditorState.selecting) {
+            // 松手：把这次拖动一次性落成操作（拖动期间只有 ghost 预览）
             this.commitDrag();
         }
 
