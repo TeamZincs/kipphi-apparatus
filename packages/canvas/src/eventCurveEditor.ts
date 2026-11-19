@@ -614,6 +614,18 @@ export class EventSequenceEditors extends EventTarget {
             editor.moveHandler(event);
 
             /*
+             * 拖节点/音符时检测有没有滑进垃圾桶。
+             *
+             * 不依赖 ButtonManager 的 press —— 那是给"按下就在按钮上"用的；
+             * 这里是从画布上按下、拖到按钮上，所以直接用 hit 判位置。
+             */
+            if (this.modesVisible && this.nodeDragActive()) {
+                const point = this.pointerInBitmap(event);
+
+                this.dragOverTrash = !!this.trashButtons.hit(point.x, point.y);
+            }
+
+            /*
              * 指针第一次进画布才起预览：
              *   · 从「笔」按钮拖出来 → 放一个节点
              *   · 从「粘贴」按钮拖出来 → 整串节点跟着指针
@@ -785,6 +797,42 @@ export class EventSequenceEditors extends EventTarget {
                 return;
             }
 
+            /*
+             * 拖到垃圾桶上松手 → 删除，不走正常的 commitDrag 落位置操作。
+             *
+             * 删除集合和"点一下桶"是同一套（见子编辑器的 deleteSelected）：
+             * 有框选就删框选那批，只有单选就删那一个。
+             */
+            if (this.dragOverTrash) {
+                this.dragOverTrash = false;
+
+                const dragged = this.activatedEditor as unknown as {
+                    dragGhost?: Map<EventStartNode<any>, unknown>;
+                    nodesSelection?: Set<EventStartNode<any>>;
+                };
+                /*
+                 * 删拖动的那批：优先 ghost 的 keys（单拖时也有），
+                 * 没有就退回框选集合。
+                 */
+                const nodes = dragged.dragGhost
+                    ? [...dragged.dragGhost.keys()]
+                    : [...(dragged.nodesSelection ?? [])];
+
+                // 清掉拖动预览，避免松手后还画着半透明副本
+                (dragged as any).dragGhost = null;
+
+                if (nodes.length > 0) {
+                    this.operationList.do(new O.MultiNodeDeleteOperation(nodes));
+                    dragged.nodesSelection?.clear();
+                }
+
+                this.activatedEditor.resetMagnifier();
+                this.draw();
+
+                return;
+            }
+
+            this.dragOverTrash = false;
             this.activatedEditor.upHandler(event);
 
             // 松手：放大镜回到 1x（选中状态保留）
@@ -910,6 +958,25 @@ export class EventSequenceEditors extends EventTarget {
 
     /** 这次按下落在按钮上（松手时不要转发给子编辑器） */
     private buttonPressed = false;
+
+    /** 拖节点/音符期间指针是否滑进了垃圾桶 */
+    private dragOverTrash = false;
+
+    /** 当前是否在拖节点/音符（不是轴向平移、不是放节点预览） */
+    private nodeDragActive(): boolean {
+        const editor = this.activatedEditor as unknown as {
+            state?: EventCurveEditorState;
+            dragGhost?: unknown;
+        };
+
+        return (
+            !this.pan &&
+            !this.dragPlaceMode &&
+            !this.pendingPaste &&
+            (editor.state === EventCurveEditorState.selecting ||
+                !!editor.dragGhost)
+        );
+    }
 
     /** 按住"编辑"按钮拖到画布上放节点 */
     private dragPlaceMode = false;
@@ -1348,9 +1415,9 @@ export class EventSequenceEditors extends EventTarget {
         return (this.activatedEditor as any)?.nodesSelection?.size ?? 0;
     }
 
-    /** 垃圾桶按钮：有框选才给 */
+    /** 垃圾桶按钮：有框选、或正在拖节点时才给 */
     private trashButtonList(): CanvasButton[] {
-        if (this.nodeSelectionSize() === 0) return [];
+        if (this.nodeSelectionSize() === 0 && !this.nodeDragActive()) return [];
 
         return [
             {
@@ -1495,7 +1562,7 @@ export class EventSequenceEditors extends EventTarget {
          * 「批量编辑」：框选组靠右（3 格 + 2 道缝 = 132），所以它排在左边一格：
          * width - 右边距 - 组宽 - 间隙 - 自身宽（两格 = 86）。
          */
-        if (this.nodeSelectionSize() > 0) {
+        if (this.nodeSelectionSize() > 0 || this.nodeDragActive()) {
             const x = context.canvas.width - 14 - 132 - 6 - 86;
 
             this.multiButtons.setLayout({
