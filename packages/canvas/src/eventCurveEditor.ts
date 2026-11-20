@@ -2420,6 +2420,34 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         // const basis = -medianOf(valueRange) / lengthOf(valueRange) * this.innerHeight;
         // 计算上下界
         // 画布上的状态文字（State / Beats / Selected …）已移到工具栏按钮里
+
+        /*
+         * 正中心淡淡的序列名。
+         *
+         * 放在**清屏之后、网格之前**：后画的网格和曲线会盖在上面，看起来像
+         * 水印而不是遮挡物。用屏幕坐标画，缩放 / 平移不影响它的位置和大小。
+         *
+         * 总览走的是自己那份 `override drawCoordination`，不会到这里 ——
+         * 它一屏里是好几条序列，写谁的名字都不对。
+         */
+        const sequenceName = (this as unknown as { target?: { id?: string } })
+            .target?.id;
+
+        if (sequenceName) {
+            context.save();
+            context.setTransform(1, 0, 0, 1, 0, 0);
+            context.globalAlpha = 0.16;
+            context.fillStyle = this.timeGridColor;
+            context.font = `${scaleFont(26, this.canvas.width)}px phigros`;
+            context.textAlign = "center";
+            context.textBaseline = "middle";
+            context.fillText(
+                sequenceName,
+                this.canvas.width / 2,
+                this.canvas.height / 2,
+            );
+            context.restore();
+        }
         context.save();
         context.strokeStyle = this.timeGridColor;
         context.fillStyle = this.timeGridColor;

@@ -1,22 +1,30 @@
 <script>
     /*
-     * 文本/数字输入框。
+     * 文本/数字输入框，右侧带 `−` / `+` 微调按钮。
      *
      * `value` 是 `$bindable` —— 父级 `bind:value={某个 $node}` 传进来。
      * 编译器为它生成 `__binding$value`：外部变化时重新赋值并刷新用到它的
      * 属性，`value = next` 也被改写成 `__binding$value.set(next)`。
      *
-     * **只有失焦才回传**：输入过程中值留在草稿里，父组件不会被打字触发重算
-     * （面板里那十来个字段，每敲一个字符都跑一遍操作比对太浪费）。
+     * **只有失焦 / 点加减按钮才回传**：输入过程中值留在草稿里，父组件不会
+     * 被打字触发重算（面板里那十来个字段，每敲一个字符都跑一遍操作比对太浪费）。
      *
      * 外部变化（撤销 / 从操作列表回灌）时：没聚焦就显示 `value`，聚焦中
      * 以本地草稿为准，免得把用户正在打的字冲掉。
      */
-    let { value = $bindable(""), placeholder = "", inputmode = "decimal", oncommit } = $props<{
+    let {
+        value = $bindable(""),
+        placeholder = "",
+        inputmode = "decimal",
+        step = "1",
+        oncommit
+    } = $props<{
         value?: string;
         placeholder?: string;
         /** `decimal` / `numeric` / `text`，只影响手机键盘 */
         inputmode?: string;
+        /** 加减按钮的步长，按字符串给（值本身也是字符串） */
+        step?: string;
         /** 回传之后的通知（面板用它去发对应的操作） */
         oncommit?: () => void;
     }>();
@@ -45,27 +53,67 @@
 
         oncommit?.();
     }
+
+    /**
+     * 按步长加减一格。
+     *
+     * 当前值不是数字（空 / 半截小数）就从 0 起步。结果过一遍 `toFixed(6)`：
+     * 0.1 + 0.2 直接转字符串会变成 0.30000000000000004。
+     */
+    function nudge(direction: number): void {
+        const current = Number(value);
+        const size = Number(step);
+        const start = Number.isFinite(current) ? current : 0;
+        const delta = Number.isFinite(size) && size !== 0 ? size : 1;
+
+        focused = false;
+        value = Number((start + direction * delta).toFixed(6)) + "";
+        oncommit?.();
+    }
 </script>
 
-<input
-    class="num"
-    type="text"
-    inputmode={inputmode}
-    placeholder={placeholder}
-    value={focused ? text : value}
-    onfocus={onFocus}
-    oninput={onInput}
-    onblur={commit}
-    onkeydown={(event) => {
-        if (event.key === "Enter") {
-            (event.currentTarget as HTMLInputElement).blur();
-        }
-    }}
-/>
+<div class="field">
+    <input
+        class="num"
+        type="text"
+        inputmode={inputmode}
+        placeholder={placeholder}
+        value={focused ? text : value}
+        onfocus={onFocus}
+        oninput={onInput}
+        onblur={commit}
+        onkeydown={(event) => {
+            if (event.key === "Enter") {
+                (event.currentTarget as HTMLInputElement).blur();
+            }
+        }}
+    />
+    <button
+        class="step"
+        type="button"
+        title="-"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => nudge(-1)}>−</button
+    >
+    <button
+        class="step"
+        type="button"
+        title="+"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => nudge(1)}>+</button
+    >
+</div>
 
 <style>
+    .field {
+        display: flex;
+        align-items: stretch;
+        gap: 4px;
+        min-width: 0;
+    }
+
     .num {
-        width: 100%;
+        flex: 1;
         min-width: 0;
         box-sizing: border-box;
         padding: 8px 10px;
@@ -77,5 +125,31 @@
         /* 不要浏览器那对上下箭头 */
         appearance: none;
         -webkit-appearance: none;
+    }
+
+    /*
+     * `onmousedown` 里 preventDefault：不加的话焦点会先跳到按钮上，
+     * input 的 `blur` 先触发一次 commit，接着按钮的 click 再 commit 一次
+     *（同一次微调发两条操作）。
+     */
+    .step {
+        flex: 0 0 auto;
+        width: 30px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .step:hover {
+        background: var(--bg);
+    }
+
+    .step:active {
+        transform: scale(0.96);
     }
 </style>

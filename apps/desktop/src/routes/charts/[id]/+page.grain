@@ -863,12 +863,39 @@ updateTip();
         return 1;
     }
 
+    /** 「对象」页里上次停留的子面板（音符 / 事件 / 判定线 / 谱面 / 多选 / 宏） */
+    let lastObjectPanel = $state<number>(SecondarySidebar.NOTE);
+
+    /* 和 `tabOfPanel` 的归属保持一致：CHART 属于「谱面」，不在这一组 */
+    const OBJECT_PANELS = new Set<number>([
+        SecondarySidebar.NOTE,
+        SecondarySidebar.EVENT,
+        SecondarySidebar.LINE,
+        SecondarySidebar.MULTI_NODE,
+        SecondarySidebar.MULTI_NOTE,
+        SecondarySidebar.MACRO,
+    ]);
+
     const activeTabValue = $node({
         get: () => tabOfPanel(activeSecondarySidebar.get()),
         set: (id: number) => {
             selectTab(id);
         },
-        listen: (update) => activeSecondarySidebar.subscribe(update),
+        listen: (update) =>
+            activeSecondarySidebar.subscribe(() => {
+                /*
+                 * 记住「对象」组里停留过的那个。
+                 *
+                 * 写在订阅里而不是只写在 `selectTab`：选中音符时别处会直接把
+                 * `activeSecondarySidebar` 设成 NOTE，那条路径不走 `selectTab`，
+                 * 待在那儿却记不下来的话，切走再切回会退回上一次的值。
+                 */
+                const current = activeSecondarySidebar.get();
+
+                if (OBJECT_PANELS.has(current)) lastObjectPanel = current;
+
+                update();
+            }),
         active: true,
     });
 
@@ -877,6 +904,8 @@ updateTip();
         if (id === 2) refreshChartErrors();
 
         if (id === 0) activeSecondarySidebar.set(SecondarySidebar.LINES);
+        // 「对象」：回到上次那个子面板，而不是每次都重置成音符
+        else if (id === 1) activeSecondarySidebar.set(lastObjectPanel);
         else if (id === 2) activeSecondarySidebar.set(SecondarySidebar.ERRORS);
         else if (id === 3) activeSecondarySidebar.set(SecondarySidebar.GENERAL);
         else if (id === 4) activeSecondarySidebar.set(SecondarySidebar.SCRIPT);
@@ -1021,6 +1050,7 @@ updateTip();
                             const next = Number(raw);
                             if (Number.isFinite(next)) volume = next;
                         }}
+                        step="0.1"
                     />
                 </div>
                 <div class="setting">
@@ -1030,6 +1060,7 @@ updateTip();
                             const next = Number(raw);
                             if (Number.isFinite(next)) playerCameraZoom.set(next);
                         }}
+                        step="0.1"
                     />
                 </div>
                 <div class="setting">
@@ -1058,6 +1089,7 @@ updateTip();
                             player.renderingOffset = next;
                             KPASettings.renderingOffset = next;
                         }}
+                        step="0.01"
                     />
                 </div>
                 <div class="setting">
@@ -1069,6 +1101,7 @@ updateTip();
                             player.baseOffset = next;
                             KPASettings.baseOffset = next;
                         }}
+                        step="0.01"
                     />
                 </div>
                 <div class="setting">
@@ -1078,6 +1111,7 @@ updateTip();
                             const next = Number(raw);
                             if (Number.isFinite(next)) KPASettings.replayCompensation = next;
                         }}
+                        step="0.01"
                     />
                 </div>
 

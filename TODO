@@ -269,6 +269,16 @@
 | 36 | 缓动画布不反馈 audio（追加7） | ✅ 钩子是 `timescroll`：`easing` 类型不派发。两处都加了（外层 `EventSequenceEditors.scrollTimeBy`、子编辑器同名方法）—— 页面收到它才 `audio.currentTime +=` |
 | 37 | 两端基础组件进共享包 | ✅ 新建 `@kpa/ui`：BezierEditor / CodeField / EasingBox / NumField / Segmented / Switch / TextField 搬进去，删掉两端各一份的副本（`Segmented` 的 padding、`TextField` 的 `console.log` 早就漂了） |
 | 38 | 组件属性去 `{ get, set }` | ✅ 七个基础组件全部走 `$bindable`（Switch / Segmented / NumField / TextField / CodeField / EasingBox / BezierEditor）；全仓 props 形状警告归零 |
+| 39 | NumField 加减按钮（追加8） | ✅ 右侧 `−` / `+`，`step` prop 可调（设置页按字段给 0.1 / 0.01）；`onmousedown` preventDefault 避免 blur 与 click 各提交一次 |
+| 40 | EasingCanvas 桌面端尺寸（追加8） | ✅ `60vw`/`120vw` 换成 `min(60vw, 100%, 300px)` + `aspect-ratio: 1/2`；`EasingTypeTabs` 的 canvas 补了同样的约束 |
+| 41 | 桌面端「对象」栏持久化（追加8） | ✅ `lastObjectPanel` 记住组内上次停留的子面板（订阅里更新，覆盖"选中音符自动跳转"那条路径）|
+| 42 | 设置页播放器分组（追加8） | ⬜ 播放器相关设置与其他分开、加小标题；移动端补上 |
+| 43 | 移动端拖动调时间被暂停打断（追加8） | ⬜ 应拖一段才暂停，现在点一下就停；播放器 box 里按钮要 stopPropagation |
+| 44 | 桌面端暂停按钮状态同步（追加8） | ⬜ 通过非按钮途径暂停时，播放/暂停按钮要跟着变 |
+| 45 | 跳转到模板缓动（追加8） | ⬜ 事件的求值器是模板缓动时给出入口：切到缓动画布并把 target 设为该 `eventNodeSequence` |
+| 46 | 判定线分组布局建新组（追加8） | ⬜ 双端分组布局下加「创建新组」按钮 |
+| 47 | 事件总览加 ezn 层（追加8） | ⬜ 选层多一个 `ezn`，展示所有模板缓动 |
+| 48 | 事件画布显示序列名（追加8） | ✅ 基类 `drawCoordination` 清屏后画一层 0.16 透明度的 `target.id` 水印；总览走自己的 `override`，不画 |
 
 ### 建议实施顺序
 

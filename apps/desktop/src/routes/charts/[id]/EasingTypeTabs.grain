@@ -170,7 +170,14 @@
                 }
             }}
         />
+        <!--
+            位图固定 300×600（1:2），CSS 用 `aspect-ratio` 兜住比例，
+            宽度不超容器、也不放大于 300（放大只会糊）。
+            原来只写了 `width` / `height` 属性 —— 那是位图尺寸，同时也是
+            CSS 尺寸，600px 高在桌面侧栏里直接顶出去。
+        -->
         <canvas
+            class="easing-curve"
             style="display: {easingType === BEZIER ? 'none' : ''}"
             bind:this={canvas}
             width="300"
@@ -188,3 +195,14 @@
         ecvs.draw(easing as any);
     }
 </script>
+
+<style>
+    /* 位图 300×600，按 1:2 显示；宽度不超容器、不放大于原始尺寸 */
+    .easing-curve {
+        display: block;
+        width: min(100%, 300px);
+        aspect-ratio: 1 / 2;
+        height: auto;
+        margin: 0 auto;
+    }
+</style>
