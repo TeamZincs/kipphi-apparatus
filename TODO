@@ -274,7 +274,7 @@
 | 41 | 桌面端「对象」栏持久化（追加8） | ✅ `lastObjectPanel` 记住组内上次停留的子面板（订阅里更新，覆盖"选中音符自动跳转"那条路径）|
 | 42 | 设置页播放器分组（追加8） | ✅ 双端加「播放器」/「画布与时间」小标题；移动端新建 `playerShowsUI` / `playerShowsLineID` / `playerHitEffectNoFollows` / `playerShowsCurve` 四个 store（`setPlayer` 时也推一次）|
 | 43 | 移动端拖动调时间被暂停打断（追加8） | ✅ `onPointerMove` 累计位移过 `DRAG_THRESHOLD`（6px）才暂停 + seek；`onPointerDown` 按 target 过滤掉 `button`/`input`/`.controls`/`.top-controls`，点按钮不再进 seek 手势 |
-| 44 | 桌面端暂停按钮状态同步（追加8） | ⬜ 通过非按钮途径暂停时，播放/暂停按钮要跟着变 |
+| 44 | 桌面端暂停按钮状态同步（追加8） | ✅ `checked={isPlaying}` 改成 `bind:checked={isPlaying}` —— 单向传值时 `$bindable` 不订阅父级，空格暂停图标不跟着变 |
 | 45 | 跳转到模板缓动（追加8） | 🟡 桌面端 `EventSheet` 加「前往该模板缓动」按钮（`changeTypeActively("easing")` + `easing.target = template.eventNodeSequence`）；移动端 store 没有 `eventSequenceEditors` 导出，待补 |
 | 46 | 判定线分组布局建新组（追加8） | ⬜ 双端分组布局下加「创建新组」按钮 |
 | 47 | 事件总览加 ezn 层（追加8） | ⬜ 选层多一个 `ezn`，展示所有模板缓动 |

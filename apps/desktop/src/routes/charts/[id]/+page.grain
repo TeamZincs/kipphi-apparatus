@@ -1201,7 +1201,12 @@ updateTip();
     </div>
     <div id="footer">
         <!-- `player` 是 onmount 里异步建的：建好之前点了先忽略，别让它冒泡成未捕获错误 -->
-        <PlayButton checked={isPlaying} onchange={(playing) => playing ? play() : player?.pause()}/>
+        <!--
+            `bind:checked` 而不是 `checked={isPlaying}`：单向传值时组件拿到的是
+            一个普通布尔，`$bindable` 不会去订阅父级 —— 空格 / 自动暂停这类
+            "不是点按钮"的暂停路径，图标不会跟着变。
+        -->
+        <PlayButton bind:checked={isPlaying} onchange={(playing) => playing ? play() : player?.pause()}/>
         <GridSwitch bind:checked={showingGrid} onchange={(checked) => {
             if (checked) {
                 notesEditorCanvas.style.display = "";
