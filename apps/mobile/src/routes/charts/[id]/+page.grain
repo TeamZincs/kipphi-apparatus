@@ -900,16 +900,6 @@ const chartOffsetNode = $node({
     unlisten: () => unlistenChartOps("offset"),
 });
 
-/* TEMP: 诊断用 —— 看 $node 的 get 到底返回什么 */
-(globalThis as unknown as Record<string, unknown>).__nodes = {
-    get chartNameNode() {
-        return chartNameNode;
-    },
-    get chart() {
-        return chart?.name;
-    },
-};
-
 function applyEdgeScroll(value: boolean): void {
         if (notesEditor) notesEditor.edgeScrollEnabled = value;
         if (eventEditors) eventEditors.edgeScrollEnabled = value;

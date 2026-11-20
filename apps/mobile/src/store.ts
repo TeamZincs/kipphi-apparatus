@@ -96,16 +96,6 @@ export function setPlayer(instance: Player | null): void {
     applyPlayerSettings();
 }
 
-/* TEMP: 诊断用，确认谱面上的字段到底有没有被写进去 */
-(globalThis as unknown as Record<string, unknown>).__kpa = {
-    get chart() {
-        return chart;
-    },
-    get ops() {
-        return operationList?.operations?.length ?? -1;
-    },
-};
-
 /** 当前选中的判定线（编辑器与判定线列表共用） */
 export const selectedLineId = writable<number | null>(null);
 
