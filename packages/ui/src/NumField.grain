@@ -105,10 +105,16 @@
 </div>
 
 <style>
+    /*
+     * 连体：输入框 + 两个按钮拼成一个控件，只有**整体**两端有圆角。
+     *
+     * 相邻边框用 `margin-left: -1px` 叠掉（不是 `border-left: none`，那会
+     * 让按钮少 1px、和输入框对不齐）。
+     */
     .field {
         display: flex;
         align-items: stretch;
-        gap: 4px;
+        gap: 0;
         min-width: 0;
     }
 
@@ -118,7 +124,7 @@
         box-sizing: border-box;
         padding: 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 8px 0 0 8px;
         background: var(--bg);
         color: var(--text);
         font: inherit;
@@ -137,7 +143,9 @@
         width: 30px;
         padding: 0;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 0;
+        /* 和左边那格共用一条边框，不然接缝处会double 成 2px */
+        margin-left: -1px;
         background: var(--surface);
         color: var(--text);
         font: inherit;
@@ -145,11 +153,17 @@
         cursor: pointer;
     }
 
+    /* 只有最右边那颗有右圆角 */
+    .step:last-child {
+        border-radius: 0 8px 8px 0;
+    }
+
     .step:hover {
         background: var(--bg);
     }
 
+    /* 按下去只变底色：`scale()` 会让连体的接缝错位 */
     .step:active {
-        transform: scale(0.96);
+        background: var(--border);
     }
 </style>

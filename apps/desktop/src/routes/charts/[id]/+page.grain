@@ -304,11 +304,21 @@ function applyTimeDivisor(raw: string): void {
 
     if (!Number.isFinite(value) || value <= 0) return;
 
+    /*
+     * 必须写回 store —— 输入框 `bind:value` 的 getter 读的就是 `timeDivisor`。
+     * 只改 `notesEditor` 的话，下一次重绘 getter 还是旧值，看起来"改不动"。
+     */
+    timeDivisor.set(value);
     divisorPresets = remember(divisorPresets, value);
 
     if (notesEditor) {
         notesEditor.timeDivisor = value;
         notesEditor.draw();
+    }
+
+    // 事件画布也读这个分母（拍数对齐要一致）
+    if (eventSequenceEditors) {
+        eventSequenceEditors.timeDivisor = value;
     }
 }
 
