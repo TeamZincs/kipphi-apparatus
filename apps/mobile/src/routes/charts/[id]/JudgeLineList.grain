@@ -1,4 +1,4 @@
-<script>
+﻿<script>
     /*
      * 判定线列表：工具栏（布局下拉框）+ 三种布局的容器。
      *
@@ -6,8 +6,9 @@
      * `JudgeLinesManager` → `JudgeLineManager` 的结构一致。
      */
     import Segmented from "@kpa/ui/Segmented.grain";
+    import { Op } from "kipphi";
 
-    import { chart, chartLoaded, registerReflow } from "#/store";
+    import { chart, chartLoaded, operationList, registerReflow } from "#/store";
 
     import JudgeLineGroups from "./JudgeLineGroups.grain";
     import JudgeLineRows from "./JudgeLineRows.grain";
@@ -59,6 +60,20 @@
             registerReflow(update);
         }
     });
+
+    /** 分组布局下「新建组」的输入框内容 */
+    let newGroupName = $state("");
+
+    /** 新建一个判定线组（走操作，可撤销） */
+    function createGroup(): void {
+        const name = newGroupName.trim();
+
+        if (name === "" || !chart || !operationList) return;
+
+        operationList.do(new Op.JudgeLineGroupCreateOperation(chart, name));
+        newGroupName = "";
+        chartLoaded.set(chartLoaded.get() + 1);
+    }
 
     function toggleGroup(name: string): void {
         foldedGroups = foldedGroups.includes(name)
@@ -116,6 +131,24 @@
             <div class="rows">
                 <JudgeLineGroups groups={groups} folded={foldedGroups} />
             </div>
+
+            <!-- 分组布局才有「建组」的意义：顺序 / 树形都不看组 -->
+            <div class="new-group">
+                <input
+                    class="group-name"
+                    type="text"
+                    placeholder="新组名"
+                    value={newGroupName}
+                    oninput={(event) =>
+                        newGroupName = (event.currentTarget as HTMLInputElement).value}
+                    onkeydown={(event) => {
+                        if (event.key === "Enter") {
+                            createGroup();
+                        }
+                    }}
+                />
+                <button class="create" onclick={createGroup}>新建组</button>
+            </div>
         {/if}
     </div>
 </div>
@@ -151,4 +184,33 @@
     padding: 0;
 }
 
+/* 分组布局底部的「新建组」 */
+.new-group {
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+}
+
+.group-name {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+}
+
+.create {
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--accent, #4c8dff);
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+}
 </style>

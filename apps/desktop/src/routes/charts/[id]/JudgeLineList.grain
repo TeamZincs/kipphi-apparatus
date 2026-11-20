@@ -6,6 +6,7 @@
      * `JudgeLinesManager` → `JudgeLineManager` 的结构一致。
      */
     import Segmented from "@kpa/ui/Segmented.grain";
+    import { Op } from "kipphi";
 
     /*
      * 桌面端的 store 在 `./store`（`#/store` 指向 `src/store.ts`，桌面端没有那个
@@ -23,6 +24,22 @@
 
     let layout = $state<Layout>("ordered");
     let foldedGroups = $state<string[]>([]);
+
+    /** 分组布局下「新建组」的输入框内容 */
+    let newGroupName = $state("");
+
+    /** 新建一个判定线组（走操作，可撤销） */
+    function createGroup(): void {
+        const name = newGroupName.trim();
+        const real = operationList?.chart;
+
+        if (name === "" || !real) return;
+
+        operationList?.do(new Op.JudgeLineGroupCreateOperation(real, name));
+        newGroupName = "";
+        // 列表读的是 `chart.judgeLineGroups`，发一次让 `groups` 重算
+        chartLoaded.set(chartLoaded.get() + 1);
+    }
 
     /** 三种布局（按钮排：只有三个，直接摆开比下拉框快） */
     const LAYOUTS: Layout[] = ["ordered", "tree", "grouped"];
@@ -60,6 +77,8 @@
     /** 分组 */
     const groups = $node({
         get: () => (chart ? [...chart.judgeLineGroups] : []),
+        // 新建组只改 `chart.judgeLineGroups`，没有别的事件可订阅
+        listen: (update) => chartLoaded.subscribe(update),
         listen: (update) => {
             chartLoaded.subscribe(update);
             registerReflow(update);
@@ -122,6 +141,24 @@
             <div class="rows">
                 <JudgeLineGroups groups={groups} folded={foldedGroups} />
             </div>
+
+            <!-- 分组布局才有「建组」的意义：顺序 / 树形都不看组 -->
+            <div class="new-group">
+                <input
+                    class="group-name"
+                    type="text"
+                    placeholder="新组名"
+                    value={newGroupName}
+                    oninput={(event) =>
+                        newGroupName = (event.currentTarget as HTMLInputElement).value}
+                    onkeydown={(event) => {
+                        if (event.key === "Enter") {
+                            createGroup();
+                        }
+                    }}
+                />
+                <button class="create" onclick={createGroup}>新建组</button>
+            </div>
         {/if}
     </div>
 </div>
@@ -157,4 +194,37 @@
     padding: 0;
 }
 
+/* 分组布局底部的「新建组」 */
+.new-group {
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+}
+
+.group-name {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+}
+
+.create {
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--accent, #4c8dff);
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+}
+
+.create:hover {
+    filter: brightness(1.08);
+}
 </style>
