@@ -216,7 +216,13 @@ type ChangeTargetOptions = { judgeLine?: JudgeLine; layerID?: LayerID };
 
 const ALL = 255;
 
-type LayerID = "0" | "1" | "2" | "3" | "ex" | "glb" | "eff";
+/**
+ * 总览里能选的“层”。
+ *
+ * `eff` 是特效段，`ezn` 是**所有模板缓动**（`chart.templateEasingLib`）——
+ * 它不对应任何一条判定线，纯粹用来横向比较几条模板曲线。
+ */
+type LayerID = "0" | "1" | "2" | "3" | "ex" | "glb" | "eff" | "ezn";
 
 /**
  * @example
@@ -1685,7 +1691,10 @@ export class EventSequenceEditors extends EventTarget {
         this.general.layer = targetLayer;
 
         const layerType = (layerId: LayerID) => {
-            return layerId === "glb" ? 2 : layerId === "ex" ? 1 : 0;
+            // `glb` / `ezn` 都不挂在某条判定线上，归到同一类（切层时不重建序列）
+            if (layerId === "glb" || layerId === "ezn") return 2;
+
+            return layerId === "ex" ? 1 : 0;
         };
 
         if (targetLayer === "ex") {
@@ -1710,8 +1719,12 @@ export class EventSequenceEditors extends EventTarget {
             this.color.targetLine = targetLine;
             this.color.target = targetLine.extendedLayer.color;
             // 颜色事件也是，并非刚需
-        } else if (targetLayer !== "glb" && targetLayer !== "eff") {
-            // 全局层、特效层没有目标判定线
+        } else if (
+            targetLayer !== "glb" &&
+            targetLayer !== "eff" &&
+            targetLayer !== "ezn"
+        ) {
+            // 全局层、特效层、模板缓动层都没有目标判定线
 
             // 前四个类型
             (["moveX", "moveY", "alpha", "rotate"] as const).forEach((type) => {
@@ -2585,7 +2598,7 @@ const OVERVIEW_PALETTE: ButtonPalette = {
 };
 
 export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
-    layer: "0" | "1" | "2" | "3" | "ex" | "glb" | "eff" = "0";
+    layer: LayerID = "0";
     layerButtons: Path2D[] = [];
     /** `eff` 层右侧那排「看第几 line」的按钮（窗口最多 5 个） */
     effectLineButtons: Path2D[] = [];
@@ -2645,6 +2658,31 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
 
         if (layer === "eff") {
             this.drawEffectVars(beats, startBeats, endBeats);
+        } else if (layer === "ezn") {
+            /*
+             * 所有模板缓动各画一条，纵向均匀铺开。
+             *
+             * 它们不属于任何判定线（`TemplateEasing.eventNodeSequence` 是
+             * 独立序列），所以 `setTarget` 那边不做层切换，只在这里画。
+             */
+            const easings = [
+                ...this.operationList.chart.templateEasingLib.easings.values(),
+            ];
+            const step = Math.min(
+                unit,
+                this.innerWidth / Math.max(easings.length + 1, 2),
+            );
+
+            easings.forEach((template, index) => {
+                this.drawSequence(
+                    beats,
+                    startBeats,
+                    endBeats,
+                    "easing",
+                    template.eventNodeSequence,
+                    (index - (easings.length - 1) / 2) * step,
+                );
+            });
         } else if (layer === "ex") {
             this.drawSequence(
                 beats,
@@ -2783,6 +2821,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         createButton(4, "ex");
         createButton(5, "glb");
         createButton(6, "eff");
+        createButton(7, "ezn");
 
         context.restore();
         this.lastBeats = beats;
