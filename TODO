@@ -273,7 +273,7 @@
 | 40 | EasingCanvas 桌面端尺寸（追加8） | ✅ `60vw`/`120vw` 换成 `min(60vw, 100%, 300px)` + `aspect-ratio: 1/2`；`EasingTypeTabs` 的 canvas 补了同样的约束 |
 | 41 | 桌面端「对象」栏持久化（追加8） | ✅ `lastObjectPanel` 记住组内上次停留的子面板（订阅里更新，覆盖"选中音符自动跳转"那条路径）|
 | 42 | 设置页播放器分组（追加8） | ✅ 双端加「播放器」/「画布与时间」小标题；移动端新建 `playerShowsUI` / `playerShowsLineID` / `playerHitEffectNoFollows` / `playerShowsCurve` 四个 store（`setPlayer` 时也推一次）|
-| 43 | 移动端拖动调时间被暂停打断（追加8） | ⬜ 应拖一段才暂停，现在点一下就停；播放器 box 里按钮要 stopPropagation |
+| 43 | 移动端拖动调时间被暂停打断（追加8） | ✅ `onPointerMove` 累计位移过 `DRAG_THRESHOLD`（6px）才暂停 + seek；`onPointerDown` 按 target 过滤掉 `button`/`input`/`.controls`/`.top-controls`，点按钮不再进 seek 手势 |
 | 44 | 桌面端暂停按钮状态同步（追加8） | ⬜ 通过非按钮途径暂停时，播放/暂停按钮要跟着变 |
 | 45 | 跳转到模板缓动（追加8） | ⬜ 事件的求值器是模板缓动时给出入口：切到缓动画布并把 target 设为该 `eventNodeSequence` |
 | 46 | 判定线分组布局建新组（追加8） | ⬜ 双端分组布局下加「创建新组」按钮 |

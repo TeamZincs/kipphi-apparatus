@@ -929,6 +929,8 @@ function applyEdgeScroll(value: boolean): void {
 // #region 播放器交互
     const HIDE_DELAY = 5000;
     const DOUBLE_TAP_MS = 300;
+    /** 位移超过这个值才算"拖动"，否则当点击（手指抖动量级 1~3px） */
+    const DRAG_THRESHOLD = 6;
 
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
     let lastX = 0;
@@ -955,6 +957,18 @@ function applyEdgeScroll(value: boolean): void {
         // 全屏锁定（类 B 站）期间禁用左右拖动 seek，避免跟打时误触
         if (locked) return;
 
+        /*
+         * 点在控制条 / 按钮上不算 seek 手势。
+         *
+         * box 上的 `onpointerdown` 会接住内部所有元素的按下 —— 点播放按钮
+         * 也会进 `dragging`，接着 `onPointerUp` 把它当成一次"点击"（切显隐、
+         * 甚至和上一次凑成双击）。在这里按 target 一次性拦掉，比给每个按钮
+         * 单独挂 `stopPropagation` 更彻底，以后加按钮也不用再记着。
+         */
+        const target = event.target as HTMLElement | null;
+
+        if (target?.closest("button, input, .controls, .top-controls")) return;
+
         lastX = event.clientX;
         startTime = currentTime;
         movedBy = 0;
@@ -971,15 +985,25 @@ function applyEdgeScroll(value: boolean): void {
         if (!dragging || !playerBox) return;
 
         const dx = event.clientX - lastX;
+
         lastX = event.clientX;
+
+        /*
+         * 移动总量攒够才算"开始拖"。
+         *
+         * 原来一收到 `pointermove` 就 `pause()` —— 手指按下去时的 1~3px 抖动
+         * 也会走到这里，表现就是"点一下就暂停了"。这里先累计位移，够阈值
+         * 才开始暂停 + seek。
+         */
+        movedBy += Math.abs(dx);
+
+        if (movedBy < DRAG_THRESHOLD) return;
 
         // 真的开始拖了才暂停
         if (!pausedByDrag) {
             pause();
             pausedByDrag = true;
         }
-
-        movedBy = dx;
 
         /*
          * 纵向位置要按**整块播放器**算，不能用 `event.offsetY`。
@@ -1013,7 +1037,8 @@ function applyEdgeScroll(value: boolean): void {
         seekHint = "";
         timeDelta = 0;
 
-        if (Math.abs(movedBy) < 4) {
+        // 位移没到阈值 → 当点击（单击显隐控制条 / 双击播放暂停）
+        if (movedBy < DRAG_THRESHOLD) {
             const now = Date.now();
 
             if (now - lastTapAt < DOUBLE_TAP_MS) {
