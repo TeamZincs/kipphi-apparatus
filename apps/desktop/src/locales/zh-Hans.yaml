@@ -15,6 +15,8 @@ chartIndex:
   licenseDeclaration: 虽然本软件使用MIT许可证，但作者不鼓励、支持其付费再分发，请知悉。
   subscribe: 请收藏我们的网址：https://pgrfm.miraheze.org/！
 settings:
+  playerSection: 播放器
+  canvasSection: 画布与时间
   language: 语言
   useRpeEasingId: 使用RPE缓动ID
   useRpeEasingIdWarning: 使用RPE缓动ID将无法使用EaseInOutQuint和EaseInOutExpo。

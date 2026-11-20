@@ -1027,6 +1027,7 @@ updateTip();
             {:else if activeSecondarySidebarValue === SecondarySidebar.GENERAL}
                 <!-- 播放器开关 / 时间参数：全部用移动端的 Switch + NumField -->
                 <div class="padded">
+                <h3 class="group-title">{_("main.settings.playerSection")}</h3>
                 <div class="setting">
                     <span>{_("main.player.showsUI")}</span>
                     <Switch bind:checked={get: () => playerShowsUI.get(), set: (v: boolean) => playerShowsUI.set(v)} />
@@ -1063,6 +1064,7 @@ updateTip();
                         step="0.1"
                     />
                 </div>
+                <h3 class="group-title">{_("main.settings.canvasSection")}</h3>
                 <div class="setting">
                     <span>{_("main.sidebar.timeDivisor.term")}</span>
                     <NumField
@@ -1519,4 +1521,17 @@ input[type="range"] {
   justify-content: center;
   font-size: 10vh;
 }
+
+    /* 设置页的小标题（播放器 / 画布与时间） */
+    .group-title {
+        margin: 14px 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: var(--text-dim);
+    }
+
+    .group-title:first-child {
+        margin-top: 2px;
+    }
 </style>

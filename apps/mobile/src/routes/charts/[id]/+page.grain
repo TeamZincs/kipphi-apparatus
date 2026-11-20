@@ -69,7 +69,11 @@
     chartLoaded,
         refreshAll,
         selectedLineId,
-        setPlayer
+        setPlayer,
+        playerShowsUI,
+        playerShowsLineID,
+        playerHitEffectNoFollows,
+        playerShowsCurve
     } from "#/store";
     import { readDefaultRespackFile } from "#/tauri";
 import { _i18n } from "#/i18n";
@@ -1696,6 +1700,40 @@ function applyEdgeScroll(value: boolean): void {
             <!-- 画布设置：改编辑器字段，改完立刻重绘 -->
             <div class="slide {tabIndex === 5 ? "active" : ""}">
                 <div class="settings">
+                    <h3 class="group-title">播放器</h3>
+                    <div class="setting">
+                        <span>显示UI</span>
+                        <Switch
+                            bind:checked={get: () => playerShowsUI.get(), set: (value: boolean) => {
+                                playerShowsUI.set(value);
+                            }}
+                        />
+                    </div>
+                    <div class="setting">
+                        <span>显示判定线ID</span>
+                        <Switch
+                            bind:checked={get: () => playerShowsLineID.get(), set: (value: boolean) => {
+                                playerShowsLineID.set(value);
+                            }}
+                        />
+                    </div>
+                    <div class="setting">
+                        <span>打击特效不跟随</span>
+                        <Switch
+                            bind:checked={get: () => playerHitEffectNoFollows.get(), set: (value: boolean) => {
+                                playerHitEffectNoFollows.set(value);
+                            }}
+                        />
+                    </div>
+                    <div class="setting">
+                        <span>显示判定线曲线</span>
+                        <Switch
+                            bind:checked={get: () => playerShowsCurve.get(), set: (value: boolean) => {
+                                playerShowsCurve.set(value);
+                            }}
+                        />
+                    </div>
+                    <h3 class="group-title">画布与时间</h3>
                     <div class="setting">
                         <span>亮色主题</span>
                         <Switch
@@ -2747,4 +2785,17 @@ function applyEdgeScroll(value: boolean): void {
         background: rgba(0, 0, 0, 0);
     }
 }
+
+    /* 设置页的小标题（播放器 / 画布与时间） */
+    .group-title {
+        margin: 14px 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: var(--text-dim);
+    }
+
+    .group-title:first-child {
+        margin-top: 2px;
+    }
 </style>

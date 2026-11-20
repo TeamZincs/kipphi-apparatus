@@ -15,6 +15,8 @@ chartIndex:
   licenseDeclaration: 雖然本軟件使用 MIT 許可證，但作者不鼓勵、支持其付費再分發，請知悉。
   subscribe: 請收藏我們的網址：https://pgrfm.miraheze.org/！
 settings:
+  playerSection: 播放器
+  canvasSection: 畫布與時間
   language: 語言
   useRpeEasingId: 使用 RPE 緩動 ID
   useRpeEasingIdWarning: 使用 RPE 緩動 ID 將無法使用 EaseInOutQuint 和 EaseInOutExpo。

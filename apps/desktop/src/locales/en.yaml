@@ -15,6 +15,8 @@ chartIndex:
   licenseDeclaration: Although this software is licensed under MIT, the author does not encourage or support paid redistribution. Please be aware.
   subscribe: "Please bookmark our website: https://pgrfm.miraheze.org/!"
 settings:
+  playerSection: Player
+  canvasSection: Canvas & Timing
   language: Language
   useRpeEasingId: Use RPE Easing ID
   useRpeEasingIdWarning: Using RPE Easing ID will disable EaseInOutQuint and EaseInOutExpo.

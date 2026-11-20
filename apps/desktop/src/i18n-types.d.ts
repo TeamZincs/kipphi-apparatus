@@ -16,6 +16,8 @@ export interface I18nMapping {
 "chartIndex.charts.history": never;
 "chartIndex.licenseDeclaration": never;
 "chartIndex.subscribe": never;
+"settings.playerSection": never;
+"settings.canvasSection": never;
 "settings.language": never;
 "settings.useRpeEasingId": never;
 "settings.useRpeEasingIdWarning": never;

@@ -31,9 +31,54 @@ export let chartId: string | null = null;
  */
 export let player: Player | null = null;
 
+/*
+ * ---------- 播放器设置 ----------
+ *
+ * 和桌面端 `store.ts` 里的同名同义：移动端之前完全没有这几项，
+ * 设置页也就无从展示。
+ */
+export const playerShowsUI = writable(true);
+export const playerShowsLineID = writable(false);
+export const playerHitEffectNoFollows = writable(true);
+export const playerShowsCurve = writable(false);
+
+/** 把这几个设置推给播放器（`setPlayer` 之后也要调一次） */
+function applyPlayerSettings(): void {
+    if (!player) return;
+
+    player.showsInfo = playerShowsUI.get();
+    player.showsLineID = playerShowsLineID.get();
+    player.hitEffectNoFollows = playerHitEffectNoFollows.get();
+    player.showsLineCurve = playerShowsCurve.get();
+    player.render();
+}
+
+playerShowsUI.subscribe((value) => {
+    if (!player || player.showsInfo === value) return;
+
+    player.showsInfo = value;
+    player.render();
+});
+
+playerShowsLineID.subscribe((value) => {
+    if (!player || player.showsLineID === value) return;
+
+    player.showsLineID = value;
+    player.render();
+});
+
+playerHitEffectNoFollows.subscribe((value) => {
+    if (player) player.hitEffectNoFollows = value;
+});
+
+playerShowsCurve.subscribe((value) => {
+    if (player) player.showsLineCurve = value;
+});
+
 /** 页面创建 / 销毁播放器时写入 */
 export function setPlayer(instance: Player | null): void {
     player = instance;
+    applyPlayerSettings();
 }
 
 /* TEMP: 诊断用，确认谱面上的字段到底有没有被写进去 */
