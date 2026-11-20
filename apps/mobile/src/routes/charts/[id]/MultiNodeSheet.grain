@@ -19,7 +19,11 @@
         type ExpressionEvaluator
     } from "#/expression";
     import { _ } from "#/i18n";
-    import { operationList, refreshAll } from "./store";
+    /*
+     * 移动端没有 `routes/charts/[id]/store.ts` —— 桌面端那份才有。
+     * 这个文件是从桌面端复制过来的，路径没跟着改。
+     */
+    import { operationList, refreshAll } from "#/store";
 
     let { nodes, onclose } = $props<{
         nodes: any[];
