@@ -1,4 +1,4 @@
-<script macro>
+﻿<script macro>
     /*
      * `$chartBinding(prop)`：把谱面字段展开成完整的绑定字面量。
      *
@@ -70,6 +70,7 @@
         refreshAll,
         selectedLineId,
         setPlayer,
+        setEventSequenceEditors,
         playerShowsUI,
         playerShowsLineID,
         playerHitEffectNoFollows,
@@ -589,6 +590,8 @@ import { _i18n } from "#/i18n";
 
         notesEditor = new NotesEditor(notesCanvas, fitEditorCanvas(notesCanvas), ops, respack as never);
         eventEditors = new EventSequenceEditors(eventsCanvas, fitEditorCanvas(eventsCanvas), ops, 0.5);
+    // 面板要「跳到某个模板缓动的画布」，得能拿到这个实例
+    setEventSequenceEditors(eventEditors);
 
         // 编辑器滚轮滑时间 → 播放器 seek
         notesEditor.addEventListener("timescroll", onTimeScroll);

@@ -275,7 +275,7 @@
 | 42 | 设置页播放器分组（追加8） | ✅ 双端加「播放器」/「画布与时间」小标题；移动端新建 `playerShowsUI` / `playerShowsLineID` / `playerHitEffectNoFollows` / `playerShowsCurve` 四个 store（`setPlayer` 时也推一次）|
 | 43 | 移动端拖动调时间被暂停打断（追加8） | ✅ `onPointerMove` 累计位移过 `DRAG_THRESHOLD`（6px）才暂停 + seek；`onPointerDown` 按 target 过滤掉 `button`/`input`/`.controls`/`.top-controls`，点按钮不再进 seek 手势 |
 | 44 | 桌面端暂停按钮状态同步（追加8） | ✅ `checked={isPlaying}` 改成 `bind:checked={isPlaying}` —— 单向传值时 `$bindable` 不订阅父级，空格暂停图标不跟着变 |
-| 45 | 跳转到模板缓动（追加8） | 🟡 桌面端 `EventSheet` 加「前往该模板缓动」按钮（`changeTypeActively("easing")` + `easing.target = template.eventNodeSequence`）；移动端 store 没有 `eventSequenceEditors` 导出，待补 |
+| 45 | 跳转到模板缓动（追加8） | ✅ 双端 `EventSheet` 模板分支加「前往该模板缓动」：`changeTypeActively("easing")` + `easing.target = template.eventNodeSequence`；移动端补了 `eventSequenceEditors` / `setEventSequenceEditors` 通道 |
 | 46 | 判定线分组布局建新组（追加8） | ✅ kipphi 新增 `JudgeLineGroupCreateOperation`；双端 `JudgeLineList` 分组布局底部加输入框 + 「新建组」，`groups` 订阅 `chartLoaded` 才会重算 |
 | 47 | 事件总览加 ezn 层（追加8） | ✅ `LayerID` 加 `ezn`，总览层按钮多一个；绘制时遍历 `templateEasingLib.easings` 各画一条、纵向均匀铺开；`setTarget` / `layerType` 把它和 `glb` 归为同一类 |
 | 48 | 事件画布显示序列名（追加8） | ✅ 基类 `drawCoordination` 清屏后画一层 0.16 透明度的 `target.id` 水印；总览走自己的 `override`，不画 |

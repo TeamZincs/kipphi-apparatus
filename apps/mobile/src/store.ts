@@ -8,6 +8,7 @@ import { writable } from '@graints/runtime';
 
 import { Chart, JudgeLine, KPAError, Op } from 'kipphi';
 import type { Player } from 'kipphi-player';
+import type { EventSequenceEditors } from '@kpa/canvas';
 
 import { getChartProject } from './background';
 import { isTauri } from './tauri';
@@ -74,6 +75,20 @@ playerHitEffectNoFollows.subscribe((value) => {
 playerShowsCurve.subscribe((value) => {
     if (player) player.showsLineCurve = value;
 });
+
+/**
+ * 事件画布（`EventSequenceEditors`）。
+ *
+ * 面板里要"跳到某个模板缓动的画布"（`changeTypeActively("easing")` +
+ * 改 `easing.target`），得能摸到这个实例 —— 它原本只是页面里的局部变量。
+ */
+export let eventSequenceEditors: EventSequenceEditors | null = null;
+
+export function setEventSequenceEditors(
+    instance: EventSequenceEditors | null,
+): void {
+    eventSequenceEditors = instance;
+}
 
 /** 页面创建 / 销毁播放器时写入 */
 export function setPlayer(instance: Player | null): void {

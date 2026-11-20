@@ -1,4 +1,4 @@
-<script module>
+﻿<script module>
     /*
      * 三种缓动各自的暂存值。
      *
@@ -75,7 +75,7 @@
     import Segmented from "@kpa/ui/Segmented.grain";
     import Switch from "@kpa/ui/Switch.grain";
 
-    import { chart, operationList } from "#/store";
+    import { chart, eventSequenceEditors, operationList } from "#/store";
     import {
         beatsOf,
         formatTime,
@@ -456,6 +456,28 @@
                 new NumericEasedEvaluator(template)
             )
         );
+    }
+
+    /**
+     * 跳到当前模板缓动的画布。
+     *
+     * 模板缓动自己就是一条事件序列（`TemplateEasing.eventNodeSequence`），
+     * 把事件画布切到 `easing` 类型、`target` 指过去就能编辑它。
+     */
+    function gotoTemplateEasing(): void {
+        const template = chart?.templateEasingLib.easings.get(templateName);
+
+        if (!template || !eventSequenceEditors) return;
+
+        eventSequenceEditors.changeTypeActively("easing");
+
+        const easingEditor = eventSequenceEditors.easing as unknown as {
+            target: unknown;
+            draw: () => void;
+        };
+
+        easingEditor.target = template.eventNodeSequence;
+        easingEditor.draw();
     }
 
     //#region 普通缓动的分段画布（共享包里的 EasingCanvas）
@@ -1052,11 +1074,16 @@
                         {#for name of templateNames}
                             <option value={name}>{name}</option>
                         {/for}
-                    </select>
-                </div>
-            {/if}
-        {:else}
-            <p class="hint">这个节点的缓动类型还没识别</p>
+                        </select>
+                        </div>
+
+                        <!-- 模板缓动是独立的一条序列，这里给一个直接跳过去编辑的入口 -->
+                        <button class="goto-template" onclick={gotoTemplateEasing}>
+                        前往该模板缓动
+                        </button>
+                        {/if}
+                        {:else}
+                        <p class="hint">这个节点的缓动类型还没识别</p>
         {/if}
     {/if}
 </div>
@@ -1328,4 +1355,19 @@
         color: #ff7b72;
         border-color: rgba(255, 123, 114, 0.45);
     }
+.goto-template {
+    margin-top: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    align-self: flex-start;
+}
+
+.goto-template:hover {
+    background: var(--bg);
+}
 </style>

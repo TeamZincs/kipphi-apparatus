@@ -179,6 +179,8 @@ async function mountSheet(
         `event-sheet-store-${tag}`,
         `const ops = () => (globalThis as any).__eventSheetOps;
         export const chart = (globalThis as any).__eventSheetChart;
+        /* 面板里「前往该模板缓动」要用；测试不触发它，给个空值即可 */
+        export const eventSequenceEditors = null;
         export const operationList = {
             addEventListener: (type: string, fn: EventListener) => ops()?.addEventListener(type, fn),
             removeEventListener: (type: string, fn: EventListener) => ops()?.removeEventListener(type, fn),
