@@ -4,7 +4,7 @@
         "types": ["@graints/runtime"],
         "paths": {
             "#/*": ["./src/*"]
-        }
+        },
     },
     "include": ["src", "vite.config.mts"],
     /*
@@ -12,5 +12,5 @@
      * 都不在应用的 TS 环境里）。`bun test` 自己会做语法与运行期检查，
      * 这里把它们排除掉，`tsc --noEmit` 才能保持干净。
      */
-    "exclude": ["src/**/*.test.ts", "**/*.grain.shadow.ts"]
+    "exclude": ["src/**/*.test.ts"]
 }

@@ -1,6 +1,17 @@
 {
     "extends": "./tsconfig.json",
-    "include": ["src/**/*.grain.shadow.ts"],
+    "compilerOptions": {
+        /*
+         * 影子文件在 `.grain-shadow/src/...`（镜像 `src/` 之后的结构），靠
+         * `rootDirs` 把两个目录当成同一个"虚拟根"，里面的 `./store`、`../utils`
+         * 才能解析回真实源码。
+         *
+         * **只能放这份配置**：放进主 tsconfig 会让 `.grain-shadow` 被纳入主
+         * typecheck，一下子冒出几十个历史遗留错误。
+         */
+        "rootDirs": ["src", ".grain-shadow/src"]
+    },
+    "include": [".grain-shadow/**/*.ts"],
     /*
      * 只检查 `.grain` 的影子文件。
      *
