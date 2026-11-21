@@ -1,0 +1,10 @@
+{
+    "extends": "./tsconfig.json",
+    "include": ["src/**/*.grain.shadow.ts"],
+    /*
+     * 只检查 `.grain` 的影子文件（桌面端那份配置的说明同样适用）。
+     *
+     *     bun run typecheck:grain
+     */
+    "exclude": ["node_modules"]
+}

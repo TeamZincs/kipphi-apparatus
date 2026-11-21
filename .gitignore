@@ -32,3 +32,6 @@ project-rules.json
 target/rust-analyzer
 release
 dist-electron
+
+# grain 生成的影子 TS（只给 tsc/eslint 看，不要提交）
+*.grain.shadow.ts

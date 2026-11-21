@@ -1,4 +1,4 @@
-{
+﻿{
     "name": "@kpa/desktop",
     "version": "2.2.0-beta.2",
     "private": true,
@@ -11,6 +11,7 @@
         "build:electron": "vite build -c vite.config.mts -- --electron",
         "preview": "vite preview",
         "typecheck": "tsc --noEmit",
+        "typecheck:grain": "tsc -p tsconfig.grain.json --noEmit",
         "tauri": "tauri",
         "watchLocales": "bun scripts/type-i18n --watch",
         "locales": "bun scripts/type-i18n",

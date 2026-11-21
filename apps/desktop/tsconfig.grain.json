@@ -1,0 +1,17 @@
+{
+    "extends": "./tsconfig.json",
+    "include": ["src/**/*.grain.shadow.ts"],
+    /*
+     * 只检查 `.grain` 的影子文件。
+     *
+     * 影子由 grain 编译期生成（`Foo.grain` -> `Foo.grain.shadow.ts`，行号严格
+     * 对齐），内容就是 `<script>` 原文 —— 所以 `tsc` 能像检查普通 TS 一样检查
+     * 组件逻辑，报错行号直接对应 `.grain` 的行号。
+     *
+     * 单独一份配置的原因：影子文件里现在还有几十个历史遗留的类型问题，
+     * 混进主 `typecheck` 会一次性全冒出来、把日常检查淹没。这里按需跑：
+     *
+     *     bun run typecheck:grain
+     */
+    "exclude": ["node_modules", "src/routes/charts/[id]/defs.d.ts"]
+}

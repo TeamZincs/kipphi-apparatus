@@ -1,4 +1,4 @@
-{
+﻿{
     "extends": "../../tsconfig.base.json",
     "compilerOptions": {
         // `$state` / `$props` / `$bindable` / `$node` / `*.grain` 来自这里（runtime 自带的全局声明）
@@ -10,5 +10,7 @@
     "include": ["src", "vite.config.mts", "dependency.ts"],
     // `defs.d.ts` 是喂给 monaco 的脚本文本（用 `?raw` 读进来），里面是自定义的
     // `declare __GLOBAL__ {}` 语法，不是合法的 TS，别让 tsc 去解析它
-    "exclude": ["node_modules", "src/routes/charts/[id]/defs.d.ts"]
+    // 影子文件只给 `tsconfig.grain.json` 单独检查（里面有历史遗留的类型问题，
+    // 混进主 typecheck 会一次性冒出几十个错误）
+    "exclude": ["node_modules", "src/routes/charts/[id]/defs.d.ts", "**/*.grain.shadow.ts"]
 }
