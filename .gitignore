@@ -35,3 +35,6 @@ dist-electron
 
 # grain 生成的影子 TS（只给 tsc/eslint 看，不要提交）
 *.grain.shadow.ts
+
+# patchloom 的写前备份（undo_restore 用），别进版本库
+.patchloom/
