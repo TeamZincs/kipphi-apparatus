@@ -599,10 +599,22 @@
     }
 
     function pull(): void {
-        beat = String(node.time[0]);
-        numerator = String(node.time[1]);
-        denominator = String(node.time[2]);
-        timeText = formatTime(node.time);
+        /*
+         * 走 `splitBeats` 而不是直接读 `node.time[0..2]`。
+         *
+         * `node.time` 不一定规整 —— 从 RPE 读进来、或者被 `TC.add` 算过的
+         * 节点可能是 `[234.5, 0, 1]`，直接取出来就是 `234.5 : 0 / 1`。
+         * `splitBeats` 内部会 `toTime()`（`numberToRatio`），拆成 `234 : 1 / 2`。
+         *
+         * 只在**第一次**点开时看得出来：之后随便改一下单框，`commit` 会经
+         * `splitBeats` 写回，三个框就正常了。
+         */
+        const [b, n, d] = splitBeats(TC.toBeats(node.time));
+
+        beat = b;
+        numerator = n;
+        denominator = d;
+        timeText = formatTime(TC.validateIp(node.time));
         value = String(node.value);
         exprText =
             node.evaluator instanceof ExpressionEvaluator
@@ -699,6 +711,32 @@
     const onOperation = (): void => pull();
 
     operationList?.addEventListener("needsupdate", onOperation);
+
+    /*
+     * 换到另一个节点时回灌。
+     *
+     * `node` 这个 prop 在切节点时**会**被更新（`$node` → store → 重渲染 →
+     * `setProps` 里 `node = $props["node"]`），但 `setProps` 只重算模板片段，
+     * **不会重跑 `<script>`** —— 所以 `pull()` 不执行，面板停在旧节点上。
+     *
+     * 表现为"点一下节点不刷新，拖一下才刷"：拖动会发操作，`needsupdate`
+     * 触发了上面那个 `onOperation`。
+     *
+     * `queueMicrotask` 是等 `setProps` 把 `node` 换过来再读；`pulledFor`
+     * 保证同一个节点反复点不会把用户正在输入的内容冲掉。
+     */
+    let pulledFor: any = node;
+
+    const onNodeSelected = (): void => {
+        queueMicrotask(() => {
+            if (!node || node === pulledFor) return;
+
+            pulledFor = node;
+            pull();
+        });
+    };
+
+    (editor as any)?.addEventListenerForAll?.("nodeselected", onNodeSelected);
 
     function toggleTimeMode(): void {
         timeSingle = !timeSingle;

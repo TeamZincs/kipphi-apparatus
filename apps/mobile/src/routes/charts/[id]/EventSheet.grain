@@ -595,10 +595,17 @@
     }
 
     function pull(): void {
-        beat = String(node.time[0]);
-        numerator = String(node.time[1]);
-        denominator = String(node.time[2]);
-        timeText = formatTime(node.time);
+        /*
+         * 走 `splitBeats` 而不是直接读 `node.time[0..2]` —— 后者可能是
+         * `[234.5, 0, 1]`（从 RPE 读进来 / `TC.add` 算出来的），直接取出来
+         * 就是 `234.5 : 0 / 1`。`splitBeats` 内部 `toTime()` 会拆成 `234 : 1 / 2`。
+         */
+        const [b, n, d] = splitBeats(TC.toBeats(node.time));
+
+        beat = b;
+        numerator = n;
+        denominator = d;
+        timeText = formatTime(TC.validateIp(node.time));
         value = String(node.value);
         exprText =
             node.evaluator instanceof ExpressionEvaluator
@@ -695,6 +702,27 @@
     const onOperation = (): void => pull();
 
     operationList?.addEventListener("needsupdate", onOperation);
+
+    /*
+     * 换到另一个节点时回灌。
+     *
+     * `node` 这个 prop 切节点时**会**更新（`setProps` 里 `node = $props["node"]`），
+     * 但 `setProps` 只重算模板片段、**不重跑 `<script>`**，所以 `pull()` 不执行，
+     * 面板停在旧节点上 —— 表现为"点一下不刷新，拖一下才刷"（拖动会发操作，
+     * 触发上面那个 `needsupdate`）。
+     */
+    let pulledFor: any = node;
+
+    const onNodeSelected = (): void => {
+        queueMicrotask(() => {
+            if (!node || node === pulledFor) return;
+
+            pulledFor = node;
+            pull();
+        });
+    };
+
+    (editor as any)?.addEventListenerForAll?.("nodeselected", onNodeSelected);
 
     function toggleTimeMode(): void {
         timeSingle = !timeSingle;
