@@ -27,8 +27,8 @@
     import { navigate, route } from "@graints/runtime";
 
     import { EventSequenceEditors, NotesEditor } from "@kpa/canvas";
-    // 面板拆出去之后，页面只剩"打开哪个对象"，用不到操作类
-    import { KPAError, type Note } from "kipphi";
+    // 面板拆出去了，但页面自己还要发曲目偏移这类操作
+    import { KPAError, Op, type Note } from "kipphi";
     import {
         AudioProcessor,
         Images,
