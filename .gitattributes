@@ -1,0 +1,16 @@
+# 文本文件统一 LF
+#
+# 仓库里本来就是 LF（`git ls-files --eol` 全是 `i/lf`），但 Windows 上
+# 工作区会因为 `core.autocrlf` 变成 CRLF。显式钉住之后，工作区和仓库一致，
+# 各种按字节比较的工具（patchloom / oxfmt / diff）就不会再产生"整文件变了"
+# 的假象。
+* text=auto eol=lf
+
+# 二进制，别做行尾转换
+*.png binary
+*.jpg binary
+*.ico binary
+*.wasm binary
+*.ttf binary
+*.woff binary
+*.woff2 binary

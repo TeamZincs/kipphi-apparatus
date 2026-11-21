@@ -26,6 +26,8 @@
     },
     "devDependencies": {
         "@graints/compiler": "link:../grain/packages/compiler",
-        "happy-dom": "^21.0.4"
+        "happy-dom": "^21.0.4",
+        "html2canvas-pro": "^2.6.3",
+        "oxfmt": "^0.79.0"
     }
 }
