@@ -44,6 +44,19 @@ export const playerHitEffectNoFollows = writable(true);
 export const playerShowsCurve = writable(false);
 
 /** 把这几个设置推给播放器（`setPlayer` 之后也要调一次） */
+/**
+ * 重画一帧 —— `receive()` 之前什么也不做。
+ *
+ * `Player.create()` 之后、`receive(chart)` 之前，`player.chart` 还是
+ * undefined，而 `render()` 内部要读 `chart.timeCalculator`。而编辑器的设置
+ * （显示 UI / 判定线 ID…）正是**建好 player 立刻**就写进去的，那一刻谱面还
+ * 没交过去 —— 直接 `render()` 会抛
+ * `Cannot read properties of undefined (reading 'timeCalculator')`。
+ */
+function refreshPlayer(): void {
+    if (player && player.chart) player.render();
+}
+
 function applyPlayerSettings(): void {
     if (!player) return;
 
@@ -51,7 +64,7 @@ function applyPlayerSettings(): void {
     player.showsLineID = playerShowsLineID.get();
     player.hitEffectNoFollows = playerHitEffectNoFollows.get();
     player.showsLineCurve = playerShowsCurve.get();
-    player.render();
+    refreshPlayer();
 }
 
 playerShowsUI.subscribe((value) => {

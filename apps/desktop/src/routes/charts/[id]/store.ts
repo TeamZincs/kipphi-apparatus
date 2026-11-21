@@ -1,4 +1,4 @@
-import { writable } from "@graints/runtime";
+﻿import { writable } from "@graints/runtime";
 import { type NotesEditor, type EventSequenceEditors, NotesEditorState, EventCurveEditorState, SelectState, NewNodeState, EventSequenceEditor } from "@kpa/canvas"
 import { easingArray, EventEndNode, EventNode, EventStartNode, EventType, NNList, Note, NoteType, type EventMacroTime, type EventMacroValue, type ExtendedEventTypeName, type MacroEvaluator, type NoteMacro, type Op } from "kipphi";
 import type { Player } from "kipphi-player";
@@ -49,6 +49,18 @@ export function init(ne: NotesEditor, ece: EventSequenceEditors, ol: OperationLi
     eventSequenceEditors = ece;
     operationList = ol;
     player = pl;
+}
+
+/**
+ * 重画一帧 —— `receive()` 之前什么也不做。
+ *
+ * `Player.create()` 之后、`receive(chart)` 之前 `player.chart` 还是
+ * undefined，而 `render()` 内部要读 `chart.timeCalculator`。编辑器的设置
+ * （显示 UI / 判定线 ID…）正是建好 player 立刻写进去的，那一刻谱面还没交
+ * 过去 —— 直接 render 会抛 `Cannot read properties of undefined`。
+ */
+function refreshPlayer(): void {
+    if (player && player.chart) player.render();
 }
 
 // GlobalContext - 每个属性独立的 writable store
@@ -111,7 +123,7 @@ selectedLineNumber.subscribe(v => {
     });
     notesEditor.draw();
     eventSequenceEditors.draw();
-    player.render();
+    refreshPlayer();
 });
 
 timeDivisor.subscribe(v => {
@@ -126,14 +138,14 @@ timeDivisor.subscribe(v => {
 playerShowsUI.subscribe(v => {
     if (player && player.showsInfo !== v) {
         player.showsInfo = v;
-        player.render();
+        refreshPlayer();
     }
 });
 
 playerShowsLineID.subscribe(v => {
     if (player && player.showsLineID !== v) {
         player.showsLineID = v;
-        player.render();
+        refreshPlayer();
     }
 });
 
@@ -150,7 +162,7 @@ playerShowsCurve.subscribe(v => {
 playerCameraZoom.subscribe(v => {
     if (!player) return;
     player.cameraRatio = v;
-    player.render();
+    refreshPlayer();
 })
 
 // === NotesEditorSettings 订阅 ===
