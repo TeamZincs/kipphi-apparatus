@@ -1,4 +1,4 @@
-﻿{
+{
     "extends": "../../tsconfig.base.json",
     "compilerOptions": {
         // `$state` / `$props` / `$bindable` / `$node` / `*.grain` 来自这里（runtime 自带的全局声明）
