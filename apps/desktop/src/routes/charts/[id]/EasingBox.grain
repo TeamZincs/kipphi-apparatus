@@ -1,5 +1,6 @@
 <script>
     import { easingArray, easingMap, rpeEasingArray } from "kipphi";
+    import NumField from "@kpa/ui/NumField.grain";
     import { KPASettings } from "#/settings";
 
     let { value = $bindable(1) } = $props<{
@@ -14,8 +15,20 @@
     const easeType = $node({ get: () => easingArray[value]?.easeType ?? 'in' });
     const funcType = $node({ get: () => easingArray[value]?.funcType ?? 'linear' });
 
+    /**
+     * 缓动 ID 的取值范围：RPE 模式 0..29，普通模式 0..31。
+     *
+     * 原来靠 `<input min max>` 兜着，换 `NumField` 之后就没人管了 —— 越界会
+     * 让 `rpeEasingArray[next]` 变 undefined（`.id` 直接抛）。这里自己夹住。
+     */
+    const EASING_ID_MAX = () => (KPASettings.useRpeEasingId ? 29 : 31);
+
     function setEasingId(next: number) {
-        value = KPASettings.useRpeEasingId ? rpeEasingArray[next].id : next;
+        if (!Number.isFinite(next)) return;
+
+        const clamped = Math.min(EASING_ID_MAX(), Math.max(0, Math.round(next)));
+
+        value = KPASettings.useRpeEasingId ? rpeEasingArray[clamped].id : clamped;
     }
 
     function setEaseType(next: 'in' | 'out' | 'inout') {
@@ -28,7 +41,18 @@
 </script>
 
 <div class="easing-box">
-    <input type="number" min="0" max={KPASettings.useRpeEasingId ? 29 : 31} step="1" bind:value={ get: () => easingId, set: setEasingId }>
+    <!--
+        缓动 ID：带 `−` / `+`，和设置页其它数字字段一致。
+        越界由 `setEasingId` 夹住（`NumField` 没有 `min` / `max`）。
+    -->
+    <NumField
+        step="1"
+        inputmode="numeric"
+        bind:value={{
+            get: () => String(easingId),
+            set: (raw: string) => setEasingId(Number(raw))
+        }}
+    ></NumField>
     <span>Ease</span>
     <select bind:value={ get: () => easeType, set: setEaseType }>
         <option value="in">in</option>
@@ -43,18 +67,6 @@
 </div>
 
 <style>
-input {
-  border: var(--input-border-width) solid var(--input-border-color);
-  border-radius: var(--border-radius);
-  font-family: 'phigros';
-  padding-inline: 0.25em;
-  box-sizing: border-box;
-  min-width: 0;
-  font-size: var(--font-size-small);
-}
-input:focus {
-  font-family: 'Consolas', monospace;
-}
 select {
   border: var(--input-border-width) solid var(--input-border-color);
   border-radius: var(--border-radius);
@@ -71,7 +83,8 @@ select:focus {
   box-sizing: border-box;
   display: grid;
   width: 100%;
-  grid-template-rows: 3vh 3vh;
+  /* `NumField` 自带 padding / 边框，固定行高会把它压扁 */
+  grid-template-rows: auto auto;
   grid-template-columns: 1fr 1fr;
   gap: 0.5vh;
 }

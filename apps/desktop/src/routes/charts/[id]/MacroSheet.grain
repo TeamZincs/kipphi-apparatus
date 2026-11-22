@@ -18,6 +18,7 @@
 
     // 桌面端 store 在 `./store`；`chart` 走 `operationList.chart`
     import { operationList } from "./store";
+    import EvaluatorEditor from "./EvaluatorEditor.grain";
 
     const chart = operationList?.chart;
 
@@ -32,6 +33,8 @@
     /** 音符宏 / 事件宏（数值 + 时间）分组 */
     let noteMacroList = $state<any[]>([]);
     let eventMacroList = $state<any[]>([]);
+    /** 求值器单独一组：它是可复用的表达式，不挂在某个音符 / 事件上 */
+    let evaluatorList = $state<any[]>([]);
 
     let expression = $state("");
     let syntaxError = $state<string | null>(null);
@@ -66,6 +69,7 @@
                   ...macroLib.timeMacros.values()
               ]
             : [];
+        evaluatorList = macroLib ? [...macroLib.macroEvaluators.values()] : [];
 
         if (!selected) return;
 
@@ -91,13 +95,21 @@
         selected = null;
     }
 
-    function commitExpression(): void {
+    /**
+     * 回写表达式。
+     *
+     * `next` 由求值器编辑器传进来（它是受控组件，改完把值交回来）；其它宏的
+     * `textarea` 还是 `bind:value`，不传就取本地草稿。
+     */
+    function commitExpression(next?: string): void {
         const ops = operationList;
+        const value = next ?? expression;
 
         if (!ops || !selected) return;
-        if (macroExpression() === expression) return;
+        if (macroExpression() === value) return;
 
-        ops.do(new Op.MacroExpressionChangeOperation(selected, expression));
+        expression = value;
+        ops.do(new Op.MacroExpressionChangeOperation(selected, value));
         pull();
     }
 
@@ -139,7 +151,7 @@
 </div>
 
 {#if !selected}
-    {#if noteMacroList.length === 0 && eventMacroList.length === 0}
+    {#if noteMacroList.length === 0 && eventMacroList.length === 0 && evaluatorList.length === 0}
         <p class="hint">谱面里还没有宏：桌面端建好之后这里会列出来</p>
     {:else}
         {#if noteMacroList.length > 0}
@@ -163,7 +175,27 @@
                 {/for}
             </div>
         {/if}
+
+        {#if evaluatorList.length > 0}
+            <!-- 求值器：可复用的表达式，不挂在某个音符 / 事件上 -->
+            <div class="group">求值器</div>
+            <div class="list">
+                {#for item of evaluatorList}
+                    <button class="item" onclick={() => selectMacro(item)}>
+                        {item.id}
+                    </button>
+                {/for}
+            </div>
+        {/if}
     {/if}
+{:else if selected instanceof MacroEvaluator}
+    <!-- 求值器走独立组件（受控：草稿和「应用」都在这里管） -->
+    <EvaluatorEditor
+        evaluator={selected}
+        expression={expression}
+        onchange={(next: string) => commitExpression(next)}
+        onapply={applyMacro}
+    ></EvaluatorEditor>
 {:else}
     <div class="field">
         <span>类型</span>
@@ -185,7 +217,7 @@
                 rows="3"
                 spellcheck="false"
                 bind:value={expression}
-                onchange={commitExpression}
+                onchange={() => commitExpression()}
             ></textarea>
         </label>
 

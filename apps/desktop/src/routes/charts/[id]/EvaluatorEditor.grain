@@ -1,0 +1,112 @@
+<script>
+    /*
+     * 宏求值器编辑器。
+     *
+     * 从宏面板里拆出来的独立组件。求值器和音符宏 / 事件宏不是一回事：
+     *
+     * - 它是一段**可复用**的表达式，挂到多个节点上（`consumers`）
+     * - 没有 `protoNodes` / `parametric`，也**没有 `checkSyntax`** —— 语法问题
+     *   只能等求值时才暴露，所以这里不显示语法错误区
+     *
+     * 写成**受控组件**：表达式草稿和「应用」都由父级管。面板切换选中项时父级
+     * 重新 `pull()`，组件不用自己监听 prop —— 否则换一个求值器时 `<script>`
+     * 不会重跑（`setProps` 只重算模板片段），会一直显示上一个的表达式。
+     */
+    let {
+        evaluator,
+        expression = "",
+        onchange,
+        onapply
+    } = $props<{
+        evaluator: any;
+        expression?: string;
+        onchange?: (next: string) => void;
+        onapply?: () => void;
+    }>();
+</script>
+
+{#if !evaluator}
+    <p class="hint">还没有求值器</p>
+{:else}
+    <div class="field">
+        <span>类型</span>
+        <code>宏求值器</code>
+    </div>
+    <div class="field">
+        <span>编号</span>
+        <code>{evaluator.id}</code>
+    </div>
+    <div class="field">
+        <span>被引用</span>
+        <code>{evaluator.consumers?.size ?? 0} 处</code>
+    </div>
+
+    <label class="field">
+        <span>表达式</span>
+        <textarea
+            rows="3"
+            spellcheck="false"
+            value={expression}
+            onchange={(e) => onchange?.((e.target as HTMLTextAreaElement).value)}
+        ></textarea>
+    </label>
+
+    <p class="hint">改完点「应用到引用者」，把这一个求值器重新算给所有用到它的节点。</p>
+
+    <button class="btn" onclick={() => onapply?.()}>应用到引用者</button>
+{/if}
+
+<style>
+    .field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--text-dim);
+    }
+
+    .field code {
+        padding: 6px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 12px;
+        word-break: break-all;
+    }
+
+    .field textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        resize: vertical;
+    }
+
+    .hint {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-dim);
+    }
+
+    .btn {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+    }
+
+    .btn:hover {
+        background: var(--surface);
+    }
+</style>
