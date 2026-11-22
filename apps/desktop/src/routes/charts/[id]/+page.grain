@@ -58,7 +58,8 @@ import { _ReturnType } from "#/background-tauri";
  * 的值，而首次渲染前还没推送过 —— `let _` 会拿到 `undefined`，模板里
  * 调用就 `_ is not a function`。
  */
-let _ = $node({
+// 只读，没有 `set` —— 用 `const`
+const _ = $node({
     get: () => _i18n.get(),
     listen: (update: (fn: unknown) => void) => _i18n.subscribe(update),
 });

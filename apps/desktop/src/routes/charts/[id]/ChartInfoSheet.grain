@@ -99,13 +99,15 @@
         operationList.do(new Op.ChartPropChangeOperation(chart, "offset", value));
     }
 
-    const nameNode = $node($chartBinding("name"));
-    const levelNode = $node($chartBinding("level"));
-    const composerNode = $node($chartBinding("composer"));
-    const charterNode = $node($chartBinding("charter"));
-    const illustratorNode = $node($chartBinding("illustrator"));
+    let nameNode = $node($chartBinding("name"));
+    let levelNode = $node($chartBinding("level"));
+    let composerNode = $node($chartBinding("composer"));
+    let charterNode = $node($chartBinding("charter"));
+    let illustratorNode = $node($chartBinding("illustrator"));
 
-    const offsetNode = $node({
+    // 有 `set`：绑定会写回来，必须是 `let`（`const` 会在拖动时抛
+    // `Assignment to constant variable`）
+    let offsetNode = $node({
         get: () => String(currentChart()?.offset ?? 0),
         set: (raw: string) => commitChartOffset(raw),
         listen: (update: () => void) => listenChartOps("offset", update),
