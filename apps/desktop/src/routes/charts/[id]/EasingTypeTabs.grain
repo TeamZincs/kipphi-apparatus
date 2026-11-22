@@ -12,7 +12,9 @@
     } from "kipphi";
 
     import RadioTabs from "#/components/RadioTabs.grain";
-    import EasingBox from "./EasingBox.grain";
+    // 和事件面板用同一份（`@kpa/ui`），桌面本地那份已经删了
+    import EasingBox from "@kpa/ui/EasingBox.grain";
+    import { KPASettings } from "#/settings";
     import SuggestionInput from "#/components/Inputs/SuggestionInput.grain";
     import BezierEditor from "./BezierEditor.grain";
     import Button from "#/components/buttons/Button.grain";
@@ -121,8 +123,22 @@
 ></RadioTabs>
 <div class="radio-tabs-page">
         {#if easingType === NORMAL}
+            <!--
+                RPE 模式显示 RPE 的 id（稀疏），内部仍按下标操作 —— 映射交给
+                `EasingBox` 的 `map`，它自己反查 `easingArray` 时需要下标。
+            -->
             <EasingBox
                 bind:value={ get: () => getEasingId(), set: (v) => setEasingId(v) }
+                map={{
+                    to: (index: number) =>
+                        KPASettings.useRpeEasingId
+                            ? (easingArray[index]?.rpeId ?? index)
+                            : index,
+                    from: (shown: number) =>
+                        KPASettings.useRpeEasingId
+                            ? (rpeEasingArray[shown]?.id ?? shown)
+                            : shown
+                }}
             ></EasingBox>
         {:else if easingType === BEZIER}
             <input
