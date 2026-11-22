@@ -87,6 +87,10 @@ interface KPANodeEventMap {
     nodescopeselected: KPANodeScopeselectedEvent;
     layerchange: KPALayerChangeEvent;
     eventtypechange: KPAEventTypeChangeEvent;
+    /** 竖向拖 / 滚轮推播放位置，页面据此 seek（原生 `Event` + 附加字段） */
+    timescroll: Event & { deltaBeats: number };
+    /** 画布里的换线按钮：页面同步 `selectedLineNumber` */
+    targetchange: Event & { judgeLine?: { id: number } };
 }
 
 const COLOR_INTERPOLATION_STEP = 0.05;

@@ -72,6 +72,15 @@ interface KPANoteEventMap {
     notescopeselected: KPANoteScopselectedEvent;
     /** 点了「批量编辑」按钮：页面据此打开多音符面板 */
     multiedit: KPAEvent;
+    /**
+     * 竖向拖 / 滚轮推播放位置，页面据此 seek。
+     *
+     * 原生 `Event` + `Object.assign` 附加字段（不是自定义事件类），所以这里
+     * 用交叉类型标注。
+     */
+    timescroll: Event & { deltaBeats: number };
+    /** 画布里的换线按钮：页面同步 `selectedLineNumber` */
+    targetchange: Event & { judgeLine?: { id: number } };
 }
 
 export enum NotesEditorState {

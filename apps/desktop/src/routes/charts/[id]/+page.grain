@@ -587,10 +587,8 @@ async function boot() {
         audio,
         illustration,
         respack,
-        {
-            renderer: "webgl1",
-            showStats: true
-        }
+        // `showStats` 已经不是 `PlayerOptions` 的字段了（统计面板改走别处）
+        { renderer: "webgl1" }
     );
     player.hitEffectNoFollows = playerHitEffectNoFollows.get();
     player.baseOffset = KPASettings.baseOffset
@@ -891,7 +889,7 @@ updateTip();
         set: (id: number) => {
             selectTab(id);
         },
-        listen: (update) =>
+        listen: (update: () => void) =>
             activeSecondarySidebar.subscribe(() => {
                 /*
                  * 记住「对象」组里停留过的那个。
@@ -1020,12 +1018,16 @@ updateTip();
                 {#if chartErrors.length === 0}
                     <p class="errors-empty">没有解析警告</p>
                 {:else}
-                    {#for error of chartErrors}
+                    <!--
+                        循环变量别叫 `error`：它和浏览器全局的 `window.error` 撞名，
+                        TS 会按全局解释，报 `Cannot find name 'error'`。
+                    -->
+                    {#for item of chartErrors}
                         <div class="error-line">
-                            <span class="error-tag {error.fixed ? 'fixed' : ''}">
-                                {error.fixed ? "已修复" : "警告"}
+                            <span class="error-tag {item.fixed ? 'fixed' : ''}">
+                                {item.fixed ? "已修复" : "警告"}
                             </span>
-                            <span class="error-text">{error.message}</span>
+                            <span class="error-text">{item.message}</span>
                         </div>
                     {/for}
                 {/if}
