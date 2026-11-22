@@ -6,6 +6,7 @@
      * 测试会把单个组件编译到临时目录，相对路径在那儿解析不到。
      */
     import Segmented from "@kpa/ui/Segmented.grain";
+    import NumField from "@kpa/ui/NumField.grain";
 
     /*
      * 普通缓动选择器（桌面端 `EasingBox` 的移动版）。
@@ -64,23 +65,39 @@
         if (target) applyId(target.id);
     }
 
-    /** 直接填 id（0..31），越界就当没输入 */
+    /**
+     * 直接填 id（0..31）。
+     *
+     * 越界要**夹住**而不是丢弃：`−` / `+` 走到边界时若直接 return，看起来就是
+     * "按钮不管用"。手输超范围也一样，夹到最近的合法值。
+     */
     function setId(text: string): void {
-        applyId(Number(text));
+        const next = Number(text);
+
+        if (!Number.isFinite(next)) return;
+
+        const clamped = Math.min(
+            easingArray.length - 1,
+            Math.max(0, Math.round(next))
+        );
+
+        applyId(clamped);
     }
 </script>
 
 <div class="row">
     <span class="label">序号</span>
-    <input
-        class="num"
-        type="text"
-        inputmode="numeric"
-        bind:value={
-            get: () => (Number.isInteger(value) ? String(value) : ""),
-            set: setId
-        }
-    />
+    <!-- 带 `−` / `+`：越界由 `setId` 夹住 -->
+    <div class="grow">
+        <NumField
+            step="1"
+            inputmode="numeric"
+            bind:value={
+                get: () => (Number.isInteger(value) ? String(value) : ""),
+                set: (raw: string) => setId(raw)
+            }
+        ></NumField>
+    </div>
 </div>
 
 <div class="row">
@@ -140,6 +157,12 @@
     }
 
     .row :global(.segmented) {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    /* `NumField` 的根是块级 flex，套一层才能跟着 `.row` 一起伸缩 */
+    .grow {
         flex: 1 1 0;
         min-width: 0;
     }

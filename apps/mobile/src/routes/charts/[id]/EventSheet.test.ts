@@ -220,10 +220,17 @@ async function mountSheet(
         join(UI_SRC, "Segmented.grain"),
         `ev-segmented-${tag}`
     );
+    const numField = await build(
+        join(UI_SRC, "NumField.grain"),
+        `ev-num-field-${tag}`
+    );
     const easingBox = await build(
         join(UI_SRC, "EasingBox.grain"),
         `ev-easing-box-${tag}`,
-        { "@kpa/ui/Segmented.grain": segmented }
+        {
+            "@kpa/ui/Segmented.grain": segmented,
+            "@kpa/ui/NumField.grain": numField
+        }
     );
     const bezierEditor = await build(
         join(UI_SRC, "BezierEditor.grain"),
