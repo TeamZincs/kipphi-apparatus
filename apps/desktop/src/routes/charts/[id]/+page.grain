@@ -503,7 +503,18 @@ const handleKeydown = (event: KeyboardEvent) => {
             eventsType.set(
                 currentLayer === "ex"
                     ? EXTENDED[(EXTENDED.indexOf(currentType as ExtendedEventTypeName) + offset + EXTENDED.length) % EXTENDED.length] ?? EXTENDED[0]
-                    : NORMALS[(NORMALS.indexOf(currentType) + offset + NORMALS.length) % NORMALS.length] ?? NORMALS[0]
+                    /*
+             * `currentType` 是从 store 取的宽类型（含扩展事件和 `general`），
+             * 而 `NORMALS` 的元素类型是窄的那半边 —— 左支已经断言过了，这里同样。
+             */
+            : NORMALS[
+                    (NORMALS.indexOf(
+                        currentType as Exclude<keyof typeof EventType, ExtendedEventTypeName>
+                    ) +
+                        offset +
+                        NORMALS.length) %
+                        NORMALS.length
+                ] ?? NORMALS[0]
             );
         }
         break;
@@ -884,12 +895,19 @@ updateTip();
         SecondarySidebar.MACRO,
     ]);
 
+    /*
+     * 当前标签页（0..5）。只读：点击标签走 `onclick={() => selectTab(tab.id)}`，
+     * 不需要把值写回来，所以**不要给 `$node` 传 `set`**。
+     *
+     * 传了 `set: (id: number) => ...` 会让这个调用匹配不到
+     * `$node<T>({get}): T` 那个重载，退到 `$node<T>(value: T): T` —— `T` 成了
+     * 整个对象字面量，模板里 `activeTabValue === tab.id` 就报「no overlap」。
+     * （最小样例里同样的写法能正常推断，大文件里不行，具体触发条件还没查清；
+     *   但 `set` 在这里本来就没用，去掉最省事。）
+     */
     const activeTabValue = $node({
         get: () => tabOfPanel(activeSecondarySidebar.get()),
-        set: (id: number) => {
-            selectTab(id);
-        },
-        listen: (update: () => void) =>
+        listen: (update: (value?: any) => void) =>
             activeSecondarySidebar.subscribe(() => {
                 /*
                  * 记住「对象」组里停留过的那个。
