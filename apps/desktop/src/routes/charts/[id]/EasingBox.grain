@@ -48,10 +48,7 @@
     <NumField
         step="1"
         inputmode="numeric"
-        bind:value={{
-            get: () => String(easingId),
-            set: (raw: string) => setEasingId(Number(raw))
-        }}
+        bind:value={ get: () => String(easingId), set: (raw: string) => setEasingId(Number(raw)) }
     ></NumField>
     <span>Ease</span>
     <select bind:value={ get: () => easeType, set: setEaseType }>
