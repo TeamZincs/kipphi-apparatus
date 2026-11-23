@@ -29,7 +29,20 @@ const createWindow = () => {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            preload: path.join(import.meta.dirname, "../preload/preload.js"),
+            /*
+     * 用 `__dirname` 而不是 `import.meta.dirname`。
+     *
+     * main 打包成 **CJS**（见 `vite.config.mts` 里的 `lib.formats`）——
+     * `import.meta` 在 CJS 里没有，取出来是 undefined，于是
+     * `path.join(undefined, ...)` 直接抛：
+     *
+     *   TypeError [ERR_INVALID_ARG_TYPE]: The "path" argument must be of type
+     *   string. Received undefined
+     *
+     * 而这个 TypeError 是在 `createWindow()` 里抛的，外面没人 catch ——
+     * 表现为窗口不出现 + 一堆 UnhandledPromiseRejectionWarning。
+     */
+    preload: path.join(__dirname, "../preload/preload.js"),
         },
         autoHideMenuBar: true,
     });
@@ -42,11 +55,11 @@ const createWindow = () => {
             // 1. 解析 URL，获取文件路径
             console.log(request);
             const url = new URL(request.url);
-            const filePath = path.join(import.meta.dirname, "../../", url.pathname);
+            const filePath = path.join(__dirname, "../../", url.pathname);
             if (existsSync(filePath)) {
                 return net.fetch(`file://${filePath}`);
             } else {
-                return net.fetch(`file://${path.join(import.meta.dirname, "../../index.html")}`)
+                return net.fetch(`file://${path.join(__dirname, "../../index.html")}`)
             }
         });
 
