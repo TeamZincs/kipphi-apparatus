@@ -269,7 +269,42 @@ export default defineConfig(() => {
                     entry: './electron/main.ts',
                     vite: {
                         build: {
-                            outDir: 'dist-electron/main'
+                            outDir: 'dist-electron/main',
+                            // 插件自己的 entry 构建 + 下面的 `lib` 会各跑一次，
+                            // 不清空就会同时留下 `main.js`（旧格式）和 `main.cjs`
+                            emptyOutDir: true,
+
+                            /*
+                             * main 必须是 **CJS**。
+                             *
+                             * `package.json` 有 `"type": "module"`，不指定格式时
+                             * vite 输出 ESM；而 `yaml` 打进产物后的 CJS interop
+                             * 会留下一个 `require` 兜底 shim：
+                             *
+                             *   ((e) => typeof require < "u" ? require : ...)("process")
+                             *
+                             * ESM 里没有 `require`，于是运行时直接崩：
+                             *
+                             *   Calling `require` for "process" in an environment
+                             *   that doesn't expose the `require` function
+                             *
+                             * 不能把 yaml 外部化：`build.files` 只收 `build/` 和
+                             * `dist-electron/`，asar 里没有 node_modules。
+                             *
+                             * 用 `lib.formats` 而不是 `rollupOptions.output.format`：
+                             * 后者被插件覆盖（rolldown 下不生效）。
+                             */
+                            lib: {
+                                entry: './electron/main.ts',
+                                formats: ['cjs'],
+                                /*
+                                 * `.cjs` 后缀不能省：`package.json` 有
+                                 * `"type": "module"`，`.js` 仍然会被 Node 按 ESM
+                                 * 解析 —— 里面全是 `require`，一加载就报
+                                 * "require is not defined"。
+                                 */
+                                fileName: () => 'main.cjs'
+                            }
                         }
                     }
                 },

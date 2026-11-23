@@ -6,7 +6,7 @@ node_modules
 /build
 /apps/desktop/build
 /apps/desktop/dist-electron
-/apps/desktop/release
+/apps/desktop/release*
 /apps/mobile/build
 /apps/mobile/dist
 

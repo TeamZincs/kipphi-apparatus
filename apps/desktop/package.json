@@ -116,5 +116,5 @@
         "vite": "8",
         "vite-plugin-electron": "^0.29.1"
     },
-    "main": "dist-electron/main/main.js"
+    "main": "dist-electron/main/main.cjs"
 }
