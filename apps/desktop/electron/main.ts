@@ -51,16 +51,35 @@ const createWindow = () => {
         // 因为SvelteKit输出的link的href都是/开头，用file协议加载会加载错地方
         // ✅ 新标准：使用 protocol.handle + net.fetch
 
-        protocol.handle('app', (request) => {
-            // 1. 解析 URL，获取文件路径
-            console.log(request);
+        protocol.handle('app', async (request) => {
             const url = new URL(request.url);
             const filePath = path.join(__dirname, "../../", url.pathname);
-            if (existsSync(filePath)) {
-                return net.fetch(`file://${filePath}`);
-            } else {
-                return net.fetch(`file://${path.join(__dirname, "../../index.html")}`)
-            }
+            const target = existsSync(filePath)
+                ? filePath
+                : path.join(__dirname, "../../index.html");
+
+            /*
+             * 必须补 CORS 头。
+             *
+             * Vite 产出的 `<script type="module" crossorigin>` / `<link
+             * rel="stylesheet" crossorigin>` 都带 `crossorigin`，而 `app://`
+             * 是自定义协议 —— 没有 `Access-Control-Allow-Origin` 时这些资源
+             * 会被按跨域规则拒掉，表现为**样式全丢（顶栏散架）+ 运行时插入的
+             * 页面 CSS 也加载不到**。
+             *
+             * dev 走 `http://localhost:1420`，vite 自带 CORS，所以只在打包后
+             * 出现，很难联想到是协议的事。
+             */
+            const response = await net.fetch(`file://${target}`);
+            const headers = new Headers(response.headers);
+
+            headers.set('Access-Control-Allow-Origin', '*');
+
+            return new Response(response.body, {
+                status: response.status,
+                statusText: response.statusText,
+                headers
+            });
         });
 
         // 创建窗口时加载
