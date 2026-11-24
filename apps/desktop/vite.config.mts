@@ -312,10 +312,28 @@ export default defineConfig(() => {
                     entry: './electron/preload.ts',
                     vite: {
                         build: {
-                            outDir: 'dist-electron/preload'
-                        },
-                        esbuild: {
-                            format: 'cjs'
+                            outDir: 'dist-electron/preload',
+                            emptyOutDir: true,
+                            /*
+                             * preload 也必须是 CJS。
+                             *
+                             * 原来写的是 `esbuild: { format: 'cjs' }` —— 那个
+                             * 只影响压缩阶段，不决定模块格式，rolldown 照样
+                             * 输出 ESM。而 electron 把 preload 当 CommonJS 加载
+                             * （文件名是 `.js`），于是：
+                             *
+                             *   Unable to load preload script: .../preload.js
+                             *   SyntaxError: Cannot use import statement outside a module
+                             *
+                             * preload 挂了 `window.kpa` 就不存在，页面里所有
+                             * `Electron API not available` —— 表现为 create 页
+                             * 拿不到数据、整页空白。
+                             */
+                            lib: {
+                                entry: './electron/preload.ts',
+                                formats: ['cjs'],
+                                fileName: () => 'preload.js'
+                            }
                         }
                     }
                 }

@@ -75,6 +75,32 @@ const createWindow = () => {
 
             headers.set('Access-Control-Allow-Origin', '*');
 
+            /*
+             * `Content-Type` 也显式给一遍。
+             *
+             * `file://` 的类型推断不总是可靠，而 `<link rel="stylesheet">`
+             * 拿到非 `text/css` 的响应会**静默忽略**（不报错、不应用）——
+             * 表现就是样式全丢但网络面板里全是 200。
+             */
+            const CONTENT_TYPES: Record<string, string> = {
+                '.css': 'text/css',
+                '.js': 'text/javascript',
+                '.mjs': 'text/javascript',
+                '.html': 'text/html',
+                '.json': 'application/json',
+                '.svg': 'image/svg+xml',
+                '.png': 'image/png',
+                '.jpg': 'image/jpeg',
+                '.ttf': 'font/ttf',
+                '.woff2': 'font/woff2',
+                '.wav': 'audio/wav',
+                '.wasm': 'application/wasm'
+            };
+
+            const contentType = CONTENT_TYPES[path.extname(target).toLowerCase()];
+
+            if (contentType) headers.set('Content-Type', contentType);
+
             return new Response(response.body, {
                 status: response.status,
                 statusText: response.statusText,
