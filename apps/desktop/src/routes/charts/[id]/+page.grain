@@ -1277,14 +1277,22 @@ updateTip();
 <div id="cover" style="display: {initialized ? 'none' : ''}">LOADING</div>
 
 <style>
-:global(:root) {
+/*
+ * 布局变量挂在 `.container` 上 —— 下面 `#inner` 的 `--aspect-ratio` 本来就是这个写法。
+ *
+ * 用 `:global(:root)` 的话它们是**全局**的：进过一次谱面页，`--player-height`
+ * 就一直挂在 `<html>` 上；`--color-foreground: white` 更会把 `app.css` 里的
+ * black 盖掉，主页文字跟着变白。挂在 scoped 的 `.container` 上只影响本页子树。
+ *
+ * 同一条规则里定义、同一条规则里用（`grid-template-rows`）是允许的：CSS 变量
+ * 在元素自身就生效。
+ */
+.container {
   --player-height: 85vh;
   --bottom-bar-height: 11vh;
   --bottom-tips-height: 4vh;
   --player-width: calc(100vw - 50vh);
   --color-foreground: white;
-}
-.container {
   display: grid;
   grid-template-columns: auto 1fr 1fr;
   grid-template-rows: var(--player-height) var(--bottom-bar-height) var(--bottom-tips-height);

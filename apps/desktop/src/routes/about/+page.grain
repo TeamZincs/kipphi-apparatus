@@ -33,10 +33,15 @@
 </main>
 
 <style>
-:global(:root) {
-  --color-foreground: white;
-}
+/*
+ * 变量挂在 `.container` 上，**不要**用 `:global(:root)`。
+ *
+ * `:root` 是全局的：这段样式随路由 chunk 进 `<head>` 之后就一直在，
+ * 会盖掉 `app.css` 里的 `--color-foreground: black` —— 访问过一次 about，
+ * 主页的文字也跟着变白。挂在 scoped 的 `.container` 上只作用于本页子树。
+ */
 .container {
+  --color-foreground: white;
   background-color: #777;
   height: 100%;
 }
