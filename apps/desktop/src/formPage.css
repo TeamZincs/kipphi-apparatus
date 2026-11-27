@@ -1,6 +1,10 @@
-:root {
-    --size: 1.25em;
-}
+/*
+ * 表单页（`create` / `import`）共用的一套样式。
+ *
+ * 注意这里**不要写 `:root { --x }`**：这份文件会被 `<style>` 的 `@import`
+ * 内联进来，然后跟着组件一起被 scope 成 `:root.grain-xxx` —— 匹配不到
+ * `<html>`，变量等于没定义。要参数化就直接写字面值。
+ */
 
 main {
     display: flex;
@@ -13,8 +17,8 @@ main {
     overflow: auto;
 }
 
-
-div[role="form"], li[role="form"] {
+div[role="form"],
+li[role="form"] {
     display: grid;
     grid-template-columns: max-content min-content;
     align-self: center;
@@ -28,14 +32,13 @@ div[role="form"], li[role="form"] {
     overflow-y: auto;
 }
 
-
 input {
-    font-size: var(--size);
+    font-size: 1.25em;
     padding: 0.25em;
 }
 
 p {
-    font-size: var(--size);
+    font-size: 1.25em;
 }
 
 input[type="submit"] {
