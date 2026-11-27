@@ -38,4 +38,4 @@ dist-electron
 
 # patchloom 的写前备份（undo_restore 用），别进版本库
 .patchloom/
-/apps/desktop/build2
+/apps/desktop/build*
