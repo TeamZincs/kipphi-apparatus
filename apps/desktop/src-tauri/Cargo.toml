@@ -31,3 +31,9 @@ async-stream = "0.3.6"
 futures = "0.3.0"
 tauri-plugin-mcp-bridge = "0.13.2"
 
+
+[profile.release]
+# 前端产物一变就会触发主 crate 重编（generate_context! 把前端嵌入二进制，
+# include_bytes! 是 rustc 的依赖）。开增量能把那段从 ~70 秒压下来。
+# 代价：产物略大、性能可能降几个百分点 —— 本地打包够用。
+incremental = true

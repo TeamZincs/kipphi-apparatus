@@ -6,7 +6,7 @@
     "build": {
         "beforeDevCommand": "bun run dev",
         "devUrl": "http://localhost:1420",
-        "beforeBuildCommand": "bun --smol run build",
+        "beforeBuildCommand": "bun run build:tauri",
         "frontendDist": "../build"
     },
     "app": {

@@ -16,7 +16,8 @@
         "watchLocales": "bun scripts/type-i18n --watch",
         "locales": "bun scripts/type-i18n",
         "release": "py scripts/release.py",
-        "ele": "py scripts/build_local.py"
+        "ele": "py scripts/build_local.py",
+        "build:tauri": "bun scripts/build-if-needed.mjs"
     },
     "build": {
         "appId": "com.zincs.kpa",
