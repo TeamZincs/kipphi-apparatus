@@ -116,7 +116,7 @@ export function drawBeatLabel(
     numerator: number,
     denominator: number,
     fontSize: number
-): void {
+): number {
     context.save();
     context.textAlign = "left";
     context.textBaseline = "middle";
@@ -125,10 +125,14 @@ export function drawBeatLabel(
     let cursor = x;
 
     if (numerator === 0) {
-        context.fillText(String(whole), cursor, y);
+        const text = String(whole);
+
+        context.fillText(text, cursor, y);
+        cursor += context.measureText(text).width;
         context.restore();
 
-        return;
+        // 返回右边界，调用方接着画（比如包一对括号）
+        return cursor;
     }
 
     if (whole !== 0) {
@@ -164,6 +168,8 @@ export function drawBeatLabel(
     context.stroke();
 
     context.restore();
+
+    return cursor + width;
 }
 
 export class Magnifier {

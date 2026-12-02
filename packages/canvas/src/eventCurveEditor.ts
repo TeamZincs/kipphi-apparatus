@@ -2592,7 +2592,15 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         const firstLine =
             Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
 
-        // 主标签和带分数标签用同一套基线，否则并排时上下错开
+        const labelFontSize = Math.max(
+            8,
+            Math.round(scaleFont(13, this.canvas.width)),
+        );
+
+        /*
+         * 主标签和带分数标签共用 `middle` 基线，但整块要**压在线的上方**
+         * （上移约 0.7 行）—— 直接用 `middle` 对齐线的 y 会被横线穿过。
+         */
         context.textBaseline = "middle";
 
         for (let time = firstLine; time < stopBeats; time += timeGridSpan) {
@@ -2603,30 +2611,45 @@ export abstract class EventSequenceEditorBase extends EventTarget {
 
             const primary = primaryIsGlobal ? time + offset : time;
             const secondary = primaryIsGlobal ? time : time + offset;
+            const primaryText = String(primary);
             const labelX = -innerWidth / 2 + 10;
+            const labelY = y - Math.round(labelFontSize * 0.72);
 
-            context.fillText(String(primary), labelX, y);
+            context.fillText(primaryText, labelX, labelY);
 
             if (offset !== 0) {
                 /*
-                 * 次刻度画成**数学课本那种带分数**（整数 + 上下两行分数 + 横线），
-                 * 和音符画布的放大镜视图共用 `drawBeatLabel`。
+                 * 次刻度包在括号里：`12 (48)`。
                  *
-                 * 分母走 kipphi 的 `numberToRatio` 而不是"按刻度步长取倒数"：
-                 * 三连音的基准是 1/3，用 1/4 的步长会被舍成 1/4。
+                 * 带分数时用 `drawBeatLabel` 画成**数学课本那种竖排**
+                 * （整数 + 上下两行分数 + 横线），括号跟着一起走：
+                 *
+                 *     12 ( 100 + 1 )
+                 *                —  ← 括号高度随分数走
+                 *                3
+                 *
+                 * 分母用 kipphi 的 `numberToRatio` 而不是"按刻度步长取倒数"：
+                 * 基准是 1/3 时用 1/4 的步长会被舍成 1/4。
                  */
+                let cursor = labelX + context.measureText(primaryText).width + 5;
+
+                context.fillText("(", cursor, labelY);
+                cursor += context.measureText("(").width;
+
                 const whole = Math.trunc(secondary);
                 const [numerator, denominator] = numberToRatio(secondary - whole);
 
-                drawBeatLabel(
+                cursor = drawBeatLabel(
                     context,
-                    labelX + context.measureText(String(primary)).width + 7,
-                    y,
+                    cursor,
+                    labelY,
                     whole,
                     numerator,
                     denominator,
-                    Math.max(8, Math.round(scaleFont(13, this.canvas.width))),
+                    labelFontSize,
                 );
+
+                context.fillText(")", cursor + 1, labelY);
             }
 
             context.save();
@@ -4133,7 +4156,15 @@ export abstract class EventSequenceEditor<
         const firstLine =
             Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
 
-        // 主标签和带分数标签用同一套基线，否则并排时上下错开
+        const labelFontSize = Math.max(
+            8,
+            Math.round(scaleFont(13, this.canvas.width)),
+        );
+
+        /*
+         * 主标签和带分数标签共用 `middle` 基线，但整块要**压在线的上方**
+         * （上移约 0.7 行）—— 直接用 `middle` 对齐线的 y 会被横线穿过。
+         */
         context.textBaseline = "middle";
 
         for (let time = firstLine; time < stopBeats; time += timeGridSpan) {
@@ -4144,30 +4175,45 @@ export abstract class EventSequenceEditor<
 
             const primary = primaryIsGlobal ? time + offset : time;
             const secondary = primaryIsGlobal ? time : time + offset;
+            const primaryText = String(primary);
             const labelX = -innerWidth / 2 + 10;
+            const labelY = y - Math.round(labelFontSize * 0.72);
 
-            context.fillText(String(primary), labelX, y);
+            context.fillText(primaryText, labelX, labelY);
 
             if (offset !== 0) {
                 /*
-                 * 次刻度画成**数学课本那种带分数**（整数 + 上下两行分数 + 横线），
-                 * 和音符画布的放大镜视图共用 `drawBeatLabel`。
+                 * 次刻度包在括号里：`12 (48)`。
                  *
-                 * 分母走 kipphi 的 `numberToRatio` 而不是"按刻度步长取倒数"：
-                 * 三连音的基准是 1/3，用 1/4 的步长会被舍成 1/4。
+                 * 带分数时用 `drawBeatLabel` 画成**数学课本那种竖排**
+                 * （整数 + 上下两行分数 + 横线），括号跟着一起走：
+                 *
+                 *     12 ( 100 + 1 )
+                 *                —  ← 括号高度随分数走
+                 *                3
+                 *
+                 * 分母用 kipphi 的 `numberToRatio` 而不是"按刻度步长取倒数"：
+                 * 基准是 1/3 时用 1/4 的步长会被舍成 1/4。
                  */
+                let cursor = labelX + context.measureText(primaryText).width + 5;
+
+                context.fillText("(", cursor, labelY);
+                cursor += context.measureText("(").width;
+
                 const whole = Math.trunc(secondary);
                 const [numerator, denominator] = numberToRatio(secondary - whole);
 
-                drawBeatLabel(
+                cursor = drawBeatLabel(
                     context,
-                    labelX + context.measureText(String(primary)).width + 7,
-                    y,
+                    cursor,
+                    labelY,
                     whole,
                     numerator,
                     denominator,
-                    Math.max(8, Math.round(scaleFont(13, this.canvas.width))),
+                    labelFontSize,
                 );
+
+                context.fillText(")", cursor + 1, labelY);
             }
 
             context.save();
