@@ -29,9 +29,11 @@ import {
     MacroEvaluator,
     NodeType,
     NormalEasing,
+    numberToRatio,
     Op as O,
     TC,
     TemplateEasing,
+    type BgVideo,
     type EventValueESType,
     type EventValueTypeOfType,
     type NonLastStartNode,
@@ -225,8 +227,11 @@ const ALL = 255;
  *
  * `eff` 是特效段，`ezn` 是**所有模板缓动**（`chart.templateEasingLib`）——
  * 它不对应任何一条判定线，纯粹用来横向比较几条模板曲线。
+ *
+ * `vdo` 是背景视频（`chart.videos`）：同样不挂在判定线上，右侧一列是每个视频的
+ * id 按钮，中间画当前选中那条的 `alpha` / `dim`（两者都是**视频局部时间**）。
  */
-type LayerID = "0" | "1" | "2" | "3" | "ex" | "glb" | "eff" | "ezn";
+type LayerID = "0" | "1" | "2" | "3" | "ex" | "glb" | "eff" | "ezn" | "vdo";
 
 /**
  * @example
@@ -574,11 +579,20 @@ export class EventSequenceEditors extends EventTarget {
         this.text.timeBasis = timeBasis;
         this.color.timeBasis = timeBasis;
         this.bpm.target = this.operationList.chart.timeCalculator.bpmSequence; // 这个不会变
+
+        /*
+         * `video` / `videoAlpha` / `videoDim` 不再绑死了。
+         *
+         * kipphi 3.0 把谱面级的 `chart.video`（阶梯序列：一个视频持续到下一个开始）
+         * 换成了 `chart.videos: BgVideo[]` —— 每个视频从自己的 `time` 开始播到媒体
+         * 自身时长结束，`alpha` / `dim` 是**视频局部时间**的序列。
+         *
+         * 所以这三条只能在 `vdo` 层点某条视频时才临时绑上去（`changeVideoActively`），
+         * 和 `eff` 层点 uniform 一个路子。这里只保留公共的 `timeBasis`。
+         */
         this.video.timeBasis = timeBasis;
-        const videoChannel = this.operationList.chart.video;
-        this.video.target = videoChannel.name;
-        this.videoAlpha.target = videoChannel.alpha;
-        this.videoDim.target = videoChannel.dim;
+        this.videoAlpha.timeBasis = timeBasis;
+        this.videoDim.timeBasis = timeBasis;
 
         (this as StripReadonly<this>).general = new GeneralEventSequencesEditor(
             this.canvas,
@@ -1661,7 +1675,11 @@ export class EventSequenceEditors extends EventTarget {
         if (editor === this.easing) {
             this.easing.draw(this.easingBeats);
         } else {
-            editor.draw(beats);
+            /*
+             * 相对化序列（uniform / 视频 alpha·dim）内部是**局部时间**。
+             * 减掉基准之后，播放头才落在序列自己坐标系里的正确位置。
+             */
+            editor.draw(beats - editor.timeOffset);
         }
 
         // 预览准星画在节点之上（子编辑器的 draw 用完自己的变换后会还原）
@@ -1678,6 +1696,15 @@ export class EventSequenceEditors extends EventTarget {
         const chart = this.operationList.chart;
         const targetLine = options.judgeLine ?? this.targetLine;
         const targetLayer = options.layerID ?? this.selectedLayer;
+
+        /*
+         * 换判定线 / 换层：所有编辑器的「序列原点」先回到全局时间。
+         *
+         * 相对化序列（uniform / 视频 alpha·dim）由 `changeEffectActively` /
+         * `changeVideoActively` 在点进去时重新设；这里不清的话，从视频序列
+         * 切回普通层之后时间轴还会带着旧的基准偏移。
+         */
+        for (const editor of this.editors) editor.timeOffset = 0;
         // 速度
         this.speed.targetLine = targetLine;
         this.speed.target = targetLine.speedSequence ??=
@@ -1695,8 +1722,8 @@ export class EventSequenceEditors extends EventTarget {
         this.general.layer = targetLayer;
 
         const layerType = (layerId: LayerID) => {
-            // `glb` / `ezn` 都不挂在某条判定线上，归到同一类（切层时不重建序列）
-            if (layerId === "glb" || layerId === "ezn") return 2;
+            // `glb` / `ezn` / `vdo` 都不挂在某条判定线上，归到同一类（切层时不重建序列）
+            if (layerId === "glb" || layerId === "ezn" || layerId === "vdo") return 2;
 
             return layerId === "ex" ? 1 : 0;
         };
@@ -1726,9 +1753,10 @@ export class EventSequenceEditors extends EventTarget {
         } else if (
             targetLayer !== "glb" &&
             targetLayer !== "eff" &&
-            targetLayer !== "ezn"
+            targetLayer !== "ezn" &&
+            targetLayer !== "vdo"
         ) {
-            // 全局层、特效层、模板缓动层都没有目标判定线
+            // 全局层、特效层、模板缓动层、视频层都没有目标判定线
 
             // 前四个类型
             (["moveX", "moveY", "alpha", "rotate"] as const).forEach((type) => {
@@ -1754,12 +1782,9 @@ export class EventSequenceEditors extends EventTarget {
         this.buffer.push(str);
     }
 
-    addEventListenerForAll<T extends keyof KPANodeEventMap>(
-        type: T,
-        listener: (event: KPANodeEventMap[T]) => void,
-        options?: EventListenerOptions,
-    ): void {
-        for (const editor of [
+    /** 所有子编辑器（`addEventListenerForAll` 和重置 `timeOffset` 共用） */
+    private get editors(): EventSequenceEditorBase[] {
+        return [
             this.moveX,
             this.moveY,
             this.alpha,
@@ -1774,7 +1799,15 @@ export class EventSequenceEditors extends EventTarget {
             this.video,
             this.videoAlpha,
             this.videoDim,
-        ]) {
+        ];
+    }
+
+    addEventListenerForAll<T extends keyof KPANodeEventMap>(
+        type: T,
+        listener: (event: KPANodeEventMap[T]) => void,
+        options?: EventListenerOptions,
+    ): void {
+        for (const editor of this.editors) {
             editor.addEventListener(type, listener, options);
         }
     }
@@ -1785,16 +1818,42 @@ export class EventSequenceEditors extends EventTarget {
         this.changeTarget({ layerID: layer });
         this.dispatchEvent(new KPALayerChangeEvent(layer));
     }
-    /** 从 eff 概览点进某条序列：把它绑到对应的临时编辑器上 */
+    /**
+     * 从 eff 概览点进某条序列：把它绑到对应的临时编辑器上。
+     *
+     * @param offsetBeats 序列第 0 拍对应谱面第几拍。uniform 是**局部时间**（0 = 该
+     *   特效段的 `startTime`），所以这里传段的起点；特效序列本身是全局时间，传 0。
+     */
     changeEffectActively(
         sequence: EventNodeSequence<any>,
         kind: "shader" | "var",
+        offsetBeats = 0,
     ) {
         const editor = kind === "shader" ? this.effectShader : this.effectVar;
         const target = editor as unknown as EventSequenceEditor<any>;
         target.targetLine =
             this.targetLine ?? this.operationList.chart.judgeLines[0];
         target.target = sequence;
+        target.timeOffset = offsetBeats;
+        this.activatedEditor = editor;
+    }
+
+    /**
+     * 从 `vdo` 概览点进某条视频的 `alpha` / `dim`。
+     *
+     * 和 `changeEffectActively` 一个路子，区别是这两条序列的时间基准是**视频起点**，
+     * 所以 `timeOffset` 记的是 `video.startBeats` —— 时间轴才能同时显示 local / global。
+     */
+    changeVideoActively(video: BgVideo, channel: "alpha" | "dim") {
+        const sequence = channel === "alpha" ? video.alpha : video.dim;
+        if (!sequence) return;
+
+        const editor = channel === "alpha" ? this.videoAlpha : this.videoDim;
+
+        editor.targetLine =
+            this.targetLine ?? this.operationList.chart.judgeLines[0];
+        editor.target = sequence;
+        editor.timeOffset = video.startBeats;
         this.activatedEditor = editor;
     }
 
@@ -2280,6 +2339,30 @@ export abstract class EventSequenceEditorBase extends EventTarget {
     /** [-0.5, 0.5] */
     timeBasis: number = 0;
 
+    /**
+     * 序列的**第 0 拍**对应谱面的第几拍。
+     *
+     * 普通序列（判定线事件、BPM、特效序列本身）是全局时间，恒为 `0`。
+     *
+     * 视频的 `alpha` / `dim` 和特效的 uniform 是**局部时间**（0 = 该视频的 `time`
+     * 或该特效段的 `startTime`）。从概览点进来时把那个基准时间记在这里：
+     *
+     * - `draw()` 内部用 `beats - timeOffset`，播放头和滚动才对得上
+     * - 时间轴同时显示 local / global 两套拍数
+     * - `scrollTimeBy` 发出去的 `timescroll` 要加回去，否则播放器会跳到错误位置
+     */
+    timeOffset: number = 0;
+
+    /**
+     * 时间轴**主刻度**用哪一侧的拍数。
+     *
+     * - `"local"`（默认）：`12` 是序列自身的拍数，括号里是谱面全局拍数
+     * - `"global"`：反过来，粗线按**绝对拍**对齐（界面上是个开关）
+     *
+     * 只有 `timeOffset !== 0` 时才有区别；普通序列两套拍数相同，标一个就够。
+     */
+    axisPrimary: "local" | "global" = "local";
+
     timeGridColor = "rgb(120, 255, 170)";
 
     padding: number;
@@ -2494,12 +2577,57 @@ export abstract class EventSequenceEditorBase extends EventTarget {
                 (center - this.timeSpan) / timeGridSpan - 1,
             ) * timeGridSpan;
 
-        for (let time = startBeats; time < stopBeats; time += timeGridSpan) {
+        /*
+         * 相对化序列（uniform / 视频 alpha·dim）要同时显示两套拍数。
+         *
+         * **主刻度（括号外）一定是整数** —— 粗线就落在它上面；次刻度（括号里）
+         * 可能是带分数。主刻度默认是 local（序列坐标系），切到 global 之后
+         * 粗线按绝对拍对齐，带分数的就换成 local 那一侧。
+         */
+        const offset = this.timeOffset;
+        const primaryIsGlobal = this.axisPrimary === "global" && offset !== 0;
+
+        // 粗线起点：按主刻度对齐。global 模式下 local 坐标里第一条落在 -offset 处
+        const origin = primaryIsGlobal ? -offset : 0;
+        const firstLine =
+            Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
+
+        // 主标签和带分数标签用同一套基线，否则并排时上下错开
+        context.textBaseline = "middle";
+
+        for (let time = firstLine; time < stopBeats; time += timeGridSpan) {
             const y = this.beatToY(time - beats);
 
             // 横线铺满整块画布（`±innerWidth/2` 就是屏幕左右边缘）
             drawLine(context, innerWidth / 2, y, -innerWidth / 2, y);
-            context.fillText(time + "", -innerWidth / 2 + 10, y);
+
+            const primary = primaryIsGlobal ? time + offset : time;
+            const secondary = primaryIsGlobal ? time : time + offset;
+            const labelX = -innerWidth / 2 + 10;
+
+            context.fillText(String(primary), labelX, y);
+
+            if (offset !== 0) {
+                /*
+                 * 次刻度画成**数学课本那种带分数**（整数 + 上下两行分数 + 横线），
+                 * 和音符画布的放大镜视图共用 `drawBeatLabel`。
+                 *
+                 * 分母走 kipphi 的 `numberToRatio` 而不是"按刻度步长取倒数"：
+                 * 三连音的基准是 1/3，用 1/4 的步长会被舍成 1/4。
+                 */
+                const whole = Math.trunc(secondary);
+                const [numerator, denominator] = numberToRatio(secondary - whole);
+
+                drawBeatLabel(
+                    context,
+                    labelX + context.measureText(String(primary)).width + 7,
+                    y,
+                    whole,
+                    numerator,
+                    denominator,
+                    Math.max(8, Math.round(scaleFont(13, this.canvas.width))),
+                );
+            }
 
             context.save();
             context.lineWidth = 1;
@@ -2611,8 +2739,18 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
     /** 当前看的是 `chart.effects` 里的第几条 */
     effectLine = 0;
 
+    /** `vdo` 层右侧那排视频按钮（两格宽，显示 id） */
+    videoButtons: Path2D[] = [];
+    /** 下面一排：「+」新增视频、「ⓘ」编辑当前视频 */
+    videoAddButton: Path2D | null = null;
+    videoInfoButton: Path2D | null = null;
+    /** 当前看的是 `chart.videos` 里的第几条 */
+    videoLine = 0;
+
     /** 右侧一屏放几个 line 按钮 */
     static readonly EFFECT_LINE_SLOTS = 5;
+    /** `vdo` 层右侧一屏放几个视频按钮 */
+    static readonly VIDEO_SLOTS = 5;
     /** 两个特效段的时间差小于这个拍数就算「紧邻」，变量要错开列 */
     static readonly EFFECT_ADJACENT_BEATS = 1;
 
@@ -2624,15 +2762,21 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
     ) {
         super(255, canvas, clippingRect, operationList, parent);
         this.targetLine = operationList.chart.judgeLines[0];
-        const button = (x: number, y: number) => {
+        const buttonAt = (x: number, y: number, width: number, height: number) => {
             const path = new Path2D();
-            path.roundRect(x, y, 40, 40, 5);
+            path.roundRect(x, y, width, height, 5);
 
             return path;
         };
+        const button = (x: number, y: number) => buttonAt(x, y, 40, 40);
         const left = -0.475 * this.innerWidth;
-        // 0 / 1 / 2 / 3 / ex / glb / eff
-        for (let i = 0; i < 7; i++) {
+        /*
+         * 0 / 1 / 2 / 3 / ex / glb / eff / ezn / vdo —— **9 个**。
+         *
+         * 原来这里建 7 个 Path2D，但绘制那边画了 8 个（含 `ezn`）—— `ezn`
+         * 按钮看得见点不到。这里按绘制数对齐。
+         */
+        for (let i = 0; i < 9; i++) {
             this.layerButtons.push(button(left, -0.475 * this.innerHeight + 45 * i));
         }
         // 右侧和左下第一个按钮同一行起，纵向一列
@@ -2643,6 +2787,36 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         this.effectAddButton = button(
             right,
             -0.475 * this.innerHeight + 45 * GeneralEventSequencesEditor.EFFECT_LINE_SLOTS,
+        );
+
+        /*
+         * `vdo` 层：右侧一列**两格宽**的 id 按钮（id 比序号长，一格放不下），
+         * 下面一排「+」新增、「ⓘ」编辑当前视频。
+         */
+        const videoWidth = (2 * this.innerWidth) / 7;
+        const videoX = 0.475 * this.innerWidth - videoWidth;
+
+        for (let i = 0; i < GeneralEventSequencesEditor.VIDEO_SLOTS; i++) {
+            this.videoButtons.push(
+                buttonAt(
+                    videoX,
+                    -0.475 * this.innerHeight + 45 * i,
+                    videoWidth,
+                    40,
+                ),
+            );
+        }
+
+        const videoNextY =
+            -0.475 * this.innerHeight + 45 * GeneralEventSequencesEditor.VIDEO_SLOTS;
+        const halfWidth = videoWidth / 2;
+
+        this.videoAddButton = buttonAt(videoX, videoNextY, halfWidth - 3, 40);
+        this.videoInfoButton = buttonAt(
+            videoX + halfWidth + 3,
+            videoNextY,
+            halfWidth - 3,
+            40,
         );
     }
     override draw(beats: number) {
@@ -2721,38 +2895,24 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 1 * unit,
             );
         } else if (layer == "glb") {
+            /*
+             * 只剩 BPM。
+             *
+             * 原来这里还并排画了 `video` / `videoAlpha` / `videoDim` 三条，用的是
+             * kipphi 2.x 的谱面级 `chart.video`（阶梯序列）。3.0 换成
+             * `chart.videos: BgVideo[]` 之后：属性已经不存在，语义也变了（每个视频
+             * 从自己的 `time` 播到媒体时长结束）。视频整体挪到 `vdo` 层。
+             */
             this.drawSequence(
                 beats,
                 startBeats,
                 endBeats,
                 "bpm",
                 this.operationList.chart.timeCalculator.bpmSequence,
-                -2 * unit,
+                0,
             );
-            this.drawSequence(
-                beats,
-                startBeats,
-                endBeats,
-                "video",
-                this.operationList.chart.video.name,
-                0 * unit,
-            );
-            this.drawSequence(
-                beats,
-                startBeats,
-                endBeats,
-                "videoAlpha",
-                this.operationList.chart.video.alpha,
-                1 * unit,
-            );
-            this.drawSequence(
-                beats,
-                startBeats,
-                endBeats,
-                "videoDim",
-                this.operationList.chart.video.dim,
-                2 * unit,
-            );
+        } else if (layer == "vdo") {
+            this.drawVideoVars(beats, startBeats, endBeats);
         } else {
             if (!this.targetLine.eventLayers[layer]) {
                 return;
@@ -2826,6 +2986,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         createButton(5, "glb");
         createButton(6, "eff");
         createButton(7, "ezn");
+        createButton(8, "vdo");
 
         context.restore();
         this.lastBeats = beats;
@@ -2975,12 +3136,22 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 left + slot * (column + 1.5),
                 {
                     width,
-                    clip: [entry.start, entry.end],
-                    labelAt: entry.end,
+                    /*
+                     * `clip` / `labelAt` 用**序列坐标系**，`timeOffset` 说明这个
+                     * 序列的 0 拍落在谱面第几拍。
+                     *
+                     * uniform 序列存的是局部时间（0 = 该特效段的 `startTime`），
+                     * 原来这里直接传全局的 `entry.start` / `entry.end`，两者
+                     * 坐标系不同 —— 段起点不为 0 时整条会错位。
+                     */
+                    clip: [0, entry.end - entry.start],
+                    timeOffset: entry.start,
+                    labelAt: entry.end - entry.start,
                     onSelect: () =>
                         this.parentEditorSet.changeEffectActively(
                             entry.sequence,
                             "var",
+                            entry.start,
                         ),
                 },
             );
@@ -2998,11 +3169,165 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         this.draw(this.lastBeats);
     }
 
+    /** `vdo` 层右侧一屏要显示哪一段视频（当前项尽量居中，到两端贴边） */
+    private videoWindow() {
+        const total = this.operationList.chart.videos.length;
+        const slots = GeneralEventSequencesEditor.VIDEO_SLOTS;
+        const size = Math.min(slots, total);
+
+        // 删掉视频之后下标可能越界，先夹一下
+        if (this.videoLine >= total) this.videoLine = Math.max(0, total - 1);
+
+        const first = Math.max(
+            0,
+            Math.min(this.videoLine - Math.floor(slots / 2), total - size),
+        );
+
+        return { first, size };
+    }
+
+    /**
+     * `vdo` 层：右侧选「看哪条视频」（按钮上就是 id），中间画它的 `alpha` / `dim`。
+     *
+     * 两条都是**视频局部时间**的序列（0 = 该视频的 `time`），所以 `drawSequence`
+     * 必须带 `timeOffset: video.startBeats` —— 否则整条会错位到 0 附近。
+     *
+     * 概览里只读：点条带才切到对应的序列编辑器。
+     */
+    private drawVideoVars(
+        beats: number,
+        startBeats: number,
+        endBeats: number,
+    ) {
+        const { context, innerWidth, innerHeight } = this;
+        const videos = this.operationList.chart.videos;
+        const { first, size } = this.videoWindow();
+
+        const videoWidth = (2 * innerWidth) / 7;
+        const videoX = 0.475 * innerWidth - videoWidth;
+
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+
+        for (let i = 0; i < size; i++) {
+            const video = videos[first + i];
+            if (!video) continue;
+
+            /*
+             * 两格宽约等于 170px。id 长了就减字号 —— **不要省略号**：
+             * id 是区分相邻视频的唯一手段，截断之后两条看起来一样。
+             */
+            const label = video.id;
+            const fontSize = Math.max(
+                7,
+                Math.min(
+                    13,
+                    Math.floor((videoWidth - 10) / Math.max(label.length * 0.6, 1)),
+                ),
+            );
+
+            drawButton(
+                context,
+                {
+                    id: label,
+                    spec: {
+                        id: label,
+                        label,
+                        active: first + i === this.videoLine,
+                    },
+                    x: videoX,
+                    y: -0.475 * innerHeight + 45 * i,
+                    width: videoWidth,
+                    height: 40,
+                },
+                OVERVIEW_PALETTE,
+                { radius: 6, fontSize },
+            );
+        }
+
+        const halfWidth = videoWidth / 2;
+        const nextY = -0.475 * innerHeight + 45 * size;
+
+        if (this.videoAddButton) {
+            drawButton(
+                context,
+                {
+                    id: "video-add",
+                    spec: { id: "video-add", label: "+" },
+                    x: videoX,
+                    y: nextY,
+                    width: halfWidth - 3,
+                    height: 40,
+                },
+                OVERVIEW_PALETTE,
+                { radius: 6, fontSize: 18 },
+            );
+        }
+
+        if (this.videoInfoButton) {
+            drawButton(
+                context,
+                {
+                    id: "video-info",
+                    spec: { id: "video-info", label: "ⓘ" },
+                    x: videoX + halfWidth + 3,
+                    y: nextY,
+                    width: halfWidth - 3,
+                    height: 40,
+                },
+                OVERVIEW_PALETTE,
+                { radius: 6, fontSize: 16 },
+            );
+        }
+
+        const video = videos[this.videoLine];
+        if (!video) return;
+
+        // 视频起点：虚线横贯，看得出"从哪一拍开始"
+        const startY =
+            -((video.startBeats - beats) * this.timeRatio -
+                innerHeight * this.timeBasis);
+
+        if (startY > -innerHeight / 2 && startY < innerHeight / 2) {
+            context.save();
+            context.strokeStyle = "#888";
+            context.lineWidth = 2;
+            context.setLineDash([6, 4]);
+            drawLine(context, -innerWidth / 2, startY, innerWidth / 2, startY);
+            context.restore();
+        }
+
+        const unit = innerWidth / 7;
+        const channels = [
+            ["alpha", video.alpha],
+            ["dim", video.dim],
+        ] as const;
+
+        channels.forEach(([channel, sequence], index) => {
+            // 没有序列的通道画一条空条带，提示"这里可以加"
+            this.drawSequence(
+                beats,
+                startBeats,
+                endBeats,
+                channel,
+                sequence as EventNodeSequence<any>,
+                (index - 0.5) * unit,
+                {
+                    width: unit - this.padding,
+                    clip: [0, Infinity],
+                    timeOffset: video.startBeats,
+                    onSelect: () =>
+                        this.parentEditorSet.changeVideoActively(video, channel),
+                },
+            );
+        });
+    }
+
     /**
      * 画一条事件序列的概览条
      *
-     * `startBeats` / `endBeats` 是**可视窗口**（时间编辑器现在显示的那一段）。
-     * `options.clip` 是这条序列**自己的时间范围**（比如某个特效段），超出的部分不画 ——
+     * `startBeats` / `endBeats` 是**可视窗口**（时间编辑器现在显示的那一段），全局拍数。
+     * `options.clip` 是这条序列**自己的时间范围**，用**序列坐标系**（第 0 拍 = 序列开头）——
      * 两回事：窗口决定画布怎么映射时间，clip 决定这条序列在时间上占哪一段。
      */
     drawSequence(
@@ -3013,9 +3338,21 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         sequence: EventNodeSequence<any>,
         offset: number,
         options: {
-            /** 这条序列自己的时间范围，超出的不画 */
+            /**
+             * 序列自己的时间范围，**序列坐标系**（`0` = 序列开头）。
+             *
+             * 和 `timeOffset` 配合：`clip` 说"序列自身占 0..10 拍"，
+             * `timeOffset` 说"那个 0 对应谱面第 100 拍"。
+             */
             clip?: [number, number];
-            /** 名字画在哪个拍数处；落在窗口外则照旧画在顶上 */
+            /**
+             * 序列的 0 拍对应的**全局拍数**。
+             *
+             * `alpha` / `dim` / uniform 这些序列存的是**局部时间**（0 = 视频 `time`
+             * 或特效段起点），而画布的时间轴是全局拍数。不传这个，整条会错位到 0 附近。
+             */
+            timeOffset?: number;
+            /** 名字画在哪个拍数处（序列坐标系）；落在窗口外则照旧画在顶上 */
             labelAt?: number;
             /** 条带宽度，缺省是 `innerWidth / 7 - padding` */
             width?: number;
@@ -3030,9 +3367,10 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         const timeRatio = this.timeRatio;
         const yZero = this.innerHeight * this.timeBasis;
         const selectionManager = this.selectionManager;
-        // 可视窗口 ∩ 序列自己的范围
-        const from = Math.max(startBeats, options.clip?.[0] ?? -Infinity);
-        const to = Math.min(endBeats, options.clip?.[1] ?? Infinity);
+        const base = options.timeOffset ?? 0;
+        // 可视窗口换算到序列坐标系，再和序列自己的范围取交集
+        const from = Math.max(startBeats - base, options.clip?.[0] ?? -Infinity);
+        const to = Math.min(endBeats - base, options.clip?.[1] ?? Infinity);
 
         const eq = (a: EventValueESType, b: EventValueESType) => {
             if (Array.isArray(a)) {
@@ -3072,8 +3410,9 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                         ? to
                         : TC.toBeats(endNode.time);
                 const segEnd = Math.min(rawEnd, to);
-                const startY = (segStart - beats) * timeRatio - yZero;
-                const endY = (segEnd - beats) * timeRatio - yZero;
+                // `segStart` / `segEnd` 是序列坐标系，`+ base` 换算回全局再映射到屏幕
+                const startY = (segStart + base - beats) * timeRatio - yZero;
+                const endY = (segEnd + base - beats) * timeRatio - yZero;
 
                 /*
                  * 节点被夹到窗口边界时，值要**朝段内**画。
@@ -3133,7 +3472,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             options.labelAt >= from &&
             options.labelAt <= to;
         const labelY = labelInside
-            ? -((options.labelAt! - beats) * timeRatio - yZero)
+            ? -((options.labelAt! + base - beats) * timeRatio - yZero)
             : -this.innerHeight / 2;
 
         context.fillStyle = "#DDD";
@@ -3178,6 +3517,11 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             if (typeof selection.target === "function") selection.target();
             else this.parentEditorSet.changeTypeActively(selection.target);
         }
+        /*
+         * 必须和 `layerButtons` 的数量、顺序一致（9 个）。
+         *
+         * 之前这里只有 7 项，`ezn` 的按钮画出来了却点不到 —— 循环走不到第 9 项。
+         */
         const layerMapping = [
             "0",
             "1",
@@ -3186,6 +3530,8 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             "ex",
             "glb",
             "eff",
+            "ezn",
+            "vdo",
         ] as const;
         context.save();
         context.resetTransform();
@@ -3217,6 +3563,53 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 )
             ) {
                 this.addEffectSequence();
+            }
+        }
+
+        if (this.layer === "vdo") {
+            const { first, size } = this.videoWindow();
+            const videos = this.operationList.chart.videos;
+
+            // 右侧一列 id 按钮：切换"看哪条视频"
+            for (let i = 0; i < size; i++) {
+                const path = this.videoButtons[i];
+                if (!path) continue;
+
+                if (context.isPointInPath(path, canvasCoord.x, canvasCoord.y)) {
+                    this.videoLine = first + i;
+                    this.draw(this.lastBeats);
+                }
+            }
+
+            /*
+             * 「+」/「ⓘ」只派事件，面板由页面那层弹 —— 画布不知道
+             * 移动端该用折叠面板还是桌面端该用侧栏，也不该知道。
+             */
+            if (
+                this.videoAddButton &&
+                context.isPointInPath(
+                    this.videoAddButton,
+                    canvasCoord.x,
+                    canvasCoord.y,
+                )
+            ) {
+                this.dispatchEvent(new Event("videoadd"));
+            }
+
+            if (
+                this.videoInfoButton &&
+                context.isPointInPath(
+                    this.videoInfoButton,
+                    canvasCoord.x,
+                    canvasCoord.y,
+                )
+            ) {
+                const video = videos[this.videoLine];
+                if (video) {
+                    this.dispatchEvent(
+                        Object.assign(new Event("videoinfo"), { video }),
+                    );
+                }
             }
         }
         context.restore();
@@ -3725,12 +4118,57 @@ export abstract class EventSequenceEditor<
                 (center - this.timeSpan) / timeGridSpan - 1,
             ) * timeGridSpan;
 
-        for (let time = startBeats; time < stopBeats; time += timeGridSpan) {
+        /*
+         * 相对化序列（uniform / 视频 alpha·dim）要同时显示两套拍数。
+         *
+         * **主刻度（括号外）一定是整数** —— 粗线就落在它上面；次刻度（括号里）
+         * 可能是带分数。主刻度默认是 local（序列坐标系），切到 global 之后
+         * 粗线按绝对拍对齐，带分数的就换成 local 那一侧。
+         */
+        const offset = this.timeOffset;
+        const primaryIsGlobal = this.axisPrimary === "global" && offset !== 0;
+
+        // 粗线起点：按主刻度对齐。global 模式下 local 坐标里第一条落在 -offset 处
+        const origin = primaryIsGlobal ? -offset : 0;
+        const firstLine =
+            Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
+
+        // 主标签和带分数标签用同一套基线，否则并排时上下错开
+        context.textBaseline = "middle";
+
+        for (let time = firstLine; time < stopBeats; time += timeGridSpan) {
             const y = this.beatToY(time - beats);
 
             // 横线铺满整块画布（`±innerWidth/2` 就是屏幕左右边缘）
             drawLine(context, innerWidth / 2, y, -innerWidth / 2, y);
-            context.fillText(time + "", -innerWidth / 2 + 10, y);
+
+            const primary = primaryIsGlobal ? time + offset : time;
+            const secondary = primaryIsGlobal ? time : time + offset;
+            const labelX = -innerWidth / 2 + 10;
+
+            context.fillText(String(primary), labelX, y);
+
+            if (offset !== 0) {
+                /*
+                 * 次刻度画成**数学课本那种带分数**（整数 + 上下两行分数 + 横线），
+                 * 和音符画布的放大镜视图共用 `drawBeatLabel`。
+                 *
+                 * 分母走 kipphi 的 `numberToRatio` 而不是"按刻度步长取倒数"：
+                 * 三连音的基准是 1/3，用 1/4 的步长会被舍成 1/4。
+                 */
+                const whole = Math.trunc(secondary);
+                const [numerator, denominator] = numberToRatio(secondary - whole);
+
+                drawBeatLabel(
+                    context,
+                    labelX + context.measureText(String(primary)).width + 7,
+                    y,
+                    whole,
+                    numerator,
+                    denominator,
+                    Math.max(8, Math.round(scaleFont(13, this.canvas.width))),
+                );
+            }
 
             context.save();
             context.lineWidth = 1;

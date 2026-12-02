@@ -103,8 +103,15 @@ export const notesAbove = writable(true);
 
 // EventSequenceEditorSettings - 每个属性独立的 writable store
 export const eventsEditChecked = writable(false);
-/** 总览里能选的层 —— 和画布的 `LayerID` 保持一致（`eff` 特效段、`ezn` 模板缓动） */
-export const eventsLayer = writable<"0" | "1" | "2" | "3" | "ex" | "glb" | "eff" | "ezn">("0");
+/**
+ * 总览里能选的层 —— 和画布的 `LayerID` 保持一致。
+ *
+ * `eff` 特效段、`ezn` 模板缓动、`vdo` 背景视频。**改名/新增时两边一起改**
+ * （`packages/canvas/src/eventCurveEditor.ts` 的 `LayerID`）。
+ */
+export const eventsLayer = writable<
+    "0" | "1" | "2" | "3" | "ex" | "glb" | "eff" | "ezn" | "vdo"
+>("0");
 /**
  * 当前事件类型。
  *
