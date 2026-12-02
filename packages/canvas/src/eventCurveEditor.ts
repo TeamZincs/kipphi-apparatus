@@ -2891,7 +2891,15 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
 
         this.axisOffset = layer === "vdo" ? (currentVideo?.startBeats ?? 0) : 0;
 
-        this.drawCoordination(beats);
+        /*
+         * 时间轴要的是**局部**拍数，`drawSequence` 要的是**全局** —— 两者不一样。
+         *
+         * 单序列编辑器那条路，`EventSequenceEditors.draw` 已经提前扣过
+         * （`editor.draw(beats - timeOffset)`）；总览不走那条，得自己扣。
+         * 否则视频起点是 296 时，播放头停在 0 拍会显示 `0 (296)`，
+         * 正确的应该是 `-296 (0)`。
+         */
+        this.drawCoordination(beats - this.axisOffset);
         context.save();
         context.textAlign = "center";
         context.font = `${scaleFont(20, this.canvas.width)}px Phigros`;
