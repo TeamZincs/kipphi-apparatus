@@ -115,12 +115,14 @@ export function drawBeatLabel(
     whole: number,
     numerator: number,
     denominator: number,
-    fontSize: number
+    fontSize: number,
+    /** 字体族。缺省 `system-ui`（音符画布那边一直用这个），时间轴传 `Phigros` */
+    font: string = "system-ui, sans-serif"
 ): number {
     context.save();
     context.textAlign = "left";
     context.textBaseline = "middle";
-    context.font = `${fontSize}px system-ui, sans-serif`;
+    context.font = `${fontSize}px ${font}`;
 
     let cursor = x;
 
@@ -145,7 +147,7 @@ export function drawBeatLabel(
     // 分子 / 分母用小一号的字，分数线用 stroke 画
     const fractionSize = Math.max(8, Math.round(fontSize * 0.8));
 
-    context.font = `${fractionSize}px system-ui, sans-serif`;
+    context.font = `${fractionSize}px ${font}`;
     context.textAlign = "center";
 
     const numeratorText = String(numerator);

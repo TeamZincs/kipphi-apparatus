@@ -1678,7 +1678,11 @@ export class EventSequenceEditors extends EventTarget {
             /*
              * 相对化序列（uniform / 视频 alpha·dim）内部是**局部时间**。
              * 减掉基准之后，播放头才落在序列自己坐标系里的正确位置。
+             *
+             * `axisOffset` 是给 `drawCoordination` 画第二套数字用的，
+             * 单序列编辑器两边同源，直接同步过来。
              */
+            editor.axisOffset = editor.timeOffset;
             editor.draw(beats - editor.timeOffset);
         }
 
@@ -2354,6 +2358,20 @@ export abstract class EventSequenceEditorBase extends EventTarget {
     timeOffset: number = 0;
 
     /**
+     * 画时间轴时用的基准（`local (global)` 里那个差值）。
+     *
+     * 和 `timeOffset` 分开是有原因的：
+     *
+     * - `timeOffset` 会被 `EventSequenceEditors.draw` 用来把全局 `beats`
+     *   扣成局部坐标（`editor.draw(beats - timeOffset)`）
+     * - `axisOffset` 只给 `drawCoordination` 画第二套数字
+     *
+     * 总览（`GeneralEventSequencesEditor`）不走那条扣减，只设 `axisOffset`。
+     * 合成一个字段的话，总览会被扣两次，时间轴偏移一倍。
+     */
+    axisOffset: number = 0;
+
+    /**
      * 时间轴**主刻度**用哪一侧的拍数。
      *
      * - `"local"`（默认）：`12` 是序列自身的拍数，括号里是谱面全局拍数
@@ -2584,7 +2602,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
          * 可能是带分数。主刻度默认是 local（序列坐标系），切到 global 之后
          * 粗线按绝对拍对齐，带分数的就换成 local 那一侧。
          */
-        const offset = this.timeOffset;
+        const offset = this.axisOffset;
         const primaryIsGlobal = this.axisPrimary === "global" && offset !== 0;
 
         // 粗线起点：按主刻度对齐。global 模式下 local 坐标里第一条落在 -offset 处
@@ -2592,10 +2610,19 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         const firstLine =
             Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
 
+        /*
+         * 字号和网格标签原来的保持一致：`scaleFont(30)`，600 宽画布下约 9px。
+         *
+         * 之前写的是 `scaleFont(13)` —— 缩到 4px，小到看不清（`drawCoordination`
+         * 本身不设 font，一直沿用构造时那套 30 号）。
+         */
         const labelFontSize = Math.max(
-            8,
-            Math.round(scaleFont(13, this.canvas.width)),
+            9,
+            Math.round(scaleFont(30, this.canvas.width)),
         );
+
+        // 时间轴一直是 Phigros；`drawBeatLabel` 的默认 system-ui 是音符画布那边的
+        const labelFont = "Phigros, sans-serif";
 
         /*
          * 主标签和带分数标签共用 `middle` 基线，但整块要**压在线的上方**
@@ -2647,6 +2674,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
                     numerator,
                     denominator,
                     labelFontSize,
+                    labelFont,
                 );
 
                 context.fillText(")", cursor + 1, labelY);
@@ -2770,6 +2798,8 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
     /** 当前看的是 `chart.videos` 里的第几条 */
     videoLine = 0;
 
+
+
     /** 右侧一屏放几个 line 按钮 */
     static readonly EFFECT_LINE_SLOTS = 5;
     /** `vdo` 层右侧一屏放几个视频按钮 */
@@ -2847,6 +2877,20 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         this.updateMatrix();
         const { context, selectionManager, innerWidth, innerHeight } = this;
         selectionManager.refresh();
+
+        const layer = this.layer;
+
+        /*
+         * 时间轴的「序列基准」：只有 `vdo` 层能确定 —— 它只画**当前选中视频**的
+         * alpha / dim，那两条的 0 拍都对应 `video.startBeats`，所以总览的时间轴
+         * 也能像单序列编辑器那样标 `local (global)`。
+         *
+         * `eff` 层一屏画多条不同段（各有各的起点），基准不唯一，只能标 local。
+         */
+        const currentVideo = this.operationList.chart.videos[this.videoLine];
+
+        this.axisOffset = layer === "vdo" ? (currentVideo?.startBeats ?? 0) : 0;
+
         this.drawCoordination(beats);
         context.save();
         context.textAlign = "center";
@@ -2855,7 +2899,6 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         const endBeats = beats + this.timeSpan * (0.5 + this.timeBasis);
 
         const unit = this.innerWidth / 7;
-        const layer = this.layer;
 
         if (layer === "eff") {
             this.drawEffectVars(beats, startBeats, endBeats);
@@ -4148,7 +4191,7 @@ export abstract class EventSequenceEditor<
          * 可能是带分数。主刻度默认是 local（序列坐标系），切到 global 之后
          * 粗线按绝对拍对齐，带分数的就换成 local 那一侧。
          */
-        const offset = this.timeOffset;
+        const offset = this.axisOffset;
         const primaryIsGlobal = this.axisPrimary === "global" && offset !== 0;
 
         // 粗线起点：按主刻度对齐。global 模式下 local 坐标里第一条落在 -offset 处
@@ -4156,10 +4199,19 @@ export abstract class EventSequenceEditor<
         const firstLine =
             Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
 
+        /*
+         * 字号和网格标签原来的保持一致：`scaleFont(30)`，600 宽画布下约 9px。
+         *
+         * 之前写的是 `scaleFont(13)` —— 缩到 4px，小到看不清（`drawCoordination`
+         * 本身不设 font，一直沿用构造时那套 30 号）。
+         */
         const labelFontSize = Math.max(
-            8,
-            Math.round(scaleFont(13, this.canvas.width)),
+            9,
+            Math.round(scaleFont(30, this.canvas.width)),
         );
+
+        // 时间轴一直是 Phigros；`drawBeatLabel` 的默认 system-ui 是音符画布那边的
+        const labelFont = "Phigros, sans-serif";
 
         /*
          * 主标签和带分数标签共用 `middle` 基线，但整块要**压在线的上方**
@@ -4211,6 +4263,7 @@ export abstract class EventSequenceEditor<
                     numerator,
                     denominator,
                     labelFontSize,
+                    labelFont,
                 );
 
                 context.fillText(")", cursor + 1, labelY);
