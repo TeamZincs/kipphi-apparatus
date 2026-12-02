@@ -10,7 +10,8 @@
         "./mime": "./src/mime.ts",
         "./mime-types": "./src/mime-types.ts",
         "./uncompress": "./src/uncompress.ts",
-        "./workers/unzip.worker": "./src/workers/unzip.worker.ts"
+        "./workers/unzip.worker": "./src/workers/unzip.worker.ts",
+        "./time": "./src/time.ts"
     },
     "dependencies": {
         "@tauri-apps/api": "^2.12.4",
