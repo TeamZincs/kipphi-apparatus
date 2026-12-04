@@ -8,9 +8,6 @@
   let chartInfos = $state([]);
   let selectedChart = $state<string | undefined>(undefined);
 
-  /** 右侧大封面的 objectURL。切谱面时重建，旧的 revoke 掉。 */
-  let coverSrc = $state("");
-
   /**
    * 当前选中的谱面。
    *
@@ -22,23 +19,95 @@
     chartInfos.find((chart) => chart.identifier === selectedChart) ?? null
   );
 
-  /**
-   * 切谱面。
-   *
-   * 大封面不能复用 `ImageLoader` —— 它的 `src` 只在 `onmount` 里算一次
-   * （要 `URL.createObjectURL`），换 `blob` 不会重算，于是只有标题变、图还是
-   * 上一张。这里自己维护 objectURL，切的时候顺手把旧的 revoke 掉。
-   */
-  function selectChart(chart: { identifier: string; image?: Blob }): void {
+  /** 只改选中态。曲绘的 objectURL 由 `coverSrcs` 统一管，切卡片不重建。 */
+  function selectChart(chart: { identifier: string }): void {
     selectedChart = chart.identifier;
-
-    if (coverSrc) URL.revokeObjectURL(coverSrc);
-
-    coverSrc = chart.image ? URL.createObjectURL(chart.image) : "";
   }
 
-  /** 列表元素，滚轮切换时要用它算目标位置 */
+  /** 列表元素，切换时要量项高、算位置 */
   let chartList: HTMLElement;
+
+  /** 每张曲绘的 objectURL（`onmount` 时一次性建好，切卡片不重建） */
+  let coverSrcs = $state<string[]>([]);
+
+  /** 右侧轮播当前渲染的索引范围（闭区间）。收窄到单张就等于「删掉没用的」 */
+  let coverRangeStart = $state(0);
+  let coverRangeEnd = $state(0);
+
+  /**
+   * 轨道已经滚动了几张卡片的距离（单位：卡片高度）。
+   *
+   * 用百分比是因为 `translateY` 的百分比相对**轨道**高度，而轨道高度是
+   * N 张卡片叠起来的 —— 得换算成 `shift / N * 100%`。
+   */
+  let coverShiftPercent = $state(0);
+
+  /** 当前选中项的下标 */
+  const selectedIndex = $node(
+    chartInfos.findIndex((chart) => chart.identifier === selectedChart)
+  );
+
+  /** 轮播里的卡片张数（≥1） */
+  const coverCount = $node(coverRangeEnd - coverRangeStart + 1);
+
+  /**
+   * 从当前项滚到第 `next` 项。
+   *
+   * 把 `[from, to]` 之间**所有谱面的卡片**都渲染进轨道（含两端），然后改
+   * `transform` 让整条轨道滚过去；`transitionend` 之后再收窄到单张。
+   *
+   * 连续切换时不需要特殊处理：范围直接按新的一次重算，`transition` 会从
+   * 当前位置接着走（CSS transition 天然可中断）。
+   */
+  function animateTo(next: number): void {
+    const current = selectedIndex;
+
+    if (current < 0 || next < 0 || next >= chartInfos.length || next === current) {
+      return;
+    }
+
+    const from = Math.min(current, next);
+    const to = Math.max(current, next);
+    const count = to - from + 1;
+
+    // ① 展开范围：中间每一张都进来（这一步之后 DOM 里才有它们）
+    coverRangeStart = from;
+    coverRangeEnd = to;
+    coverShiftPercent = 0;
+
+    // ② 等一次绘制，再从 0 变到目标位移，`transition` 才会真正播放
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        coverShiftPercent = ((next - from) * 100) / count;
+      });
+    });
+  }
+
+  /** 轨道滚到位：收窄到目标那一张，多余的卡片随之被移除 */
+  function onCoverSettled(event: TransitionEvent): void {
+    // 子元素的 transition 也会冒泡上来，只认轨道自己的
+    if (event.target !== event.currentTarget) return;
+
+    if (event.propertyName !== "transform") return;
+
+    const index = selectedIndex;
+
+    if (index < 0) return;
+
+    coverRangeStart = index;
+    coverRangeEnd = index;
+    coverShiftPercent = 0;
+  }
+
+  /** 点列表项：先滚卡片，再改选中态 */
+  function pickChart(chart: { identifier: string }): void {
+    const index = chartInfos.findIndex(
+      (item) => item.identifier === chart.identifier
+    );
+
+    animateTo(index);
+    selectChart(chart);
+  }
 
   /**
    * 上一次滚轮切项的时刻。
@@ -50,17 +119,16 @@
   /**
    * 滚轮切谱面：**一次手势只跳一项**。
    *
-   * 在 `#browser` 上监听，所以鼠标停在右侧大卡片上也能滚 —— 列表本身反而
-   * 不参与原生滚动（否则会和这个抢）。
+   * 在 `#browser` 上监听，所以鼠标停在右侧大卡片上也能滚。
    */
   function handleWheel(event: WheelEvent): void {
     const now = performance.now();
 
     if (now - lastWheelAt < 180) return;
 
-    const step = Math.sign(event.deltaY);
+    const direction = Math.sign(event.deltaY);
 
-    if (!step) return;
+    if (!direction) return;
 
     lastWheelAt = now;
     event.preventDefault();
@@ -69,28 +137,14 @@
       (chart) => chart.identifier === selectedChart
     );
     const next = Math.min(
-      Math.max(current + step, 0),
+      Math.max(current + direction, 0),
       chartInfos.length - 1
     );
 
     if (next === current) return;
 
+    animateTo(next);
     selectChart(chartInfos[next]);
-
-    /*
-     * 按「一项多高」算目标位置，而不是固定 64px —— 项高是 CSS 变量，
-     * 从 DOM 现量才不会和样式脱节。
-     */
-    const item = chartList?.firstElementChild as HTMLElement | null;
-
-    if (!item) return;
-
-    const gap = parseFloat(getComputedStyle(chartList).rowGap) || 0;
-
-    chartList.scrollTo({
-      top: next * (item.offsetHeight + gap),
-      behavior: "smooth"
-    });
   }
 </script>
 
@@ -99,8 +153,20 @@
   void (async () => {
     chartInfos = await queryCharts();
 
+    /*
+     * 每张曲绘只建一次 objectURL —— 右侧轮播切换时直接换 `src`，
+     * 不再反复 create / revoke（那样中间卡片会闪白）。
+     */
+    coverSrcs = chartInfos.map((chart) =>
+      chart.image ? URL.createObjectURL(chart.image) : ""
+    );
+
     // 默认选中第一个，右侧大卡片不至于一开始是空的
-    if (chartInfos.length > 0) selectChart(chartInfos[0]);
+    if (chartInfos.length > 0) {
+      selectChart(chartInfos[0]);
+      coverRangeStart = 0;
+      coverRangeEnd = 0;
+    }
   })();
 </script>
 
@@ -123,7 +189,7 @@
           {#for chart of chartInfos}
             <li
               class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
-              onclick={() => selectChart(chart)}
+              onclick={() => pickChart(chart)}
             >
               <div class="thumb">
                 <ImageLoader blob={chart.image} alt={chart.identifier} />
@@ -139,10 +205,25 @@
         <!-- 右侧：大卡片 + 横排操作 -->
         <div id="detail">
           {#if selectedChartInfo}
-            <div class="cover">
-              <!-- 直接用 `coverSrc`（在 `selectChart` 里重建），不走 ImageLoader -->
-              <img src={coverSrc} alt={selectedChartInfo.identifier} />
-              <div class="cover-title">{selectedChartInfo.title}</div>
+            <!--
+              轮播：点另一项时，把 `[from, to]` 之间所有谱面的卡片都渲染进
+              轨道滚过去，`transitionend` 之后再收窄到一张（多余的随之移除）。
+            -->
+            <div class="cover-viewport">
+              <div
+                class="cover-track"
+                style="transform: translate3d(0, {-coverShiftPercent}%, 0)"
+                ontransitionend={onCoverSettled}
+              >
+                {#for [index, chart] of chartInfos.entries()}
+                  {#if index >= coverRangeStart && index <= coverRangeEnd}
+                    <div class="cover">
+                      <img src={coverSrcs[index] ?? ""} alt={chart.identifier} />
+                      <div class="cover-title">{chart.title}</div>
+                    </div>
+                  {/if}
+                {/for}
+              </div>
             </div>
             <div class="actions">
               <a href="/charts/{selectedChartInfo.identifier}">
@@ -289,9 +370,11 @@
     min-height: 0;
     overflow-y: auto;
 
-    /* 滚轮切换由 `handleWheel` 接管，这里只保留吸附让位置不悬空 */
+    /*
+     * 位置由 `animateTo` 直接设 `scrollTop`（`instant`），这里不再要
+     * `scroll-behavior: smooth` —— 它会和过渡层抢时间，导致落位滞后。
+     */
     scroll-snap-type: y mandatory;
-    scroll-behavior: smooth;
 
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -402,7 +485,7 @@
     min-height: 0;
   }
 
-  .cover {
+  .cover-viewport {
     position: relative;
     flex: 1;
     min-height: 0;
@@ -412,11 +495,31 @@
     overflow: hidden;
   }
 
-  /* 大图用 contain：谱面封面长宽比不一，裁掉会丢构图 */
+  /*
+   * 轨道：N 张卡片竖排，高度是 N 个视口高。
+   *
+   * `translateY` 的百分比相对**自身**高度（也就是 N 个视口），所以位移要写成
+   * `shift / N * 100%` —— 这个换算在 `animateTo` 里做，模板拿到的已经是百分比。
+   */
+  .cover-track {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.34s cubic-bezier(0.22, 0.61, 0.36, 1);
+    will-change: transform;
+  }
+
+  .cover {
+    position: relative;
+    flex: 0 0 100%;
+    overflow: hidden;
+  }
+
   .cover :global(img) {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     display: block;
   }
 
