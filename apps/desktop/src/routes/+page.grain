@@ -65,36 +65,51 @@
 </main>
 
 <style>
+  /*
+   * 原来是三条独立的 `.container` 规则（布局 / padding / 背景图各一条）。
+   * 合并成一个，顺便把底色定下来 —— 不再依赖 `#content` 的
+   * `backdrop-filter` 去兜底，背景图留着当水印。
+   */
   .container {
     display: flex;
     flex-direction: column;
     height: 100%;
-  }
-
-  .nav-button {
-    background: #323334;
-    color: white;
-    border-radius: 7px;
-    font-size: 150%;
-    padding: 0.1em 0.2em;
-    text-decoration: none;
-    align-content: center;
-    transition: box-shadow 0.3s ease-in;
-  }
-
-  .nav-button:hover {
-    box-shadow: 1px 1px 4px #666768;
-  }
-
-  .container {
     padding: 3em;
-  }
-
-  .container {
+    box-sizing: border-box;
+    background-color: #2b2b2b;
     background-image: url(../../static/icon.svg);
     background-size: contain;
     background-position: center;
     background-repeat: no-repeat;
+    color: #e6e6e6;
+
+    /* 隐藏滚动条（仍可滚），和设置页一致 */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .container::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-button {
+    background: #343434;
+    border: 1px solid #3e3e3e;
+    border-radius: 8px;
+    color: #dcdcdc;
+    /* 原来 150%（约 24px），和卡片标题一个量级，太抢眼 */
+    font-size: 14px;
+    padding: 8px 16px;
+    text-decoration: none;
+    align-content: center;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .nav-button:hover {
+    background: #3d3d3d;
+    border-color: #525252;
   }
 
   #content {
@@ -107,45 +122,65 @@
   }
 
   footer {
-    background-color: #f8f9fa;
-    padding: 0.2em 0.3em;
-    border-bottom-right-radius: 3px;
-    border-top-left-radius: 3px;
-    border-top-right-radius: 7px;
     position: fixed;
     left: 0;
     bottom: 0;
-    border: 1px solid #666768;
+    padding: 4px 10px;
+    /* 原来是白底，在深色页面上像贴在角落的一张纸 */
+    background: rgba(43, 43, 43, 0.94);
+    border: 1px solid #3e3e3e;
+    border-bottom-right-radius: 3px;
+    border-top-left-radius: 3px;
+    border-top-right-radius: 7px;
+    color: #8e8e8e;
+    font-size: 12px;
   }
 
   #charts {
     display: flex;
     flex-wrap: wrap;
     flex-direction: row;
-    gap: 0.5em;
-    padding: 0.5em;
+    gap: 16px;
+    padding: 16px 16px 6em;
     overflow-y: auto;
-    justify-content: space-evenly;
-    /* 防止底部版权信息挡住谱面列表 */
-    padding-bottom: 6em;
+    /* 原来 space-evenly：卡片少的时候会被推到两边，看着散 */
+    justify-content: flex-start;
+    align-content: flex-start;
+
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  #charts::-webkit-scrollbar {
+    display: none;
   }
 
   .chart {
-    /* 基本 */
     display: block;
-    border-radius: 7px;
-    background-color: #f8f9fa44;
-    box-shadow: 1px 1px 4px #666768;
-    clip-path: fill-box;
-    /* 使标题文字能依赖它定位 */
     position: relative;
-    /* 动画、选中状态的影子 */
-    transition: box-shadow 0.3s ease-in;
     height: 40vh;
+    border: 1px solid #3e3e3e;
+    border-radius: 12px;
+    background-color: #343434;
+    /* 让封面图被圆角裁掉 */
+    overflow: hidden;
+    transition:
+      border-color 0.15s ease,
+      transform 0.15s ease;
   }
 
+  .chart:hover {
+    border-color: #5a5a5a;
+    transform: translateY(-2px);
+  }
+
+  /*
+   * 选中态。原来 `.chart` 和 `.chart.selected` 的 box-shadow **完全一样**，
+   * 等于没有选中样式 —— 键盘切换时看不出来选中了哪个。
+   */
   .chart.selected {
-    box-shadow: 1px 1px 4px #666768;
+    border-color: var(--accent, #4c8dff);
+    box-shadow: 0 0 0 1px var(--accent, #4c8dff);
   }
 
   .chart-title {
@@ -153,11 +188,13 @@
     text-align: start;
     bottom: 0;
     left: 0;
-    color: white;
+    color: #fff;
     width: 100%;
-    font-size: 150%;
-    padding: 0.2em 0.8em;
-    background-image: linear-gradient(to bottom, #00000000, #000000aa);
+    box-sizing: border-box;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 10px 14px;
+    background-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72));
   }
   .chart :global(img) {
     height: 100%;
@@ -192,14 +229,23 @@
   .chart-operations a,
   .chart-operations span {
     display: block;
-    font-size: 6vh;
-    padding: 0.3em 0;
+    /* 原来 6vh —— 900px 高的窗口下是 54px，四个链接加起来比卡片还高 */
+    font-size: 15px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    text-decoration: none;
     /* 让它内收，不要把链接点击范围扩展开 */
-    margin: auto;
-    transition-property: transform;
-    transition-duration: 0.6s;
-    transition-timing-function: ease-out;
-    transform: translateX(-24vw);
+    margin: 5px auto;
+    transition-property: transform, background-color;
+    transition-duration: 0.6s, 0.15s;
+    transition-timing-function: ease-out, ease;
+    transform: translateX(-8vw);
+  }
+
+  .chart-operations a:hover {
+    background: rgba(255, 255, 255, 0.18);
   }
 
   .chart-operations:hover a,
