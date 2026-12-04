@@ -30,107 +30,45 @@
   /** 每张曲绘的 objectURL（`onmount` 时一次性建好，切卡片不重建） */
   let coverSrcs = $state<string[]>([]);
 
-  /** 右侧轮播当前渲染的索引范围（闭区间）。收窄到单张就等于「删掉没用的」 */
-  let coverRangeStart = $state(0);
-  let coverRangeEnd = $state(0);
-
-  /** 轮播轨道，播动画时要拿它量卡片高度 */
-  let coverTrack: HTMLElement;
-
-  /** 正在播的滚动动画 */
-  let coverMotion: Animation | null = null;
-
   /** 当前选中项的下标 */
   const selectedIndex = $node(
     chartInfos.findIndex((chart) => chart.identifier === selectedChart)
   );
 
   /**
-   * 从当前卡滚到第 `next` 张。
+   * 轨道位移（百分比）。
    *
-   * 用 **WAAPI** 而不是 CSS `transition`：后者要靠「先改让范围展开、下一帧再改
-   * 位移」来触发，但 grain 的渲染时机不受 `requestAnimationFrame` 保证 ——
-   * 两次 rAF 之后 DOM 可能还没更新，`transition` 就不触发，元素直接瞬移，
-   * 看着就是「没有滚动」。
-   *
-   * WAAPI 是量完轨道高度直接播，跟渲染时机无关。
+   * `translateY` 的百分比相对**轨道自身**高度，而轨道是 N 张卡片叠起来的 ——
+   * 所以要除以 N 才换算成「第 index 张」。
    */
-  function animateTo(next: number): void {
-    const current = selectedIndex;
+  const coverShift = $node(
+    chartInfos.length > 0 ? (-selectedIndex * 100) / chartInfos.length : 0
+  );
 
-    if (
-      current < 0 ||
-      next < 0 ||
-      next >= chartInfos.length ||
-      next === current
-    ) {
-      return;
-    }
+  /*
+   * 轮播**不做动态增删**。
+   *
+   * 试过两条路都不行：
+   *
+   * 1. CSS `transition` + 先展开范围、下一帧再改 `transform` —— grain 的渲染
+   *    时机不受 `requestAnimationFrame` 保证，`transition` 常常不触发，直接瞬移
+   * 2. WAAPI + 播完收窄 —— `cancel()` 是同步的（transform 立刻归零），而
+   *    `{#if}` 收窄引起的 DOM 变化是异步的，中间那一帧轨道还是 N 张、位移却是
+   *    0，看着就是「滚到一半瞬移回去」
+   *
+   * 现在让**轨道里始终有全部卡片**，位移只由 `selectedIndex` 决定：
+   *
+   *     translateY = -(index / count) * 100%
+   *
+   * `100%` 是轨道自身高度（count 张卡片叠起来），所以除以 count 就换算成
+   * 「第 index 张」。`transition` 只管一个纯数值的变化，天然可中断、可续接，
+   * 连续点击也不会错位。
+   *
+   * 代价是列表里每一张卡片的 `<img>` 都留在 DOM 里。谱面数量级不大，先这样；
+   * 真的嫌多了再上虚拟化（而不是靠动态增删来省）。
+   */
 
-    const from = Math.min(current, next);
-    const to = Math.max(current, next);
 
-    // ① 先把中间每一张都渲染出来
-    coverRangeStart = from;
-    coverRangeEnd = to;
-
-    // ② 等它们真的进了 DOM，再量高度、播动画
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (!coverTrack) return;
-
-        const cards = coverTrack.children.length;
-
-        if (cards <= 0) return;
-
-        const cardHeight = coverTrack.getBoundingClientRect().height / cards;
-
-        coverMotion?.cancel();
-        coverMotion = coverTrack.animate(
-          [
-            { transform: "translate3d(0, 0, 0)" },
-            {
-              transform: `translate3d(0, ${-(next - from) * cardHeight}px, 0)`
-            }
-          ],
-          {
-            duration: 340,
-            easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
-            fill: "forwards"
-          }
-        );
-
-        /*
-         * 用闭包里的 `next`，而不是动画结束时再读 `selectedIndex` ——
-         * 连续点击时那个值可能已经被下一次改掉了（表现就是「切到上一项」）。
-         */
-        coverMotion.onfinish = () => settleTo(next);
-      });
-    });
-  }
-
-  /** 动画到位：收窄到目标那一张，多余的卡片随之从 DOM 移除 */
-  function settleTo(index: number): void {
-    /*
-     * 先撤掉动画。`fill: "forwards"` 会把 transform 留在原位，而收窄之后
-     * 轨道高度从 N 张变成 1 张 —— 同一条 translateY 会指向完全不同的地方。
-     */
-    coverMotion?.cancel();
-    coverMotion = null;
-
-    coverRangeStart = index;
-    coverRangeEnd = index;
-  }
-
-  /** 点列表项：先滚卡片，再改选中态 */
-  function pickChart(chart: { identifier: string }): void {
-    const index = chartInfos.findIndex(
-      (item) => item.identifier === chart.identifier
-    );
-
-    animateTo(index);
-    selectChart(chart);
-  }
 
   /**
    * 上一次滚轮切项的时刻。
@@ -166,7 +104,6 @@
 
     if (next === current) return;
 
-    animateTo(next);
     selectChart(chartInfos[next]);
   }
 </script>
@@ -185,11 +122,7 @@
     );
 
     // 默认选中第一个，右侧大卡片不至于一开始是空的
-    if (chartInfos.length > 0) {
-      selectChart(chartInfos[0]);
-      coverRangeStart = 0;
-      coverRangeEnd = 0;
-    }
+    if (chartInfos.length > 0) selectChart(chartInfos[0]);
   })();
 </script>
 
@@ -212,7 +145,7 @@
           {#for chart of chartInfos}
             <li
               class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
-              onclick={() => pickChart(chart)}
+              onclick={() => selectChart(chart)}
             >
               <div class="thumb">
                 <ImageLoader blob={chart.image} alt={chart.identifier} />
@@ -233,14 +166,15 @@
               轨道滚过去，`transitionend` 之后再收窄到一张（多余的随之移除）。
             -->
             <div class="cover-viewport">
-              <div class="cover-track" bind:this={coverTrack}>
+              <div
+                class="cover-track"
+                style="transform: translate3d(0, {coverShift}%, 0)"
+              >
                 {#for [index, chart] of chartInfos.entries()}
-                  {#if index >= coverRangeStart && index <= coverRangeEnd}
-                    <div class="cover">
-                      <img src={coverSrcs[index] ?? ""} alt={chart.identifier} />
-                      <div class="cover-title">{chart.title}</div>
-                    </div>
-                  {/if}
+                  <div class="cover">
+                    <img src={coverSrcs[index] ?? ""} alt={chart.identifier} />
+                    <div class="cover-title">{chart.title}</div>
+                  </div>
                 {/for}
               </div>
             </div>
@@ -517,14 +451,15 @@
   /*
    * 轨道：N 张卡片竖排，高度是 N 个视口高。
    *
-   * 不加 `transition` —— 位移由 `animateTo` 用 WAAPI 播（CSS transition 依赖
-   * 「下一帧再改值」的时机，grain 的渲染时机不保证，会不触发）。
+   * `transition` 只管 `transform` 一个纯数值的变化 —— 卡片集合是固定的，
+   * 不会在动画过程中增删，所以不存在「track 高度变了、百分比含义跟着变」的问题。
    */
   .cover-track {
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
+    transition: transform 0.4s cubic-bezier(0.22, 0.61, 0.36, 1);
     will-change: transform;
   }
 
