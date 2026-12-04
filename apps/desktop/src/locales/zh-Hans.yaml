@@ -16,6 +16,7 @@ chartIndex:
   subscribe: 请收藏我们的网址：https://pgrfm.miraheze.org/！
 settings:
   playerSection: 播放器
+  aspectRatio: 宽高比
   canvasSection: 画布与时间
   language: 语言
   useRpeEasingId: 使用RPE缓动ID

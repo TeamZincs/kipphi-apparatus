@@ -196,7 +196,26 @@ let player: Player = null;
 let notesEditor: NotesEditor;
 let eventSequenceEditors: EventSequenceEditors;
 
-let aspect = $state(3 / 2);
+let aspect = $state(KPASettings.aspectRatio);
+
+/** 常用档位。只有这三个 —— 输入框里可以填任意值 */
+const ASPECT_PRESETS: [number, string][] = [
+    [4 / 3, "4:3"],
+    [3 / 2, "3:2"],
+    [16 / 9, "16:9"]
+];
+
+/**
+ * 改宽高比。
+ *
+ * 输入框和档位按钮都走这里：顺手落 `localStorage`，否则离开谱面就重置。
+ */
+function setAspect(next: number) {
+    if (!Number.isFinite(next) || next <= 0) return;
+
+    aspect = next;
+    KPASettings.aspectRatio = next;
+}
 
 const playerWidth = $node(aspect * KPASettings.playerHeight);
 // svelte-ignore non_reactive_update
@@ -1093,6 +1112,24 @@ updateTip();
                 <!-- 播放器开关 / 时间参数：全部用移动端的 Switch + NumField -->
                 <div class="padded">
                 <h3 class="group-title">{_("main.settings.playerSection")}</h3>
+                <div class="setting">
+                    <span>{_("main.settings.aspectRatio")}</span>
+                    <NumField
+                        bind:value={get: () => String(aspect), set: (raw: string) => {
+                            setAspect(Number(raw));
+                        }}
+                        step="0.01"
+                    />
+                <div class="presets">
+                    <Segmented
+                        variant="plain"
+                        options={ASPECT_PRESETS}
+                        bind:value={get: () => aspect, set: (value: number) => {
+                            setAspect(value);
+                        }}
+                    />
+                </div>
+                </div>
                 <div class="setting">
                     <span>{_("main.player.showsUI")}</span>
                     <Switch bind:checked={get: () => playerShowsUI.get(), set: (v: boolean) => playerShowsUI.set(v)} />

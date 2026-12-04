@@ -1,0 +1,99 @@
+<script>
+    /*
+     * 通用按钮。
+     *
+     * 视觉对齐**画布里的圆角按钮**（`packages/canvas/src/ui.ts` 的 `drawButton`
+     * + `DEFAULT_PALETTE`），而不是旧的 `.kpa-button`：那个是白底黑字、
+     * `font-size: 2.5vh`，在 900px 高的窗口下算出来 22px，比正文大一倍，
+     * 和现在这套深色 + 强调色的主题完全不是一路。
+     *
+     * 字号固定 13px —— DOM 该跟 DOM 尺度走，不随视口高度缩放。
+     */
+    let {
+        variant = "solid",
+        size = "md",
+        disabled = false,
+        onclick,
+        children
+    } = $props<{
+        /** `solid` 主操作 / `plain` 次操作 / `danger` 破坏性 */
+        variant?: "solid" | "plain" | "danger";
+        /** `md` 常规 / `sm` 紧凑（工具栏里用） */
+        size?: "md" | "sm";
+        disabled?: boolean;
+        onclick?: (event: MouseEvent) => void;
+        children?: () => unknown;
+    }>();
+</script>
+
+<button
+    class="kpa-btn {variant} {size}"
+    disabled={disabled}
+    onclick={(event) => onclick?.(event)}
+>
+    {#if children}{children}{/if}
+</button>
+
+<style>
+    .kpa-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        box-sizing: border-box;
+        border: none;
+        border-radius: 8px;
+        padding: 7px 16px;
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.4;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            background-color 0.15s ease,
+            color 0.15s ease,
+            opacity 0.15s ease;
+    }
+
+    .kpa-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    /* 主操作：强调色填充 */
+    .kpa-btn.solid {
+        background: var(--accent, #4c8dff);
+        color: #fff;
+    }
+
+    .kpa-btn.solid:hover:not(:disabled) {
+        filter: brightness(1.12);
+    }
+
+    /* 次操作：无底，hover 才出现底色 */
+    .kpa-btn.plain {
+        background: transparent;
+        color: var(--text-dim, #9a9a9a);
+    }
+
+    .kpa-btn.plain:hover:not(:disabled) {
+        background: var(--border, #3a3a3a);
+        color: var(--text, #eee);
+    }
+
+    /* 破坏性 */
+    .kpa-btn.danger {
+        background: #e5484d;
+        color: #fff;
+    }
+
+    .kpa-btn.danger:hover:not(:disabled) {
+        filter: brightness(1.12);
+    }
+
+    .kpa-btn.sm {
+        padding: 4px 10px;
+        font-size: 12px;
+        border-radius: 6px;
+    }
+</style>

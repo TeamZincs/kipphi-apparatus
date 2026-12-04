@@ -57,6 +57,17 @@ export const KPASettings = {
     set playerHeight(value: number) {
         localStorage.setItem('playerHeight', value + '');
     },
+    /** 播放区域的宽高比（宽 / 高）。缺省 3:2 */
+    get aspectRatio() {
+        const stored = localStorage.getItem('aspectRatio');
+        const value = stored === null ? NaN : parseFloat(stored);
+
+        // 没存过 / 存坏了都退回 3:2
+        return Number.isFinite(value) && value > 0 ? value : 3 / 2;
+    },
+    set aspectRatio(value: number) {
+        localStorage.setItem('aspectRatio', value + '');
+    },
     get useRpeWheel() {
         const it = localStorage.getItem('usesRpeWheel');
         return it === null ? true : it === '1';
