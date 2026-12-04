@@ -6,58 +6,99 @@
 
   // 原来是 `+page.ts` 的 load：grain 没有 load，改成挂载后自己取
   let chartInfos = $state([]);
-  let selectedChart = undefined;
+  let selectedChart = $state<string | undefined>(undefined);
+
+  /**
+   * 当前选中的谱面。
+   *
+   * 原来是 `undefined` 且**没有任何地方给它赋值** —— `.chart.selected` 分支
+   * 从来没生效过（这也是那个「选中态和默认态一模一样」的 bug 一直没被发现
+   * 的原因）。现在点左侧列表就会变。
+   */
+  const selectedChartInfo = $node(
+    chartInfos.find((chart) => chart.identifier === selectedChart) ?? null
+  );
 </script>
 
 <script onmount>
   // onmount 里不能直接 await（产物是同步的 create 函数），套一层自执行 async
   void (async () => {
     chartInfos = await queryCharts();
+
+    // 默认选中第一个，右侧大卡片不至于一开始是空的
+    if (chartInfos.length > 0) selectedChart = chartInfos[0].identifier;
   })();
 </script>
 
 <main class="container">
   <Navigator>
-    
     <a href="/about" class="nav-button">{_("about.title")}</a>
     <a href="/settings" class="nav-button">⚙{_("chartIndex.nav.settings")}</a>
     <a href="/create" class="nav-button">{_("chartIndex.nav.create")}</a>
     <a href="/import" class="nav-button">{_("chartIndex.nav.import")}</a>
   </Navigator>
+
   <div id="content">
     <p>{_("chartIndex.licenseDeclaration")}</p>
     <p>{_("chartIndex.subscribe")}</p>
+
     {#if chartInfos.length > 0}
-      <ul id="charts">
-        {#for chart of chartInfos}
-          <li
-            class="chart {chart.identifier === selectedChart ? 'selected' : ''}"
-          >
-            <ImageLoader blob={chart.image} alt={chart.identifier} />
-            <div class="chart-title">
-              {chart.title} ({chart.identifier}, {chart.type})
+      <div id="browser">
+        <!-- 左侧：缩略图 + 曲名 -->
+        <ul id="chart-list">
+          {#for chart of chartInfos}
+            <li
+              class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
+              onclick={() => {
+                selectedChart = chart.identifier;
+              }}
+            >
+              <div class="thumb">
+                <ImageLoader blob={chart.image} alt={chart.identifier} />
+              </div>
+              <div class="meta">
+                <span class="name">{chart.title}</span>
+                <span class="sub">{chart.identifier} · {chart.type}</span>
+              </div>
+            </li>
+          {/for}
+        </ul>
+
+        <!-- 右侧：大卡片 + 横排操作 -->
+        <div id="detail">
+          {#if selectedChartInfo}
+            <div class="cover">
+              <ImageLoader
+                blob={selectedChartInfo.image}
+                alt={selectedChartInfo.identifier}
+              />
+              <div class="cover-title">{selectedChartInfo.title}</div>
             </div>
-            <div class="chart-operations">
-              <a href="/charts/{chart.identifier}" class="edit-link"
-                >{_("chartIndex.charts.edit")}</a
+            <div class="actions">
+              <a href="/charts/{selectedChartInfo.identifier}">
+                {_("chartIndex.charts.edit")}
+              </a>
+              <a href="/charts/{selectedChartInfo.identifier}/export">
+                {_("chartIndex.charts.export")}
+              </a>
+              <a href="/charts/{selectedChartInfo.identifier}/history">
+                {_("chartIndex.charts.history")}
+              </a>
+              <a
+                href="/charts/{selectedChartInfo.identifier}/delete"
+                class="danger"
               >
-              <a class="export-link" href="/charts/{chart.identifier}/export"
-                >{_("chartIndex.charts.export")}</a
-              >
-              <a class="history-link" href="/charts/{chart.identifier}/history"
-                >{_("chartIndex.charts.history")}</a
-              >
-              <a href="/charts/{chart.identifier}/delete" class="delete-link"
-                >{_("chartIndex.charts.delete")}</a
-              >
+                {_("chartIndex.charts.delete")}
+              </a>
             </div>
-          </li>
-        {/for}
-      </ul>
+          {/if}
+        </div>
+      </div>
     {:else}
-      {_("chartIndex.noCharts")}
+      <p class="empty">{_("chartIndex.noCharts")}</p>
     {/if}
   </div>
+
   <footer>
     Kipphi Apparatus Coded by Zes Minkey Young. Copyright (c) 2025 TeamZincs,
     MIT Licensed.
@@ -74,7 +115,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: 3em;
+    padding: 2.5em 3em;
     box-sizing: border-box;
     background-color: #2b2b2b;
     background-image: url(../../static/icon.svg);
@@ -97,9 +138,8 @@
     border: 1px solid #3e3e3e;
     border-radius: 8px;
     color: #dcdcdc;
-    /* 原来 150%（约 24px），和卡片标题一个量级，太抢眼 */
-    font-size: 14px;
-    padding: 8px 16px;
+    font-size: 16px;
+    padding: 10px 20px;
     text-decoration: none;
     align-content: center;
     transition:
@@ -115,10 +155,23 @@
   #content {
     backdrop-filter: blur(16px);
     width: 100%;
-    height: 100%;
+    /* `height: 100%` 在 flex 列里会把内容撑出去，用 flex + min-height 收住 */
+    flex: 1;
+    min-height: 0;
     padding: 0.5em;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
+  }
+
+  #content > p {
+    margin: 0.2em 0;
+    font-size: 13px;
+    color: #9a9a9a;
+  }
+
+  .empty {
+    margin-top: 2em;
   }
 
   footer {
@@ -126,7 +179,6 @@
     left: 0;
     bottom: 0;
     padding: 4px 10px;
-    /* 原来是白底，在深色页面上像贴在角落的一张纸 */
     background: rgba(43, 43, 43, 0.94);
     border: 1px solid #3e3e3e;
     border-bottom-right-radius: 3px;
@@ -136,138 +188,168 @@
     font-size: 12px;
   }
 
-  #charts {
+  /* ===== 左列表 + 右大卡片 ===== */
+
+  #browser {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 18px;
+    flex: 1;
+    min-height: 0;
+    margin-top: 10px;
+  }
+
+  #chart-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 2px 0 0;
     display: flex;
-    flex-wrap: wrap;
-    flex-direction: row;
-    gap: 16px;
-    padding: 16px 16px 6em;
+    flex-direction: column;
+    gap: 6px;
     overflow-y: auto;
-    /* 原来 space-evenly：卡片少的时候会被推到两边，看着散 */
-    justify-content: flex-start;
-    align-content: flex-start;
+    min-height: 0;
 
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
 
-  #charts::-webkit-scrollbar {
+  #chart-list::-webkit-scrollbar {
     display: none;
   }
 
-  .chart {
-    display: block;
-    position: relative;
-    height: 40vh;
-    border: 1px solid #3e3e3e;
-    border-radius: 12px;
-    background-color: #343434;
-    /* 让封面图被圆角裁掉 */
-    overflow: hidden;
+  .chart-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: #343434;
+    cursor: pointer;
     transition:
-      border-color 0.15s ease,
-      transform 0.15s ease;
+      background-color 0.15s ease,
+      border-color 0.15s ease;
   }
 
-  .chart:hover {
-    border-color: #5a5a5a;
-    transform: translateY(-2px);
+  .chart-item:hover {
+    background: #3a3a3a;
   }
 
-  /*
-   * 选中态。原来 `.chart` 和 `.chart.selected` 的 box-shadow **完全一样**，
-   * 等于没有选中样式 —— 键盘切换时看不出来选中了哪个。
-   */
-  .chart.selected {
+  .chart-item.selected {
+    background: #2f3948;
     border-color: var(--accent, #4c8dff);
-    box-shadow: 0 0 0 1px var(--accent, #4c8dff);
   }
 
-  .chart-title {
-    position: absolute;
-    text-align: start;
-    bottom: 0;
-    left: 0;
-    color: #fff;
-    width: 100%;
-    box-sizing: border-box;
-    font-size: 15px;
-    font-weight: 600;
-    padding: 10px 14px;
-    background-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72));
+  .thumb {
+    width: 56px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #2b2b2b;
   }
-  .chart :global(img) {
+
+  .thumb :global(img) {
+    width: 100%;
     height: 100%;
     object-fit: cover;
-    aspect-ratio: 4 / 3;
+    display: block;
   }
 
-  .chart-operations {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 100%;
-    height: 100%;
-    backdrop-filter: blur(6px) brightness(40%);
-    -webkit-backdrop-filter: blur(6px) brightness(40%);
-    opacity: 0;
-    transition: opacity 0.5s ease-in;
-    transition-property: opacity;
-    transition-duration: 0.5s;
-    transition-delay: 0.6s;
-    transition-timing-function: ease-in;
-    overflow-y: auto;
+  .meta {
     display: flex;
     flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
 
-  .chart:hover .chart-operations {
-    opacity: 1;
-    transition-delay: 0s;
+  .name {
+    font-size: 14px;
+    color: #e6e6e6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .chart-operations a,
-  .chart-operations span {
+  .sub {
+    font-size: 12px;
+    color: #8e8e8e;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #detail {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .cover {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    border: 1px solid #3e3e3e;
+    border-radius: 12px;
+    background: #343434;
+    overflow: hidden;
+  }
+
+  /* 大图用 contain：谱面封面长宽比不一，裁掉会丢构图 */
+  .cover :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
     display: block;
-    /* 原来 6vh —— 900px 高的窗口下是 54px，四个链接加起来比卡片还高 */
-    font-size: 15px;
-    padding: 8px 16px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .cover-title {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 14px 18px;
+    font-size: 18px;
+    font-weight: 600;
     color: #fff;
+    background-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.78));
+  }
+
+  /* 操作按钮横排在卡片下面 */
+  .actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .actions a {
+    flex: 1;
+    padding: 10px 16px;
+    border: 1px solid #3e3e3e;
+    border-radius: 8px;
+    background: #343434;
+    color: #dcdcdc;
+    font-size: 14px;
+    text-align: center;
     text-decoration: none;
-    /* 让它内收，不要把链接点击范围扩展开 */
-    margin: 5px auto;
-    transition-property: transform, background-color;
-    transition-duration: 0.6s, 0.15s;
-    transition-timing-function: ease-out, ease;
-    transform: translateX(-8vw);
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
   }
 
-  .chart-operations a:hover {
-    background: rgba(255, 255, 255, 0.18);
+  .actions a:hover {
+    background: #3d3d3d;
+    border-color: #525252;
   }
 
-  .chart-operations:hover a,
-  .chart-operations:hover span {
-    transform: none;
+  .actions a.danger {
+    color: #ff8b8f;
+    border-color: #5a3234;
   }
 
-  .edit-link {
-    transition-delay: 0.15s;
+  .actions a.danger:hover {
+    background: #4a2b2d;
+    border-color: #7a3d40;
   }
-
-  .export-link {
-    transition-delay: 0.3s;
-  }
-
-  .history-link {
-    transition-delay: 0.38s;
-  }
-
-  .delete-link {
-    color: red;
-    transition-delay: 0.45s;
-  }
-
 </style>
