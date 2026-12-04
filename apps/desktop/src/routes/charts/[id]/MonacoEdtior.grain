@@ -128,7 +128,16 @@ return ${code}
             : "number"
         ).replace("__NNLIST_SPECIFIED__", notesEditor?.targetNNList ? "true" : "false")
     }
-    const model = M.editor.createModel(defaultVal, "javascript", M.Uri.parse("file:///tmp.js"));
+    /*
+     * 幂等：先查再建。
+     *
+     * `createModel` 对同一个 URI 重复调用会直接抛「model already exists」。
+     * 这里是模块顶层，**HMR 重新执行这个模块**时同样会再跑一遍 —— 桌面端
+     * 侧栏切页虽然已经改成常驻（不卸载），但 dev 下改代码还是会重跑。
+     */
+    const MODEL_URI = M.Uri.parse("file:///tmp.js");
+    const model =
+        M.editor.getModel(MODEL_URI) ?? M.editor.createModel(defaultVal, "javascript", MODEL_URI);
 
     /*
      * 原来这里有 `open()` / `close()` 控制浮层显隐，打开时顺手补一遍类型声明。

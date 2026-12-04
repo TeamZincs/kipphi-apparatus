@@ -850,6 +850,16 @@ updateTip();
 
     // 模板里用到的 store：各开一个本地别名
     const activeSecondarySidebarValue = $node({ get: () => activeSecondarySidebar.get(), listen: (update) => activeSecondarySidebar.subscribe(update) });
+
+    /**
+     * 用户脚本面板是否已经「开过」。
+     *
+     * 一旦切到脚本页就置 true，**之后不再回落** —— 面板要常驻，不能跟着
+     * `{#if}` 卸载（Monaco 的 model 是单例，重挂时会报 already exists）。
+     *
+     * 用这个而不是直接常驻：不切过去就不去拉那几个 MB。
+     */
+    let scriptMounted = $state(false);
     const selectedNoteValue = $node({ get: () => selectedNote.get(), listen: (update) => selectedNote.subscribe(update) });
     const selectedNodeValue = $node({ get: () => selectedNode.get(), listen: (update) => selectedNode.subscribe(update) });
     const selectedNodesValue = $node({ get: () => selectedNodes.get(), listen: (update) => selectedNodes.subscribe(update) });
@@ -921,6 +931,9 @@ updateTip();
                 const current = activeSecondarySidebar.get();
 
                 if (OBJECT_PANELS.has(current)) lastObjectPanel = current;
+
+                // 脚本页开过就一直留着（见 `scriptMounted` 的注释）
+                if (current === SecondarySidebar.SCRIPT) scriptMounted = true;
 
                 update();
             }),
@@ -1056,12 +1069,7 @@ updateTip();
                 <div class="padded">
                     <MacroSheet macro={null} onclose={() => {}}></MacroSheet>
                 </div>
-            {:else if activeSecondarySidebarValue === SecondarySidebar.SCRIPT}
-<!-- 用户脚本：Monaco 从 monaco-runtime 拿，dev 本地 / prod CDN -->
-<div class="padded script-pane">
-<MonacoEdtior></MonacoEdtior>
-</div>
-{:else if activeSecondarySidebarValue === SecondarySidebar.GENERAL}
+            {:else if activeSecondarySidebarValue === SecondarySidebar.GENERAL}
                 <!-- 播放器开关 / 时间参数：全部用移动端的 Switch + NumField -->
                 <div class="padded">
                 <h3 class="group-title">{_("main.settings.playerSection")}</h3>
@@ -1227,10 +1235,24 @@ updateTip();
                 <div class="padded">
                     <ChartInfoSheet onclose={() => {}}></ChartInfoSheet>
                 </div>
-            {:else if activeSecondarySidebarValue === SecondarySidebar.SCRIPT}
-                <!-- 用户脚本：预留一页，后面接 -->
-                <div class="padded" style="opacity: 0.6">
-                    用户脚本（待实现）
+            {/if}
+            {#if scriptMounted}
+                <!--
+                    用户脚本：**常驻**，切页只切显隐。
+
+                    Monaco 的 model 是模块级单例（`M.editor.createModel`），
+                    组件一旦被卸载、重新挂载时再 create 就报 "model already
+                    exists"。移动端的分页也是「始终存活，只切 visibility」
+                    （见 `apps/mobile` 的 `+page.grain:1675`），这里对齐。
+
+                    `scriptMounted` 保证**第一次切到脚本页才创建**：不切的话
+                    不会去拉那几个 MB。
+                -->
+                <div
+                    class="padded script-pane"
+                    style="display: {activeSecondarySidebarValue === SecondarySidebar.SCRIPT ? 'flex' : 'none'}"
+                >
+                    <MonacoEdtior></MonacoEdtior>
                 </div>
             {/if}
             </div>
