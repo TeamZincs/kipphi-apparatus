@@ -254,7 +254,18 @@ assertSingleKipphi(REPO_ROOT);
 assertCompilerFresh(REPO_ROOT);
 
 // https://vite.dev/config/
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+    /*
+     * Monaco 的来源按构建目标分流：
+     *
+     * - **dev** → 本地 `node_modules`（免网络，改完立刻生效）
+     * - **prod** → `src/monaco-cdn.ts`，运行时从 esm.sh 拉
+     *
+     * 业务代码统一 `import("monaco-runtime")`，不写任何 mode 判断。
+     * 这样 prod 产物里**不含 Monaco**（那个 shim 里的 import 带 `@vite-ignore`）。
+     */
+    const isDev = mode === 'development';
+
     const plugins: PluginOption[] = [];
 
     if (!noFrontend) {
@@ -347,7 +358,20 @@ export default defineConfig(() => {
         // 不显式列进来的话，它是在"编辑器首次被加载"时才被 Vite 发现并预打包的；
         // 那一刻模块图是旧的，会报出很误导的错误（比如 index.ts 缺某个导出）。
         optimizeDeps: {
-            include: ['lucide']
+            include: ['lucide', 'monaco-editor']
+        },
+        resolve: {
+            alias: {
+                /*
+                 * `monaco-runtime` 是个**逻辑名**，不是真包。
+                 *
+                 * dev 时解析到 node_modules 里的 `monaco-editor`；prod 时解析到
+                 * 那个去 CDN 拉的 shim —— 于是产物里不带 Monaco，只有一行 URL。
+                 */
+                'monaco-runtime': isDev
+                    ? 'monaco-editor'
+                    : resolve(__dirname, 'src/monaco-cdn.ts')
+            }
         },
         // 静态目录在仓库根（桌面/移动端共用），不在 apps/desktop 里
         publicDir: resolve(REPO_ROOT, 'static'),

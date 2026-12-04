@@ -39,6 +39,7 @@ import NoteSheet from "./NoteSheet.grain";
 import EventSheet from "./EventSheet.grain";
 import MultiNoteSheet from "./MultiNoteSheet.grain";
 import MultiNodeSheet from "./MultiNodeSheet.grain";
+import MonacoEdtior from "./MonacoEdtior.grain";
 
 import { KPASettings } from "#/settings";
 import { notify } from "#/notify";
@@ -1055,7 +1056,12 @@ updateTip();
                 <div class="padded">
                     <MacroSheet macro={null} onclose={() => {}}></MacroSheet>
                 </div>
-            {:else if activeSecondarySidebarValue === SecondarySidebar.GENERAL}
+            {:else if activeSecondarySidebarValue === SecondarySidebar.SCRIPT}
+<!-- 用户脚本：Monaco 从 monaco-runtime 拿，dev 本地 / prod CDN -->
+<div class="padded script-pane">
+<MonacoEdtior></MonacoEdtior>
+</div>
+{:else if activeSecondarySidebarValue === SecondarySidebar.GENERAL}
                 <!-- 播放器开关 / 时间参数：全部用移动端的 Switch + NumField -->
                 <div class="padded">
                 <h3 class="group-title">{_("main.settings.playerSection")}</h3>
@@ -1511,6 +1517,23 @@ input[type="range"] {
   width: 100%;
   padding: 12px 16px;
   box-sizing: border-box;
+}
+/*
+ * 用户脚本面板。
+ *
+ * 侧栏容器是「内容自适应 + overflow」，没有确定高度 —— 所以这里直接给视口
+ * 高度，而不是 `100%`（后者会算成 auto，编辑器塌成 0）。
+ */
+.script-pane {
+    height: 72vh;
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px;
+}
+.script-pane > * {
+    flex: 1;
+    min-height: 0;
 }
 /* 错误页（照搬移动端） */
 .errors-empty {

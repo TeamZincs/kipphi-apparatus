@@ -1,6 +1,18 @@
 <script>
-    import * as MNC from "https://esm.sh/monaco-editor@0.55.1?bundle";
-    const M = MNC as typeof import("monaco-editor");
+    /*
+     * Monaco 从逻辑名 `monaco-runtime` 拿，由 `vite.config.mts` 按 mode 做 alias：
+     *
+     *   dev  → node_modules 里的 `monaco-editor`（免网络，改完立刻生效）
+     *   prod → `src/monaco-cdn.ts`，运行时从 esm.sh 拉
+     *
+     * 业务代码不感知环境，而且 **prod 产物里不含 Monaco**（几个 MB，不是所有人
+     * 都用用户脚本）。
+     *
+     * 用动态 import 而不是静态：静态 `import x from "http://..."` 在 prod 会被
+     * Rollup 尝试解析并报错。
+     */
+    const MNC = await import("monaco-runtime");
+    const M = (((MNC as { default?: unknown }).default ?? MNC)) as typeof import("monaco-editor");
     import tsWorker from 'https://esm.sh/monaco-editor@0.55.1/esm/vs/language/typescript/ts.worker?worker';
     import TYPES from "./defs.d.ts?raw";
     import KIPPHI_TYPES from "kipphi/index.d.ts?raw";
@@ -25,7 +37,6 @@
     import * as KP from "kipphi";
     import { eventsType, notesEditor, operationList, selectedLineNumber, selectedNode, selectedNodes, selectedNote, selectedNotes } from "./store";
     import Button from "#/components/buttons/Button.grain";
-    import DestructiveButton from "#/components/buttons/DestructiveButton.grain";
     import { _ } from "#/i18n";
 
     interface ScriptingContext {
@@ -98,7 +109,6 @@ return ${code}
 
 
     let editorContainer: HTMLElement;
-    let hidden = $state(true);
     const defaultVal = 'ctx.op(o => {\n    \n})';
 
     self.MonacoEnvironment = {
@@ -120,15 +130,11 @@ return ${code}
     }
     const model = M.editor.createModel(defaultVal, "javascript", M.Uri.parse("file:///tmp.js"));
 
-    /** 打开脚本面板：顺手按当前事件类型补一遍类型声明（原来是 $effect 干的活） */
-    function open() {
-        hidden = false;
-        M.typescript.javascriptDefaults.addExtraLib(getTypes(eventsType.get()), "file:///index.d.ts");
-    }
-
-    function close() {
-        hidden = true;
-    }
+    /*
+     * 原来这里有 `open()` / `close()` 控制浮层显隐，打开时顺手补一遍类型声明。
+     * 移进侧栏之后没有"打开"这个动作了 —— 侧栏一渲染就挂载，`onmount` 里
+     * 已经补过一遍（见下面）。事件类型变化时不刷新类型，这是已知限制。
+     */
 </script>
 
 <script onmount>
@@ -166,7 +172,9 @@ return ${code}
             });
             </script>
 
-<Button onclick={open}>{_("main.script.open")}</Button>
+<!-- 侧栏内容：容器撑满，编辑器吃掉剩余高度 -->
+<div class="script-panel">
+<div class="editor" bind:this={editorContainer}></div>
 <div class="messages">
     {#for [i, message] of messages.entries()}
         <div class="message {message.type}">
@@ -174,35 +182,30 @@ return ${code}
         </div>
     {/for}
 </div>
-<div class="wrapper {hidden ? 'hidden' : ''}">
-<div class="editor" bind:this={editorContainer}></div>
 <div class="button-container">
 <Button onclick={() => execute(model.getValue())}>{_("main.script.run")}</Button>
-<DestructiveButton onclick={close}>{_("main.script.close")}</DestructiveButton>
 </div>
 </div>
 <style>
-.wrapper {
-  padding: 2vh;
-  border: 1px solid #ccc;
-  height: 80vh;
-  width: 60vw;
-  position: fixed;
-  z-index: 1145;
-  top: 10vh;
-  right: 50vh;
-  border-radius: 0.5vh;
-  background-color: #ccc;
-  box-sizing: border-box;
+/*
+ * 侧栏内容（原来是 `position: fixed` 的浮层）。
+ *
+ * 不再自己定尺寸 / 定位 —— 交给侧栏容器。`height: 100%` + `min-height: 0`
+ * 让中间那块 editor 能被 flex 正确压缩，否则内容会顶出侧栏。
+ */
+.script-panel {
   display: flex;
   flex-direction: column;
-}
-.wrapper.hidden {
-  display: none;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  gap: 0.5em;
 }
 .editor {
   width: 100%;
   flex: 1;
+  /* 侧栏被压扁时也别缩没 */
+  min-height: 240px;
 }
 .button-container {
   display: flex;
