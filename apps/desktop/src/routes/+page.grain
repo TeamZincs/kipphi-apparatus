@@ -36,6 +36,62 @@
 
     coverSrc = chart.image ? URL.createObjectURL(chart.image) : "";
   }
+
+  /** 列表元素，滚轮切换时要用它算目标位置 */
+  let chartList: HTMLElement;
+
+  /**
+   * 上一次滚轮切项的时刻。
+   *
+   * 触摸板一次手势会连发几十个 `wheel`，不压的话会一路翻到底。
+   */
+  let lastWheelAt = 0;
+
+  /**
+   * 滚轮切谱面：**一次手势只跳一项**。
+   *
+   * 在 `#browser` 上监听，所以鼠标停在右侧大卡片上也能滚 —— 列表本身反而
+   * 不参与原生滚动（否则会和这个抢）。
+   */
+  function handleWheel(event: WheelEvent): void {
+    const now = performance.now();
+
+    if (now - lastWheelAt < 180) return;
+
+    const step = Math.sign(event.deltaY);
+
+    if (!step) return;
+
+    lastWheelAt = now;
+    event.preventDefault();
+
+    const current = chartInfos.findIndex(
+      (chart) => chart.identifier === selectedChart
+    );
+    const next = Math.min(
+      Math.max(current + step, 0),
+      chartInfos.length - 1
+    );
+
+    if (next === current) return;
+
+    selectChart(chartInfos[next]);
+
+    /*
+     * 按「一项多高」算目标位置，而不是固定 64px —— 项高是 CSS 变量，
+     * 从 DOM 现量才不会和样式脱节。
+     */
+    const item = chartList?.firstElementChild as HTMLElement | null;
+
+    if (!item) return;
+
+    const gap = parseFloat(getComputedStyle(chartList).rowGap) || 0;
+
+    chartList.scrollTo({
+      top: next * (item.offsetHeight + gap),
+      behavior: "smooth"
+    });
+  }
 </script>
 
 <script onmount>
@@ -61,21 +117,13 @@
     <p>{_("chartIndex.subscribe")}</p>
 
     {#if chartInfos.length > 0}
-      <div id="browser">
+      <div id="browser" onwheel={handleWheel}>
         <!-- 左侧：缩略图 + 曲名 -->
-        <ul id="chart-list">
-          {#for [index, chart] of chartInfos.entries()}
+        <ul id="chart-list" bind:this={chartList}>
+          {#for chart of chartInfos}
             <li
               class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
-              style="--i: {index}"
-              onclick={(event) => {
-                selectChart(chart);
-                // 吸附之后选中项可能刚好被切在外边，拉回视野
-                (event.currentTarget as HTMLElement).scrollIntoView({
-                  block: 'nearest',
-                  behavior: 'smooth'
-                });
-              }}
+              onclick={() => selectChart(chart)}
             >
               <div class="thumb">
                 <ImageLoader blob={chart.image} alt={chart.identifier} />
@@ -222,10 +270,8 @@
   }
 
   #chart-list {
-    /* 一项 58 + 间隔 6 = 步长 64，恰好 4 项 */
     --item-height: 58px;
     --item-gap: 6px;
-    --visible: 4;
 
     list-style: none;
     margin: 0;
@@ -235,18 +281,15 @@
     gap: var(--item-gap);
 
     /*
-     * 高度**恰好**是 N 项的整数倍（4*64 - 6 = 250）。
+     * 高度交给布局（grid 默认 `stretch`，拉到和右侧大卡片一样高），
+     * **不写死项数** —— 窗口多高就塞多少项。
      *
-     * 这样吸附点落在项边界上，每次滚动都是「刚好换一屏」，不会露出半项。
+     * 不写 `height: 100%`：那会去参照行高，而行高又由内容决定，容易循环。
      */
-    height: calc(
-      var(--visible) * (var(--item-height) + var(--item-gap)) - var(--item-gap)
-    );
-    flex: none;
-    align-self: start;
+    min-height: 0;
     overflow-y: auto;
 
-    /* 必须 mandatory —— proximity 会在慢速滚动时停在两项中间 */
+    /* 滚轮切换由 `handleWheel` 接管，这里只保留吸附让位置不悬空 */
     scroll-snap-type: y mandatory;
     scroll-behavior: smooth;
 
@@ -279,9 +322,17 @@
       background-color 0.15s ease,
       border-color 0.15s ease;
 
-    /* 入场：按索引逐项错开、淡入上移 */
-    animation: chart-in 0.28s ease-out both;
-    animation-delay: calc(var(--i, 0) * 40ms);
+    /*
+     * **滚动入场**：动画进度跟着「元素进入视口」走，不是进页面时一次性播完。
+     *
+     * `animation-timeline: view()` 是 CSS 滚动驱动动画（Chromium 115+）。
+     * `animation-duration: auto` 是它的必要前提 —— 不给的话会按 0s 处理，
+     * 直接跳到 `to` 帧，看着就是「没有动画」。
+     */
+    animation: chart-in linear both;
+    animation-duration: auto;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
   }
 
   @keyframes chart-in {
