@@ -223,6 +223,14 @@
     color: var(--color-foreground);
     overflow-y: auto;
     box-sizing: border-box;
+
+    /* 隐藏滚动条（仍可滚） */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.container::-webkit-scrollbar {
+    display: none;
 }
 
 .container .return {
@@ -344,7 +352,13 @@ select.field:focus {
     max-height: 68vh;
     overflow-y: auto;
     padding: 4px 0;
-    scrollbar-width: thin;
+
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.respack-list::-webkit-scrollbar {
+    display: none;
 }
 
 .actions {
