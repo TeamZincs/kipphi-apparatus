@@ -1,27 +1,63 @@
 <script>
 
 
-    import ProgressiveButton from "#/components/buttons/ProgressiveButton.grain";
-    import UploadButton from "#/components/buttons/UploadButton.grain";
-    import TextSwitchButton from "#/components/IconButtons/TextSwitchButton.grain";
-    import UnitInput from "#/components/Inputs/UnitInput.grain";
-    import Label from "#/components/Label.grain";
     import Navigator from "#/components/Navigator.grain";
-    import PopupOption from "#/components/PopupOption/PopupOption.grain";
     import Tooltip from "#/components/Tooltip.grain";
+    import Button from "@kpa/ui/Button.grain";
+    import NumField from "@kpa/ui/NumField.grain";
+    import Segmented from "@kpa/ui/Segmented.grain";
+    import Switch from "@kpa/ui/Switch.grain";
     import { _, localeLangNames, locale } from "#/i18n";
     import { notify } from "#/notify";
     import {
         queryRespackList,
         uploadRespack,
-        uploadTexture,
         type RespackEntry,
     } from "#/background";
     import { KPASettings } from "#/settings";
     import Respack from "./Respack.grain";
 
-    let respackList: RespackEntry[] = $state([]);
-    let file: File = $state(null);
+    let respackList = $state<RespackEntry[]>([]);
+    let pickedFile = $state<File | null>(null);
+    let respackInput: HTMLInputElement;
+
+    /** 画布高度的常用档位（输入框里可以填任意值） */
+    const HEIGHT_PRESETS: [number, string][] = [
+        [540, "540"],
+        [900, "900"],
+        [1080, "1080"],
+        [1200, "1200"],
+        [1800, "1800"]
+    ];
+
+    const LANGUAGES = Object.keys(localeLangNames) as (keyof typeof localeLangNames)[];
+
+    async function upload(): Promise<void> {
+        const file = pickedFile;
+
+        if (!file) return;
+
+        if (
+            file.name === "Default" ||
+            respackList.some((entry) => entry.pathname === file.name)
+        ) {
+            notify(_("settings.respackExists"), "error");
+
+            return;
+        }
+
+        try {
+            await uploadRespack(file.name, file);
+            notify(_("settings.uploadSuccess"), "info");
+
+            respackList = await queryRespackList();
+            pickedFile = null;
+
+            if (respackInput) respackInput.value = "";
+        } catch (error) {
+            notify(error + "", "error");
+        }
+    }
 </script>
 
 <script onmount>
@@ -32,128 +68,143 @@
 
 <main class="container">
     <Navigator><span class="return">{_("general.pressIconToReturn")}</span></Navigator>
-    <div class="content">
+
+    <div class="page">
         <h1>{_("chartIndex.nav.settings")}</h1>
-        <div class="settings-columns">
-            <div class="settings-column">
-                <Label small>🌐{_("settings.language")}</Label>
-                <PopupOption
-                    wide
-                    options={Object.keys(localeLangNames)}
-                    displayTexts={Object.values(localeLangNames)}
-                    bind:currentOption={ get: () => KPASettings.lang, set: (val) => {
-                            KPASettings.lang = val;
-                            locale.set(val);
-                            console.log("Locale changed.", val);
-                        }
-                    }
-                ></PopupOption>
-                <Label small
-                    >{_("settings.useRpeEasingId")}
-                    <Tooltip>{_("settings.useRpeEasingIdWarning")}</Tooltip>
-                </Label>
-                <TextSwitchButton
-                    wide
-                    onText="Y"
-                    offText="N"
-                    bind:checked={KPASettings.useRpeEasingId}
-                ></TextSwitchButton>
-                <Label small
-                    >{_("settings.autosaveEnabled")}
-                    <Tooltip>{_("settings.autosaveComment")}</Tooltip>
-                </Label>
-                <TextSwitchButton
-                    wide
-                    onText="Y"
-                    offText="N"
-                    bind:checked={KPASettings.autosaveEnabled}
-                ></TextSwitchButton>
-                <Label small>{_("settings.autosaveInterval")}</Label>
-                <UnitInput
-                    bind:value={KPASettings.autosaveInterval}
-                    step={1}
-                    unit="s"
-                    disabled={!KPASettings.autosaveEnabled}
-                ></UnitInput>
-                <Label small>{_("settings.playerHeight")}</Label>
-                <PopupOption wide
-                    bind:currentOption={KPASettings.playerHeight}
-                    options={[540, 900, 1080, 1200, 1800]}
-                    displayTexts={
-                        [
-                            "540px",
-                            "900px",
-                            "1080px",
-                            "1200px",
-                            "1800px"
-                        ]
-                    }
-                ></PopupOption>
-            </div>
-            <div class="settings-column hotkeys">
-                <div class="whole-row">
-                    <Label>{_("settings.hotkey")}</Label>
-                    <p>{_("settings.joke")}</p>
-                </div>
-                <span>Space:</span>
-                <span>{_("settings.hotkeys.playpause")}</span>
-                <span>R:</span>
-                <span>{_("settings.hotkeys.placeNode")}</span>
-                <span>Q/W/E/R:</span>
-                <span>{_("settings.hotkeys.placeNote")}</span>
-                <span>Ctrl:</span>
-                <span>{_("settings.hotkeys.toLines")}</span>
-                <span>{_("general.wheel")}:</span>
-                <span>{_("settings.hotkeys.scrollTime")}</span>
-                <span>Ctrl + {_("general.wheel")}:</span>
-                <span>{_("settings.hotkeys.switchLine")}</span>
-                <span>Ctrl + S:</span>
-                <span>{_("settings.hotkeys.save")}</span>
-                <span>Tab:</span>
-                <span>{_("settings.hotkeys.switchSeq")}</span>
-                <span>Shift + Tab:</span>
-                <span>{_("settings.hotkeys.switchSeqPrev")}</span>
-            </div>
-            <div class="settings-column-flex respacks">
-                <Label>{_("settings.respack")}</Label>
-                <div class="respack-list">
-                <Respack pathname={null} name={"KPA-Official"} shortPathname={"Default"}></Respack>
-                    {#for respackEntry of respackList}
-                        <Respack
-                            pathname={respackEntry.pathname}
-                            name={respackEntry.name}
-                            shortPathname={respackEntry.shortPathname}
-                        />
+
+        <section>
+            <h2>{_("settings.groupInterface")}</h2>
+            <div class="row">
+                <span>{_("settings.language")}</span>
+                <select
+                    class="field"
+                    value={KPASettings.lang}
+                    onchange={(event) => {
+                        const value = (event.currentTarget as HTMLSelectElement).value;
+
+                        KPASettings.lang = value;
+                        locale.set(value as keyof typeof localeLangNames);
+                    }}
+                >
+                    {#for lang of LANGUAGES}
+                        <option value={lang}>{localeLangNames[lang]}</option>
                     {/for}
-                </div>
-                <div class="flex-row">
-                    <UploadButton accept="application/zip" bind:file
-                    ></UploadButton>
-                    <ProgressiveButton
-                        onclick={async () => {
-                            if (
-                                file.name === "Default" ||
-                                respackList.find(
-                                    (res) => res.pathname === file.name,
-                                )
-                            ) {
-                                return notify(
-                                    _("settings.respackExists"),
-                                    "error",
-                                );
-                            }
-                            try {
-                                await uploadRespack(file.name, file);
-                                notify(_("settings.uploadSuccess"), "info");
-                                respackList = await queryRespackList();
-                            } catch (e) {
-                                return notify(e + "", "error");
-                            }
-                        }}>{_("settings.upload")}</ProgressiveButton
-                    >
-                </div>
+                </select>
             </div>
-        </div>
+        </section>
+
+        <section>
+            <h2>{_("settings.groupEditor")}</h2>
+            <div class="row">
+                <span>
+                    {_("settings.autosaveEnabled")}
+                    <Tooltip>{_("settings.autosaveComment")}</Tooltip>
+                </span>
+                <Switch
+                    bind:checked={get: () => KPASettings.autosaveEnabled, set: (value: boolean) => {
+                        KPASettings.autosaveEnabled = value;
+                    }}
+                />
+            </div>
+            <div class="row">
+                <span>{_("settings.autosaveInterval")}</span>
+                <NumField
+                    step="1"
+                    bind:value={get: () => String(KPASettings.autosaveInterval), set: (raw: string) => {
+                        const next = Number(raw);
+                        if (Number.isFinite(next) && next > 0) KPASettings.autosaveInterval = Math.round(next);
+                    }}
+                />
+            </div>
+            <div class="row">
+                <span>
+                    {_("settings.useRpeEasingId")}
+                    <Tooltip>{_("settings.useRpeEasingIdWarning")}</Tooltip>
+                </span>
+                <Switch
+                    bind:checked={get: () => KPASettings.useRpeEasingId, set: (value: boolean) => {
+                        KPASettings.useRpeEasingId = value;
+                    }}
+                />
+            </div>
+        </section>
+
+        <section>
+            <h2>{_("settings.groupCanvas")}</h2>
+            <div class="row">
+                <span>
+                    {_("settings.playerHeight")}
+                    <Tooltip>{_("settings.playerHeightHint")}</Tooltip>
+                </span>
+                <NumField
+                    step="60"
+                    bind:value={get: () => String(KPASettings.playerHeight), set: (raw: string) => {
+                        const next = Number(raw);
+                        if (Number.isFinite(next) && next > 0) KPASettings.playerHeight = Math.round(next);
+                    }}
+                />
+            </div>
+            <div class="row presets">
+                <span></span>
+                <Segmented
+                    variant="plain"
+                    options={HEIGHT_PRESETS}
+                    bind:value={get: () => KPASettings.playerHeight, set: (value: number) => {
+                        KPASettings.playerHeight = value;
+                    }}
+                />
+            </div>
+        </section>
+
+        <section>
+            <h2>{_("settings.groupShortcuts")}</h2>
+            <dl class="keys">
+                <dt>Space</dt><dd>{_("settings.hotkeys.playpause")}</dd>
+                <dt>R</dt><dd>{_("settings.hotkeys.placeNode")}</dd>
+                <dt>Q / W / E / R</dt><dd>{_("settings.hotkeys.placeNote")}</dd>
+                <dt>Ctrl</dt><dd>{_("settings.hotkeys.toLines")}</dd>
+                <dt>{_("general.wheel")}</dt><dd>{_("settings.hotkeys.scrollTime")}</dd>
+                <dt>Ctrl + {_("general.wheel")}</dt><dd>{_("settings.hotkeys.switchLine")}</dd>
+                <dt>Ctrl + S</dt><dd>{_("settings.hotkeys.save")}</dd>
+                <dt>Tab</dt><dd>{_("settings.hotkeys.switchSeq")}</dd>
+                <dt>Shift + Tab</dt><dd>{_("settings.hotkeys.switchSeqPrev")}</dd>
+            </dl>
+        </section>
+
+        <section>
+            <h2>{_("settings.respack")}</h2>
+            <div class="respack-list">
+                <Respack pathname={null} name={"KPA-Official"} shortPathname={"Default"}></Respack>
+                {#for entry of respackList}
+                    <Respack
+                        pathname={entry.pathname}
+                        name={entry.name}
+                        shortPathname={entry.shortPathname}
+                    />
+                {/for}
+            </div>
+            <div class="actions">
+                <input
+                    type="file"
+                    accept="application/zip"
+                    bind:this={respackInput}
+                    onchange={(event) => {
+                        const input = event.currentTarget as HTMLInputElement;
+                        pickedFile = input.files?.[0] ?? null;
+                    }}
+                    hidden
+                />
+                <Button variant="plain" onclick={() => respackInput?.click()}>
+                    {_("settings.pickFile")}
+                </Button>
+                <Button variant="solid" disabled={!pickedFile} onclick={upload}>
+                    {_("settings.upload")}
+                </Button>
+                {#if pickedFile}
+                    <span class="picked">{pickedFile.name}</span>
+                {/if}
+            </div>
+        </section>
     </div>
 </main>
 
@@ -166,89 +217,147 @@
  * 主页的文字也跟着变白。挂在 scoped 的 `.container` 上只作用于本页子树。
  */
 .container {
-  --color-foreground: white;
-  background-color: #777;
-  height: 100%;
+    --color-foreground: #e6e6e6;
+    height: 100%;
+    background: #2b2b2b;
+    color: var(--color-foreground);
+    overflow-y: auto;
+    box-sizing: border-box;
 }
-.container h1 {
-  color: var(--color-foreground);
-}
+
 .container .return {
-  color: var(--color-foreground);
+    color: var(--color-foreground);
 }
-.content {
-  padding: 10vh;
-  box-sizing: border-box;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
+
+/*
+ * 单列、定宽、居中。
+ *
+ * 原来左边 `.content { padding: 10vh }` 上下各吃掉 90px，中间又是三列
+ * 40vh 宽的网格 —— 1920 宽屏上全挤在左上角，右边一大片空白，而 900 高的
+ * 窗口上又溢出。
+ */
+.page {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 32px 24px 80px;
+    box-sizing: border-box;
 }
-.settings-columns {
-  display: flex;
-  flex-direction: column;
-  flex-wrap: wrap;
-  width: 100%;
-  height: 100%;
+
+h1 {
+    margin: 0 0 24px;
+    font-size: 22px;
+    font-weight: 600;
 }
-.settings-column {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  width: 40vh;
-  align-items: center;
-  gap: 1vh;
+
+section {
+    background: #343434;
+    border-radius: 12px;
+    padding: 0 16px;
+    margin-bottom: 14px;
 }
-.whole-row {
-  grid-column: 1 / 3;
+
+h2 {
+    margin: 0;
+    padding: 14px 0 4px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: #8e8e8e;
 }
-.settings-column-flex {
-  display: flex;
-  flex-direction: column;
-  gap: 1vh;
-  align-items: center;
-  width: 40vh;
+
+/* 一行设置：左标签 + 右控件 */
+.row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 16px;
+    min-height: 46px;
+    padding: 4px 0;
 }
-.respacks {
-  min-height: 20vh;
+
+.row + .row {
+    border-top: 1px solid #3e3e3e;
 }
-.respacks .respack-list {
-  overflow-y: auto;
-  scrollbar-width: none;
-  width: 100%;
-  padding: 1vh;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 1vh;
+
+/* 档位行紧跟在输入框下面，不要再画一条分隔线 */
+.row.presets {
+    border-top: none;
+    min-height: 34px;
+    padding-bottom: 12px;
 }
-input {
-  width: 100%;
-  border: var(--input-border-width) solid var(--input-border-color);
-  border-radius: var(--border-radius);
-  font-family: 'phigros';
-  padding-inline: 0.25em;
-  min-width: 0;
-  box-sizing: border-box;
-  font-size: var(--font-size-medium);
+
+.row > span {
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
-input:focus {
-  font-family: 'Consolas', monospace;
+
+select.field {
+    min-width: 150px;
+    padding: 6px 10px;
+    border: 1px solid #4a4a4a;
+    border-radius: 8px;
+    background: #2d2d2d;
+    color: #e6e6e6;
+    font: inherit;
+    font-size: 13px;
 }
-p {
-  font-size: var(--font-size-smaller);
-  color: var(--color-foreground);
+
+select.field:focus {
+    outline: none;
+    border-color: var(--accent, #4c8dff);
 }
-.hotkeys {
-  gap: 2px;
+
+/* 快捷键：两列定义列表 */
+.keys {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 20px;
+    margin: 0;
+    padding: 4px 0 16px;
+    align-items: baseline;
 }
-.hotkeys span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background-color: #5557;
-  color: var(--color-foreground);
-  border-radius: var(--border-radius);
-  font-size: var(--font-size-small);
-  padding: 0.2em 0.25em;
-  box-sizing: border-box;
+
+.keys dt {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #2d2d2d;
+    color: #b8b8b8;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.keys dd {
+    margin: 0;
+    font-size: 13px;
+    color: #cfcfcf;
+}
+
+.respack-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 32vh;
+    overflow-y: auto;
+    padding: 4px 0;
+    scrollbar-width: thin;
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0 16px;
+    border-top: 1px solid #3e3e3e;
+}
+
+.actions .picked {
+    font-size: 12px;
+    color: #8e8e8e;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 </style>

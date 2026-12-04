@@ -1111,9 +1111,9 @@ updateTip();
             {:else if activeSecondarySidebarValue === SecondarySidebar.GENERAL}
                 <!-- 播放器开关 / 时间参数：全部用移动端的 Switch + NumField -->
                 <div class="padded">
-                <h3 class="group-title">{_("main.settings.playerSection")}</h3>
+                <h3 class="group-title">{_("settings.playerSection")}</h3>
                 <div class="setting">
-                    <span>{_("main.settings.aspectRatio")}</span>
+                    <span>{_("settings.aspectRatio")}</span>
                     <NumField
                         bind:value={get: () => String(aspect), set: (raw: string) => {
                             setAspect(Number(raw));
@@ -1166,7 +1166,7 @@ updateTip();
                         step="0.1"
                     />
                 </div>
-                <h3 class="group-title">{_("main.settings.canvasSection")}</h3>
+                <h3 class="group-title">{_("settings.canvasSection")}</h3>
                 <div class="setting">
                     <span>{_("main.sidebar.timeDivisor.term")}</span>
                     <NumField

@@ -15,6 +15,12 @@ chartIndex:
   licenseDeclaration: 虽然本软件使用MIT许可证，但作者不鼓励、支持其付费再分发，请知悉。
   subscribe: 请收藏我们的网址：https://pgrfm.miraheze.org/！
 settings:
+  groupInterface: 界面
+  groupEditor: 编辑器
+  groupCanvas: 画布
+  groupShortcuts: 快捷键
+  playerHeightHint: 控制渲染分辨率（画布高度，宽度按宽高比自动算）
+  pickFile: 选择文件
   playerSection: 播放器
   aspectRatio: 宽高比
   canvasSection: 画布与时间
