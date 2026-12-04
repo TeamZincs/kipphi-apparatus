@@ -109,18 +109,22 @@
 .notes {
     display: flex;
     align-items: center;
-    gap: 10px;
+    /* 四张图均匀铺满整行 */
+    justify-content: space-between;
+    gap: 8px;
 }
 
+/*
+ * 固定宽度 + 等比缩放。
+ *
+ * `object-fit: contain` 会把原图按比例塞进 40×30 的框里 —— 不同贴图的长宽比
+ * 差得挺多（hold 明显更高），用 `width: auto` 让它们各自撑开的话，宽度就
+ * 参差不齐了。
+ */
 .notes img {
-    width: auto;
-    max-height: 28px;
+    width: 40px;
+    height: 30px;
     object-fit: contain;
     opacity: 0.85;
-}
-
-/* hold 的图本来就高一些，单独收一下 */
-.notes img.hold {
-    max-height: 26px;
 }
 </style>
