@@ -9,6 +9,7 @@
     "fs:allow-exists",
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
+    "fs:allow-localdata-read-recursive",
     {
       "identifier": "opener:allow-open-path",
       "allow": [

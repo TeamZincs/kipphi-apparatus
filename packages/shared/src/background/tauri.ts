@@ -480,7 +480,17 @@ export async function fetchVideoMask(
         if (!path) return null;
 
         return await readFile(path);
-    } catch {
+    } catch (error) {
+        /*
+         * 权限不足 / 文件损坏都会走到这里。**不要静默** —— 之前没日志，
+         * 表现为"遮罩明明生成了但前端读不到"，完全无从下手。
+         *
+         * 最常见的原因是 `capabilities` 没授权对应的根：缓存写在
+         * `app_cache_dir()`（`%LOCALAPPDATA%`），而 `fs:allow-appdata-*`
+         * 只管 `%APPDATA%`。
+         */
+        console.warn("[video-mask] 读取失败", error);
+
         return null;
     }
 }

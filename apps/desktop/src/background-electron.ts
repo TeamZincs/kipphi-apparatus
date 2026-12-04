@@ -276,7 +276,10 @@ export async function fetchVideoMask(
         const data = await ipcCall<Uint8Array | null>("fetchVideoMask", chartDir, name);
 
         return data ? new Uint8Array(data) : null;
-    } catch {
+    } catch (error) {
+        // 静默吞掉会让"没读到"完全无从下手
+        console.warn("[video-mask] 读取失败", error);
+
         return null;
     }
 }
