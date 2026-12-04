@@ -77,15 +77,28 @@ export async function fetchVideo(chartId: string, name: string) {
     const mask = await fetchVideoMask(chartDir, name);
 
     const blob = await fetchTexture(chartId, name, _ReturnType.blob);
-    const file = new File([blob], "file.mp4", {
+
+    /*
+     * 用**真实文件名**，不要那个占位的 `file.mp4`。
+     *
+     * 播放器的日志会打 `${file.name}`（`[video] siren.webm 带透明通道…`），
+     * 全叫 `file.mp4` 根本分不出是哪个视频。播放器判断透明只看**文件头**
+     * （`probeTransparency` 读前 1MB 找 `AlphaMode`），不看扩展名，所以改名
+     * 不影响它的分支。
+     */
+    const file = new File([blob], name, {
         type: blob.type,
         lastModified: Date.now()
     });
 
     return createVideoSource(file, {
         // 套一层 Blob：`Uint8Array<ArrayBufferLike>` 不满足 `BlobPart` 的类型
+        /*
+         * 遮罩也带原名：`siren.webm` → `siren.mask.mp4`。
+         * 日志里 `[video] siren.mask.mp4 使用预生成的遮罩视频` 一眼能对上。
+         */
         mask: mask
-            ? new File([new Blob([mask])], "mask.mp4", { type: "video/mp4" })
+            ? new File([new Blob([mask])], `${name}.mask.mp4`, { type: "video/mp4" })
             : undefined,
         /*
          * `auto`：立刻返回 `<video>` 源，遮罩流在**源内部**无缝升级。

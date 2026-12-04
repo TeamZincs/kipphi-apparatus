@@ -256,7 +256,11 @@ import { _i18n } from "#/i18n";
     async function fetchVideo(id: string, name: string) {
         const blob = await fetchTexture(id, name, _ReturnType.blob);
 
-        const file = new File([blob], "file.mp4", { type: blob.type, lastModified: Date.now() });
+        /*
+         * 用真实文件名 —— 播放器的日志会打 `file.name`，全叫 `file.mp4` 分不清
+         * 是哪个视频。判断透明只看文件头，改名不影响分支。
+         */
+        const file = new File([blob], name, { type: blob.type, lastModified: Date.now() });
 
         return await VideoFrameSource.from(file, { bufferSize: 6 });
     }
