@@ -122,8 +122,8 @@
  * 参差不齐了。
  */
 .notes img {
-    width: 40px;
-    height: 30px;
+    width: 160px;
+    height: 120px;
     object-fit: contain;
     opacity: 0.85;
 }

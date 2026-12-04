@@ -237,7 +237,8 @@
  * 窗口上又溢出。
  */
 .page {
-    max-width: 760px;
+    /* 资源包卡片里四张 160px 的贴图要放得下：664 + 两侧 padding ≈ 716 */
+    max-width: 860px;
     margin: 0 auto;
     padding: 32px 24px 80px;
     box-sizing: border-box;
@@ -339,7 +340,8 @@ select.field:focus {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: 32vh;
+    /* 贴图放大到 160×120，一张卡片约 170px 高，32vh 只塞得下一张 */
+    max-height: 68vh;
     overflow-y: auto;
     padding: 4px 0;
     scrollbar-width: thin;
