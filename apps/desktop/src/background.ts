@@ -6,7 +6,7 @@
  * - "electron"：使用 Electron IPC 调用后端
  */
 
-import { VideoFrameSource, type EffectShader } from "kipphi-player";
+import { createVideoSource, VideoFrameSource, type EffectShader } from "kipphi-player";
 import { _ReturnType } from "./background-tauri";
 
 // 运行环境检测
@@ -54,6 +54,7 @@ export const getTextures = impl.getTextures;
 export const getVideos = impl.getVideos;
 export const uploadTexture = impl.uploadTexture;
 export const fetchTexture = impl.fetchTexture;
+export const fetchVideoMask = impl.fetchVideoMask;
 export const queryRespackList = impl.queryRespackList;
 export const getFileInRespack = impl.getFileInRespack;
 export const uploadRespack = impl.uploadRespack;
@@ -65,15 +66,36 @@ export const loadChartImage = impl.loadChartImage;
 export const openPath = impl.openPath;
 
 export async function fetchVideo(chartId: string, name: string) {
+    /*
+     * 先问后端有没有预生成的 alpha 遮罩。
+     *
+     * 有 —— 交给播放器，透明视频会走 WebCodecs 帧级索引（seek / 倒放不卡）。
+     * 没有 —— 后端这时已经排上 ffmpeg 了；这次先用 `<video>`（它原生带 alpha，
+     *         观感不差），下次进来缓存就有，升级几乎在转码完成那一刻就发生。
+     */
+    const chartDir = await getPathOfChart(chartId);
+    const mask = await fetchVideoMask(chartDir, name);
+
     const blob = await fetchTexture(chartId, name, _ReturnType.blob);
     const file = new File([blob], "file.mp4", {
         type: blob.type,
         lastModified: Date.now()
     });
-    const vfs = await VideoFrameSource.from(file, {
+
+    return createVideoSource(file, {
+        // 套一层 Blob：`Uint8Array<ArrayBufferLike>` 不满足 `BlobPart` 的类型
+        mask: mask
+            ? new File([new Blob([mask])], "mask.mp4", { type: "video/mp4" })
+            : undefined,
+        /*
+         * `auto`：立刻返回 `<video>` 源，遮罩流在**源内部**无缝升级。
+         *
+         * 原来是 `preprocess` —— 它会 await 到遮罩完全就绪，而没传 mask 时
+         * 那等于自己抓帧、耗时 ≈ 视频时长（每次打开都卡一次）。
+         */
+        alphaMode: "auto",
         bufferSize: 6
     });
-    return vfs;
 }
 
 export async function fetchShader(chartId: string, name: string): Promise<EffectShader> {

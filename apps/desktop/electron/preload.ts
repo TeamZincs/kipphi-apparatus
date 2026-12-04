@@ -49,6 +49,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
         // 打开系统路径
         openPath: (path) => ipcRenderer.invoke("shell:openPath", path),
+
+        // 视频 alpha 遮罩：拿不到就返回 null（前端这次先用 <video>）
+        fetchVideoMask: (chartDir, name) => ipcRenderer.invoke("video:fetchMask", chartDir, name),
     },
 
     // 增量更新

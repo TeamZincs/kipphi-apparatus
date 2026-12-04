@@ -1,6 +1,231 @@
+use std::collections::HashSet;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 
+use tauri::Manager;
 
+/// EBML 容器头（WebM / MKV）
+const EBML_MAGIC: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
 
+/// `AlphaMode = 1` 的字节序列：`53 C0 81 01`
+///
+/// 和播放器 `probeTransparency` 用的是同一条规则 —— EBML 容器里出现它就说明
+/// 带透明通道。`mp4` / `mov` 装不下 alpha，所以不匹配这条就直接判否。
+const ALPHA_MODE: [u8; 4] = [0x53, 0xc0, 0x81, 0x01];
+
+/// 探测透明通道时读多少字节（只读文件头）
+const PROBE_BYTES: usize = 1024 * 1024;
+
+/// 算内容指纹时，首尾各读多少字节
+const HASH_CHUNK: u64 = 1024 * 1024;
+
+/// 正在编码的输出路径。
+///
+/// 同一个视频可能被重复请求（重新进谱面、多个 video 元素），没有这个集合
+/// 就会并发 spawn 一堆 ffmpeg，互相覆盖同一个输出文件。
+static IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+/// ffmpeg 是否可用。`-version` 探一次就够 —— 用户把它从 PATH 里删掉的可能性
+/// 远低于每次调用都 spawn 一次的代价。
+static FFMPEG_OK: OnceLock<bool> = OnceLock::new();
+
+fn in_flight() -> &'static Mutex<HashSet<String>> {
+    IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn ffmpeg_available() -> bool {
+    *FFMPEG_OK.get_or_init(|| {
+        std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    })
+}
+
+/// 按谱面目录找视频源文件：先 `textures/`，再谱面根目录。
+fn resolve_source(chart_dir: &Path, name: &str) -> Option<PathBuf> {
+    // 名字来自谱面数据，不能让它跳出谱面目录
+    if name.contains("..") || name.starts_with('/') || name.starts_with('\\') {
+        return None;
+    }
+
+    let in_textures = chart_dir.join("textures").join(name);
+
+    if in_textures.is_file() {
+        return Some(in_textures);
+    }
+
+    let in_root = chart_dir.join(name);
+
+    if in_root.is_file() {
+        return Some(in_root);
+    }
+
+    None
+}
+
+/// 这个文件带 alpha 通道吗。只读文件头 1MB。
+fn looks_transparent(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+
+    let mut buffer = vec![0u8; PROBE_BYTES];
+
+    let Ok(read_len) = file.read(&mut buffer) else {
+        return false;
+    };
+
+    let head = &buffer[..read_len];
+
+    head.starts_with(&EBML_MAGIC) && head.windows(4).any(|window| window == ALPHA_MODE)
+}
+
+/// 文件内容指纹：大小 + 首尾各 1MB。
+///
+/// 不做全量哈希 —— 百兆视频要完整读一遍，而我们只关心"源换没换"。视频改了
+/// 内容几乎必然动头（时长 / 索引）或尾（数据块），首尾足够区分。
+///
+/// 自己实现 FNV-1a 而不是 `DefaultHasher`：标准库明确不保证后者跨版本稳定，
+/// 换一次 Rust 版本缓存就全失效了。
+fn content_hash(path: &Path) -> Option<String> {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    fn mix(mut hash: u64, bytes: &[u8]) -> u64 {
+        for &byte in bytes {
+            hash ^= byte as u64;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+
+        hash
+    }
+
+    let length = std::fs::metadata(path).ok()?.len();
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hash = mix(FNV_OFFSET, &length.to_le_bytes());
+
+    let mut head = vec![0u8; HASH_CHUNK.min(length) as usize];
+    let read_len = file.read(&mut head).ok()?;
+
+    hash = mix(hash, &head[..read_len]);
+
+    if length > HASH_CHUNK * 2 {
+        file.seek(SeekFrom::End(-(HASH_CHUNK as i64))).ok()?;
+
+        let mut tail = vec![0u8; HASH_CHUNK as usize];
+        let read_len = file.read(&mut tail).ok()?;
+
+        hash = mix(hash, &tail[..read_len]);
+    }
+
+    Some(format!("{hash:016x}"))
+}
+
+/// 后台跑一次 `ffmpeg -vf alphaextract`。
+///
+/// 故意不阻塞调用方：IPC 立刻返回 `None`，前端这次先用 `<video>`（它自带 alpha），
+/// 下次进来缓存就有了。
+fn spawn_encode(source: PathBuf, target: PathBuf) {
+    let key = target.to_string_lossy().to_string();
+
+    let child = std::process::Command::new("ffmpeg")
+        .args(["-y", "-i"])
+        .arg(&source)
+        .args([
+            "-vf",
+            "alphaextract",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "18",
+        ])
+        .arg(&target)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+
+    let Ok(mut child) = child else {
+        // spawn 就失败（PATH 里那个其实不可执行）：把标记撤掉，下次还能重试
+        if let Ok(mut set) = in_flight().lock() {
+            set.remove(&key);
+        }
+
+        return;
+    };
+
+    std::thread::spawn(move || {
+        let ok = child.wait().map(|status| status.success()).unwrap_or(false);
+
+        if let Ok(mut set) = in_flight().lock() {
+            set.remove(&key);
+        }
+
+        // 失败时删掉半个文件，否则下次会被当成有效缓存
+        if !ok {
+            let _ = std::fs::remove_file(&target);
+        }
+    });
+}
+
+/// 取（或安排生成）某个视频的 alpha 遮罩。
+///
+/// 返回遮罩文件的**绝对路径**，没有可用的就返回 `None`。前端拿到路径自己
+/// `readFile` —— 二进制走 IPC 要序列化成数组，几十 MB 会很慢。
+///
+/// `None` 的三种情况：
+/// - ffmpeg 不在 PATH 里（整条功能关闭，永远是 None）
+/// - 源文件不是透明视频（普通 mp4 抽出来是纯白，白占磁盘）
+/// - 缓存还没生成好（这次已经排上队了，下次就有）
+#[tauri::command]
+fn video_mask_path(app: tauri::AppHandle, chart_dir: String, name: String) -> Option<String> {
+    if !ffmpeg_available() {
+        return None;
+    }
+
+    let source = resolve_source(Path::new(&chart_dir), &name)?;
+
+    if !looks_transparent(&source) {
+        return None;
+    }
+
+    let hash = content_hash(&source)?;
+    let dir = app.path().app_cache_dir().ok()?.join("file-masks");
+
+    if std::fs::create_dir_all(&dir).is_err() {
+        return None;
+    }
+
+    let target = dir.join(format!("{hash}.mp4"));
+
+    if target.is_file() {
+        return Some(target.to_string_lossy().to_string());
+    }
+
+    let key = target.to_string_lossy().to_string();
+
+    {
+        let Ok(mut set) = in_flight().lock() else {
+            return None;
+        };
+
+        // 已经有一份在编了，别再 spawn 一个
+        if !set.insert(key) {
+            return None;
+        }
+    }
+
+    spawn_encode(source, target);
+
+    None
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -24,9 +249,10 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(Config::localhost_only()));
     }
 
-    builder.plugin(tauri_plugin_opener::init())
+    builder
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![])
+        .invoke_handler(tauri::generate_handler![video_mask_path])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

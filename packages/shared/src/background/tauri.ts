@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, readDir, readTextFile, mkdir, readFile, writeFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 import { openPath as topenPath } from "@tauri-apps/plugin-opener";
@@ -456,6 +457,32 @@ export async function fetchTexture<RT extends _ReturnType = _ReturnType.imageBmp
         return await returningFromU8(u8Arr, returning, getMimeTypeFromName(name));
     }
     return null
+}
+
+/**
+ * 取视频的 alpha 遮罩（可能还没生成）。
+ *
+ * 浏览器里只有 `<video>` 能解出 VP8/VP9 的 alpha，WebCodecs 的 `VideoDecoder`
+ * 拿到的是 NV12。所以播放器要靠一条「亮度 = alpha」的灰度遮罩视频还原。
+ * 遮罩由后端用 ffmpeg 生成一次、缓存在 `<cache>/file-masks/<hash>.mp4`。
+ *
+ * @returns 遮罩字节；`null` 表示没有可用遮罩（ffmpeg 不在 PATH / 源不是透明
+ *   视频 / 还没生成好）。**第一次调用没拿到时，后端已经在编了**，下次进来就有。
+ */
+export async function fetchVideoMask(
+    chartDir: string,
+    name: string,
+): Promise<Uint8Array | null> {
+    try {
+        // Rust 侧只回路径：二进制走 IPC 会被序列化成数组，几十 MB 很慢
+        const path = await invoke<string | null>("video_mask_path", { chartDir, name });
+
+        if (!path) return null;
+
+        return await readFile(path);
+    } catch {
+        return null;
+    }
 }
 
 export interface RespackEntry {

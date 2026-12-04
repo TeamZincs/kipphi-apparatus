@@ -5,6 +5,7 @@ import YAML from "yaml";
 import JSZip from "jszip";
 import { autoUpdater } from "electron-updater";
 import { existsSync } from "fs";
+import { spawn, spawnSync } from "node:child_process";
 
 let mainWindow = null;
 app.setName("com.zincs.kpa-electron");
@@ -411,6 +412,175 @@ ipcMain.handle("fs:fetchTexture", async (_, identifier, name) => {
     }
     
     return await fs.readFile(texturePath);
+});
+
+// ============== 视频 alpha 遮罩 ==============
+
+/*
+ * 和 Rust 侧（`src-tauri/src/lib.rs`）同一套逻辑，细节见那边注释。
+ *
+ * 为什么需要：浏览器里只有 `<video>` 能解出 VP8/VP9 的 alpha，WebCodecs 的
+ * `VideoDecoder` 拿到的是 NV12、alpha 在进 JS 之前就没了。所以播放器要靠一条
+ * 「亮度 = alpha」的灰度遮罩视频，把 alpha 从颜色流里还原出来。
+ *
+ * 自己在前端抓帧生成要把源完整播一遍（耗时 ≈ 视频时长），交给这里用 ffmpeg
+ * 生成一次、缓存到磁盘，第二次打开就能秒开。
+ */
+
+/** EBML 容器头（WebM / MKV） */
+const EBML_MAGIC = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
+
+/** `AlphaMode = 1`：`53 C0 81 01` */
+const ALPHA_MODE = Buffer.from([0x53, 0xc0, 0x81, 0x01]);
+
+/** 探测透明通道时读多少字节 */
+const PROBE_BYTES = 1024 * 1024;
+
+/** 算内容指纹时首尾各读多少字节 */
+const HASH_CHUNK = 1024 * 1024;
+
+let ffmpegOk: boolean | null = null;
+
+/** 正在编码的输出路径（避免同一份被并发 spawn） */
+const maskInFlight = new Set<string>();
+
+function ffmpegAvailable(): boolean {
+    if (ffmpegOk !== null) return ffmpegOk;
+
+    try {
+        const probe = spawnSync("ffmpeg", ["-version"], { stdio: "ignore", timeout: 5000 });
+
+        ffmpegOk = probe.status === 0;
+    } catch {
+        ffmpegOk = false;
+    }
+
+    return ffmpegOk;
+}
+
+/** 只读文件头 1MB：EBML 容器 + `AlphaMode = 1` 才算透明 */
+async function looksTransparent(file: string): Promise<boolean> {
+    const handle = await fs.open(file, "r");
+
+    try {
+        const buffer = Buffer.alloc(PROBE_BYTES);
+        const { bytesRead } = await handle.read(buffer, 0, PROBE_BYTES, 0);
+        const head = buffer.subarray(0, bytesRead);
+
+        return head.subarray(0, 4).equals(EBML_MAGIC) && head.includes(ALPHA_MODE);
+    } finally {
+        await handle.close();
+    }
+}
+
+/**
+ * 文件内容指纹：大小 + 首尾各 1MB（FNV-1a 64）。
+ *
+ * 和 Rust 侧同算法，但两端缓存目录不同，不需要互通。
+ */
+async function contentHash(file: string): Promise<string> {
+    const handle = await fs.open(file, "r");
+
+    try {
+        const { size } = await handle.stat();
+
+        let hash = 0xcbf29ce484222325n;
+
+        const mix = (bytes: Buffer): void => {
+            for (const byte of bytes) {
+                hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
+            }
+        };
+
+        const sizeBuffer = Buffer.alloc(8);
+        sizeBuffer.writeBigUInt64LE(BigInt(size));
+        mix(sizeBuffer);
+
+        const head = Buffer.alloc(Math.min(HASH_CHUNK, size));
+        const headRead = await handle.read(head, 0, head.length, 0);
+        mix(head.subarray(0, headRead.bytesRead));
+
+        if (size > HASH_CHUNK * 2) {
+            const tail = Buffer.alloc(HASH_CHUNK);
+            const tailRead = await handle.read(tail, 0, HASH_CHUNK, size - HASH_CHUNK);
+            mix(tail.subarray(0, tailRead.bytesRead));
+        }
+
+        return hash.toString(16).padStart(16, "0");
+    } finally {
+        await handle.close();
+    }
+}
+
+function spawnMaskEncode(source: string, target: string): void {
+    const child = spawn(
+        "ffmpeg",
+        [
+            "-y",
+            "-i",
+            source,
+            "-vf",
+            "alphaextract",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "18",
+            target,
+        ],
+        { stdio: "ignore" }
+    );
+
+    const finish = async (ok: boolean): Promise<void> => {
+        maskInFlight.delete(target);
+
+        // 失败时删掉半个文件，否则下次会被当成有效缓存
+        if (!ok) await fs.rm(target, { force: true });
+    };
+
+    child.on("close", (code) => void finish(code === 0));
+    child.on("error", () => void finish(false));
+}
+
+/**
+ * 取（或安排生成）某个视频的 alpha 遮罩。
+ *
+ * 返回遮罩文件的**字节**（Buffer → 渲染进程拿到 Uint8Array），没有就返回 null。
+ * null 的三种情况：ffmpeg 不在 PATH、源不是透明视频、缓存还没生成好（已排队）。
+ */
+ipcMain.handle("video:fetchMask", async (_, chartDir: string, name: string) => {
+    if (!ffmpegAvailable()) return null;
+
+    // 名字来自谱面数据，不能让它跳出谱面目录
+    if (name.includes("..") || name.startsWith("/") || name.startsWith("\\")) return null;
+
+    const inTextures = path.join(chartDir, "textures", name);
+    const inRoot = path.join(chartDir, name);
+
+    let source: string | null = null;
+
+    if (await pathExists(inTextures)) source = inTextures;
+    else if (await pathExists(inRoot)) source = inRoot;
+
+    if (!source) return null;
+    if (!(await looksTransparent(source))) return null;
+
+    const hash = await contentHash(source);
+    const dir = path.join(app.getPath("cache"), "file-masks");
+
+    await ensureDir(dir);
+
+    const target = path.join(dir, `${hash}.mp4`);
+
+    if (await pathExists(target)) return await fs.readFile(target);
+
+    if (!maskInFlight.has(target)) {
+        maskInFlight.add(target);
+        spawnMaskEncode(source, target);
+    }
+
+    return null;
 });
 
 // 查询资源包列表

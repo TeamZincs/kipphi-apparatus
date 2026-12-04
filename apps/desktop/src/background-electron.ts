@@ -261,6 +261,26 @@ export async function fetchTexture<RT extends _ReturnType = _ReturnType.imageBmp
     return returningFromU8(u8, rt, getMimeTypeFromName(name));
 }
 
+/**
+ * 取视频的 alpha 遮罩（可能是 `null` —— 后端还没生成好）。
+ *
+ * 细节见 `electron/main.ts` 的 `video:fetchMask`：ffmpeg 不在 PATH、源不是
+ * 透明视频、或者缓存还在生成，都会返回 null。**没拿到时后端已经排上队了**，
+ * 下次打开就有。
+ */
+export async function fetchVideoMask(
+    chartDir: string,
+    name: string
+): Promise<Uint8Array | null> {
+    try {
+        const data = await ipcCall<Uint8Array | null>("fetchVideoMask", chartDir, name);
+
+        return data ? new Uint8Array(data) : null;
+    } catch {
+        return null;
+    }
+}
+
 export async function queryRespackList(): Promise<RespackEntry[]> {
     return ipcCall<RespackEntry[]>("queryRespackList");
 }
