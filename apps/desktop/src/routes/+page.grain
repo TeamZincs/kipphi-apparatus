@@ -8,6 +8,9 @@
   let chartInfos = $state([]);
   let selectedChart = $state<string | undefined>(undefined);
 
+  /** 右侧大封面的 objectURL。切谱面时重建，旧的 revoke 掉。 */
+  let coverSrc = $state("");
+
   /**
    * 当前选中的谱面。
    *
@@ -18,6 +21,21 @@
   const selectedChartInfo = $node(
     chartInfos.find((chart) => chart.identifier === selectedChart) ?? null
   );
+
+  /**
+   * 切谱面。
+   *
+   * 大封面不能复用 `ImageLoader` —— 它的 `src` 只在 `onmount` 里算一次
+   * （要 `URL.createObjectURL`），换 `blob` 不会重算，于是只有标题变、图还是
+   * 上一张。这里自己维护 objectURL，切的时候顺手把旧的 revoke 掉。
+   */
+  function selectChart(chart: { identifier: string; image?: Blob }): void {
+    selectedChart = chart.identifier;
+
+    if (coverSrc) URL.revokeObjectURL(coverSrc);
+
+    coverSrc = chart.image ? URL.createObjectURL(chart.image) : "";
+  }
 </script>
 
 <script onmount>
@@ -26,7 +44,7 @@
     chartInfos = await queryCharts();
 
     // 默认选中第一个，右侧大卡片不至于一开始是空的
-    if (chartInfos.length > 0) selectedChart = chartInfos[0].identifier;
+    if (chartInfos.length > 0) selectChart(chartInfos[0]);
   })();
 </script>
 
@@ -46,11 +64,17 @@
       <div id="browser">
         <!-- 左侧：缩略图 + 曲名 -->
         <ul id="chart-list">
-          {#for chart of chartInfos}
+          {#for [index, chart] of chartInfos.entries()}
             <li
               class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
-              onclick={() => {
-                selectedChart = chart.identifier;
+              style="--i: {index}"
+              onclick={(event) => {
+                selectChart(chart);
+                // 吸附之后选中项可能刚好被切在外边，拉回视野
+                (event.currentTarget as HTMLElement).scrollIntoView({
+                  block: 'nearest',
+                  behavior: 'smooth'
+                });
               }}
             >
               <div class="thumb">
@@ -68,10 +92,8 @@
         <div id="detail">
           {#if selectedChartInfo}
             <div class="cover">
-              <ImageLoader
-                blob={selectedChartInfo.image}
-                alt={selectedChartInfo.identifier}
-              />
+              <!-- 直接用 `coverSrc`（在 `selectChart` 里重建），不走 ImageLoader -->
+              <img src={coverSrc} alt={selectedChartInfo.identifier} />
               <div class="cover-title">{selectedChartInfo.title}</div>
             </div>
             <div class="actions">
@@ -200,14 +222,33 @@
   }
 
   #chart-list {
+    /* 一项 58 + 间隔 6 = 步长 64，恰好 4 项 */
+    --item-height: 58px;
+    --item-gap: 6px;
+    --visible: 4;
+
     list-style: none;
     margin: 0;
     padding: 0 2px 0 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--item-gap);
+
+    /*
+     * 高度**恰好**是 N 项的整数倍（4*64 - 6 = 250）。
+     *
+     * 这样吸附点落在项边界上，每次滚动都是「刚好换一屏」，不会露出半项。
+     */
+    height: calc(
+      var(--visible) * (var(--item-height) + var(--item-gap)) - var(--item-gap)
+    );
+    flex: none;
+    align-self: start;
     overflow-y: auto;
-    min-height: 0;
+
+    /* 必须 mandatory —— proximity 会在慢速滚动时停在两项中间 */
+    scroll-snap-type: y mandatory;
+    scroll-behavior: smooth;
 
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -221,14 +262,37 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    height: var(--item-height);
+    box-sizing: border-box;
     padding: 8px;
     border: 1px solid transparent;
     border-radius: 10px;
     background: #343434;
     cursor: pointer;
+    flex: none;
+
+    /* 每项都是吸附点，且一次滚动只过一项 */
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+
     transition:
       background-color 0.15s ease,
       border-color 0.15s ease;
+
+    /* 入场：按索引逐项错开、淡入上移 */
+    animation: chart-in 0.28s ease-out both;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
+
+  @keyframes chart-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .chart-item:hover {
