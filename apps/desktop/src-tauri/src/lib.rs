@@ -131,12 +131,26 @@ fn content_hash(path: &Path) -> Option<String> {
 ///
 /// 故意不阻塞调用方：IPC 立刻返回 `None`，前端这次先用 `<video>`（它自带 alpha），
 /// 下次进来缓存就有了。
-fn spawn_encode(source: PathBuf, target: PathBuf) {
-    let key = target.to_string_lossy().to_string();
+/// 解码 alpha 视频要用的解码器，按顺序试。
+///
+/// **必须显式指定**。ffmpeg 的原生 VP9 解码器（日志里那个 `vp9 (native)`）
+/// **不输出 alpha 平面**，`alphaextract` 会直接报：
+///
+/// ```text
+/// [Parsed_alphaextract_0] Requested planes not available.
+/// [Parsed_alphaextract_0] Failed to configure input pad
+/// ```
+///
+/// `libvpx-vp9` 解 VP9、`libvpx` 解 VP8，各自只认自己那一档，所以要依次试。
+const VPX_DECODERS: [&str; 2] = ["libvpx-vp9", "libvpx"];
 
-    let child = std::process::Command::new("ffmpeg")
-        .args(["-y", "-i"])
-        .arg(&source)
+/// 跑一次编码，成功返回 true。
+///
+/// `-c:v <decoder>` 必须放在 `-i` **之前** —— 它是输入选项，放在后面不生效。
+fn run_encode(source: &Path, target: &Path, decoder: &str) -> bool {
+    let ok = std::process::Command::new("ffmpeg")
+        .args(["-y", "-c:v", decoder, "-i"])
+        .arg(source)
         .args([
             "-vf",
             "alphaextract",
@@ -147,29 +161,45 @@ fn spawn_encode(source: PathBuf, target: PathBuf) {
             "-crf",
             "18",
         ])
-        .arg(&target)
+        .arg(target)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
 
-    let Ok(mut child) = child else {
-        // spawn 就失败（PATH 里那个其实不可执行）：把标记撤掉，下次还能重试
-        if let Ok(mut set) = in_flight().lock() {
-            set.remove(&key);
-        }
+    ok && target.is_file()
+}
 
-        return;
-    };
+/// 后台跑一次 `ffmpeg -vf alphaextract`。
+///
+/// 故意不阻塞调用方：IPC 立刻返回 `None`，前端这次先用 `<video>`（它自带 alpha），
+/// 下次进来缓存就有了。
+fn spawn_encode(source: PathBuf, target: PathBuf) {
+    let key = target.to_string_lossy().to_string();
 
     std::thread::spawn(move || {
-        let ok = child.wait().map(|status| status.success()).unwrap_or(false);
+        let mut encoded = false;
+
+        for decoder in VPX_DECODERS {
+            // 上一次失败可能留下半个文件，先清掉
+            let _ = std::fs::remove_file(&target);
+
+            if run_encode(&source, &target, decoder) {
+                encoded = true;
+                break;
+            }
+        }
 
         if let Ok(mut set) = in_flight().lock() {
             set.remove(&key);
         }
 
-        // 失败时删掉半个文件，否则下次会被当成有效缓存
-        if !ok {
+        if encoded {
+            println!("[video-mask] 已生成 {key}");
+        } else {
+            // 全部解码器都失败：别留 0 字节文件冒充缓存
+            eprintln!("[video-mask] 生成失败 {key}");
             let _ = std::fs::remove_file(&target);
         }
     });
@@ -205,7 +235,12 @@ fn video_mask_path(app: tauri::AppHandle, chart_dir: String, name: String) -> Op
 
     let target = dir.join(format!("{hash}.mp4"));
 
-    if target.is_file() {
+    // 0 字节的是上次失败留下的残骸，不算缓存
+    let cached = std::fs::metadata(&target)
+        .map(|meta| meta.is_file() && meta.len() > 0)
+        .unwrap_or(false);
+
+    if cached {
         return Some(target.to_string_lossy().to_string());
     }
 

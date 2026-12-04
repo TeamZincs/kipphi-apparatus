@@ -512,35 +512,68 @@ async function contentHash(file: string): Promise<string> {
     }
 }
 
-function spawnMaskEncode(source: string, target: string): void {
-    const child = spawn(
-        "ffmpeg",
-        [
-            "-y",
-            "-i",
-            source,
-            "-vf",
-            "alphaextract",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-crf",
-            "18",
-            target,
-        ],
-        { stdio: "ignore" }
-    );
+/**
+ * 解码 alpha 视频要用的解码器，按顺序试。
+ *
+ * **必须显式指定**。ffmpeg 的原生 VP9 解码器（`vp9 (native)`）**不输出 alpha
+ * 平面**，`alphaextract` 会直接报：
+ *
+ *   [Parsed_alphaextract_0] Requested planes not available.
+ *
+ * `libvpx-vp9` 解 VP9、`libvpx` 解 VP8，各自只认自己那一档。
+ */
+const VPX_DECODERS = ["libvpx-vp9", "libvpx"];
 
-    const finish = async (ok: boolean): Promise<void> => {
+/** 跑一次编码。`-c:v` 必须放在 `-i` **之前** —— 它是输入选项 */
+async function runMaskEncode(source: string, target: string, decoder: string): Promise<boolean> {
+    const ok = await new Promise<boolean>((resolve) => {
+        const child = spawn(
+            "ffmpeg",
+            [
+                "-y",
+                "-c:v",
+                decoder,
+                "-i",
+                source,
+                "-vf",
+                "alphaextract",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "18",
+                target,
+            ],
+            { stdio: "ignore" }
+        );
+
+        child.on("close", (code) => resolve(code === 0));
+        child.on("error", () => resolve(false));
+    });
+
+    return ok && (await pathExists(target));
+}
+
+function spawnMaskEncode(source: string, target: string): void {
+    void (async () => {
+        let encoded = false;
+
+        for (const decoder of VPX_DECODERS) {
+            // 上一次失败可能留下半个文件
+            await fs.rm(target, { force: true });
+
+            if (await runMaskEncode(source, target, decoder)) {
+                encoded = true;
+                break;
+            }
+        }
+
         maskInFlight.delete(target);
 
-        // 失败时删掉半个文件，否则下次会被当成有效缓存
-        if (!ok) await fs.rm(target, { force: true });
-    };
-
-    child.on("close", (code) => void finish(code === 0));
-    child.on("error", () => void finish(false));
+        // 全都失败：别留 0 字节文件冒充缓存
+        if (!encoded) await fs.rm(target, { force: true });
+    })();
 }
 
 /**
@@ -573,7 +606,14 @@ ipcMain.handle("video:fetchMask", async (_, chartDir: string, name: string) => {
 
     const target = path.join(dir, `${hash}.mp4`);
 
-    if (await pathExists(target)) return await fs.readFile(target);
+    // 0 字节的是上次失败留下的残骸，不算缓存
+    if (await pathExists(target)) {
+        const { size } = await fs.stat(target);
+
+        if (size > 0) return await fs.readFile(target);
+
+        await fs.rm(target, { force: true });
+    }
 
     if (!maskInFlight.has(target)) {
         maskInFlight.add(target);
