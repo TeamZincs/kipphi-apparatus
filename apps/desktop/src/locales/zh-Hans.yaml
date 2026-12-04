@@ -21,6 +21,7 @@ settings:
   groupShortcuts: 快捷键
   playerHeightHint: 控制渲染分辨率（画布高度，宽度按宽高比自动算）
   pickFile: 选择文件
+  openFolder: 打开文件夹
   playerSection: 播放器
   aspectRatio: 宽高比
   canvasSection: 画布与时间

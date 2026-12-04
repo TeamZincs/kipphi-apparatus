@@ -1,5 +1,5 @@
 <script>
-    import Button from "#/components/buttons/Button.grain";
+    import Button from "@kpa/ui/Button.grain";
     import { t as _ } from "#/i18n";
     import { getFileInRespack, openPath } from "#/background";
     import { respackId as currentRespackId, useRespack } from "#/respack";
@@ -23,21 +23,37 @@
     }
 </script>
 
-<div class="respack {shortPathname === selectedId ? 'selected' : ''}" role="button" onclick={() => {
-    useRespack(shortPathname);
-}}>
-    <span class="name">{name}</span>
-    <img src={tap} alt="tap"/>
-    <img src={hold} alt="hold" class="hold"/>
-    <img src={flick} alt="flick"/>
-    <img src={drag} alt="drag"/>
-    {#if pathname}
-    <span class="button-field">
-        <Button onclick={() => openPath(pathname)}
-            >{_("main.chart.openInExplorer")}</Button
-        >
-    </span>
-    {/if}
+<!--
+    一张资源包卡片：上行是名字 + 打开文件夹，下行是四种音符的贴图缩略。
+
+    原来是 4×N 的 grid + 选中时 `translate` 浮起加阴影，和现在这套扁平卡片
+    不搭；而且「打开文件夹」是内嵌的老 `.kpa-button`（白底）。
+-->
+<div
+    class="respack {shortPathname === selectedId ? 'selected' : ''}"
+    role="button"
+    onclick={() => useRespack(shortPathname)}
+>
+    <div class="head">
+        <span class="name">{name}</span>
+        {#if pathname}
+            <Button
+                variant="plain"
+                size="sm"
+                onclick={(event) => {
+                    // 别把点击冒泡给整行，否则会顺带切一次资源包
+                    event.stopPropagation();
+                    openPath(pathname);
+                }}
+            >{_("settings.openFolder")}</Button>
+        {/if}
+    </div>
+    <div class="notes">
+        <img src={tap} alt="tap" />
+        <img src={flick} alt="flick" />
+        <img src={hold} alt="hold" class="hold" />
+        <img src={drag} alt="drag" />
+    </div>
 </div>
 
 <script onmount>
@@ -50,41 +66,61 @@
 </script>
 
 <style>
-.name {
-  font-size: var(--font-size-medium);
-  color: var(--color-foreground);
-}
 .respack {
-  box-sizing: border-box;
-  border-radius: var(--border-radius);
-  background-color: #eee3;
-  padding: 1vh;
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
-  gap: 1vh;
-  width: 100%;
-  transition-property: box-shadow, transform;
-  transition-duration: 0.5s;
-  transition-timing-function: ease;
-  max-height: 70vh;
-  scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid #3e3e3e;
+    border-radius: 10px;
+    background: #2d2d2d;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.respack .name {
-  grid-column: 1 / 5;
+
+.respack:hover {
+    background: #333;
+    border-color: #4a4a4a;
 }
-.respack img {
-  width: 6vh;
-  margin: auto;
-}
-.respack img.hold {
-  max-height: 8vh;
-}
-.respack .button-field {
-  grid-column: 1 / 5;
-  text-align: center;
-}
+
+/* 选中：靠边框强调色，不再浮起 + 投影 */
 .respack.selected {
-  transform: translate(-0.5vh, -0.5vh);
-  box-shadow: 0.5vh 0.5vh 0.5vh #2229;
+    border-color: var(--accent, #4c8dff);
+    background: #2f3948;
+}
+
+.head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 24px;
+}
+
+.name {
+    font-size: 14px;
+    color: #e0e0e0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.notes {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.notes img {
+    width: auto;
+    max-height: 28px;
+    object-fit: contain;
+    opacity: 0.85;
+}
+
+/* hold 的图本来就高一些，单独收一下 */
+.notes img.hold {
+    max-height: 26px;
 }
 </style>
