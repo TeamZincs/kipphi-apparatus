@@ -859,7 +859,30 @@ updateTip();
      *
      * 用这个而不是直接常驻：不切过去就不去拉那几个 MB。
      */
-    let scriptMounted = $state(false);
+    let scriptEverOpened = false;
+
+    /**
+     * 脚本面板要不要留在 DOM 里。
+     *
+     * 一旦开过就**永远为 true**，之后切页只切 `display`。
+     *
+     * 这里用 `$node` 而不是 `$state`：`$state` 写在 store 的 `subscribe` 回调里
+     * 不会触发模板重算（模板拿到的一直是初始的 `false`，面板永远是空的）。
+     * `$node` 的 `update()` 才是这套代码里真正能驱动重渲染的通道。
+     */
+    const scriptMountedValue = $node({
+        get: () =>
+            activeSecondarySidebar.get() === SecondarySidebar.SCRIPT || scriptEverOpened,
+        listen: (update: (value?: any) => void) =>
+            activeSecondarySidebar.subscribe(() => {
+                const on = activeSecondarySidebar.get() === SecondarySidebar.SCRIPT;
+
+                if (on) scriptEverOpened = true;
+
+                update(on);
+            }),
+        active: true
+    });
     const selectedNoteValue = $node({ get: () => selectedNote.get(), listen: (update) => selectedNote.subscribe(update) });
     const selectedNodeValue = $node({ get: () => selectedNode.get(), listen: (update) => selectedNode.subscribe(update) });
     const selectedNodesValue = $node({ get: () => selectedNodes.get(), listen: (update) => selectedNodes.subscribe(update) });
@@ -931,9 +954,6 @@ updateTip();
                 const current = activeSecondarySidebar.get();
 
                 if (OBJECT_PANELS.has(current)) lastObjectPanel = current;
-
-                // 脚本页开过就一直留着（见 `scriptMounted` 的注释）
-                if (current === SecondarySidebar.SCRIPT) scriptMounted = true;
 
                 update();
             }),
@@ -1236,7 +1256,7 @@ updateTip();
                     <ChartInfoSheet onclose={() => {}}></ChartInfoSheet>
                 </div>
             {/if}
-            {#if scriptMounted}
+            {#if scriptMountedValue}
                 <!--
                     用户脚本：**常驻**，切页只切显隐。
 
