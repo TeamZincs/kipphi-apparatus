@@ -15,6 +15,7 @@
 
     import {
         importChart,
+        openPath,
         parseRawInfoTxt,
         queryCharts,
         queryMeta,
@@ -322,7 +323,15 @@
 <div class="chart-form">
     <p class="hint">
         {_("form.hint")}<br />
-        {_("form.chartsLocation", { values: { location: meta.CHART_DIR } })}<br />
+        {_("form.chartsLocation", { values: { location: meta.CHART_DIR } })}
+        {#if meta.CHART_DIR}
+            <button
+                class="open-folder"
+                onclick={() => {
+                    openPath(meta.CHART_DIR);
+                }}
+            >（打开文件夹）</button>
+        {/if}<br />
         {_("import.formathint")}
     </p>
 
@@ -505,5 +514,20 @@
     .submit-row {
         display: flex;
         justify-content: flex-end;
+    }
+
+    /* 「（打开文件夹）」贴在提示句末尾，看起来像链接 */
+    .open-folder {
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--accent, #4c8dff);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .open-folder:hover {
+        text-decoration: underline;
     }
 </style>
