@@ -47,13 +47,42 @@
   /** 正在播的滚动动画 */
   let ghostMotion: Animation | null = null;
 
+  /** 过渡层轨道当前覆盖的索引范围（连续滚动时判断能否沿用同一条轨道） */
+  let ghostLow = 0;
+  let ghostHigh = 0;
+  let ghostHeight = 0;
+
+  const GHOST_DURATION = 340;
+  const GHOST_EASING = "cubic-bezier(0.22, 0.61, 0.36, 1)";
+
   /** 收掉过渡层：隐藏 + 清空内容，等下次切换再复用 */
   function clearGhost(): void {
     ghostMotion?.cancel();
     ghostMotion = null;
 
-    if (ghostLayer) ghostLayer.style.display = "none";
+    // 用 `visibility` 而不是 `display`：后者会让里面卡片的高度立刻塌成 0，
+    // 连续滚动时下一帧再切回 `block` 容易算出错的高度 / 闪一帧空白
+    if (ghostLayer) ghostLayer.style.visibility = "hidden";
     if (ghostTrack) ghostTrack.replaceChildren();
+
+    ghostLow = 0;
+    ghostHigh = 0;
+    ghostHeight = 0;
+  }
+
+  /**
+   * 读轨道此刻的 `translateY`（px）。
+   *
+   * 连续滚动时新动画要从**当前位置**续接，否则会看到它跳回起点。
+   */
+  function currentGhostY(): number {
+    if (!ghostTrack) return 0;
+
+    const transform = getComputedStyle(ghostTrack).transform;
+
+    if (!transform || transform === "none") return 0;
+
+    return new DOMMatrixReadOnly(transform).m42;
   }
 
   /**
@@ -133,25 +162,74 @@
     const height = coverViewport.clientHeight;
 
     if (height <= 0) {
-        // 提前返回：别把底层卡片留在隐藏状态
-        setLiveCardVisible(true);
+      // 提前返回：别把底层卡片留在隐藏状态
+      setLiveCardVisible(true);
 
-        return;
+      return;
     }
-
-    // 上一次没播完：直接清掉，这次从「已选中项」重新开始
-    clearGhost();
 
     const low = Math.min(from, to);
     const high = Math.max(from, to);
+    const count = high - low + 1;
+
+    /*
+     * 能不能在**同一条轨道上续接**？
+     *
+     * 判断条件是 `low` 和高度都没变 —— 变了的话坐标原点就变了，续接会跳。
+     * 反向滚动（新目标仍落在现有范围内）也满足条件，不用重建。
+     *
+     * 这样连续滚动时，轨道不会被清空再重填（那一瞬就是「直接不见」的来源），
+     * 而是「追加缺的卡片 + 从当前位置接着走」。
+     */
+    const canExtend =
+      ghostTrack.childElementCount > 0 &&
+      ghostLow === low &&
+      ghostHeight === height;
+
+    if (canExtend) {
+      // 新目标可能超出原范围：只补缺的那几张
+      for (let index = ghostHigh + 1; index <= high; index += 1) {
+        ghostTrack.appendChild(buildGhostCard(index));
+      }
+
+      ghostHigh = high;
+      ghostTrack.style.height = `${count * height}px`;
+
+      // 先读位置再 cancel —— cancel 会把 transform 一起撤掉
+      const resumeY = currentGhostY();
+      const endY = -(to - low) * height;
+
+      ghostMotion?.cancel();
+      ghostMotion = ghostTrack.animate(
+        [
+          { transform: `translate3d(0, ${resumeY}px, 0)` },
+          { transform: `translate3d(0, ${endY}px, 0)` }
+        ],
+        { duration: GHOST_DURATION, easing: GHOST_EASING, fill: "both" }
+      );
+
+      ghostMotion.onfinish = () => {
+        clearGhost();
+        setLiveCardVisible(true);
+      };
+
+      return;
+    }
+
+    // 坐标原点变了（或者这是第一次）：整条重建
+    clearGhost();
+
+    ghostLow = low;
+    ghostHigh = high;
+    ghostHeight = height;
 
     for (let index = low; index <= high; index += 1) {
       ghostTrack.appendChild(buildGhostCard(index));
     }
 
     // 轨道总高 = 张数 × 视口高，每张卡片靠 `flex: 1` 均分
-    ghostLayer.style.display = "block";
-    ghostTrack.style.height = `${(high - low + 1) * height}px`;
+    ghostLayer.style.visibility = "visible";
+    ghostTrack.style.height = `${count * height}px`;
 
     // 盖上来之后立刻藏底层：曲绘带 alpha，不藏会从透明区透出两张叠在一起
     setLiveCardVisible(false);
@@ -165,11 +243,7 @@
         { transform: `translate3d(0, ${startY}px, 0)` },
         { transform: `translate3d(0, ${endY}px, 0)` }
       ],
-      {
-        duration: 340,
-        easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
-        fill: "both"
-      }
+      { duration: GHOST_DURATION, easing: GHOST_EASING, fill: "both" }
     );
 
     ghostMotion.onfinish = () => {
@@ -618,7 +692,11 @@
   .cover-ghost {
     position: absolute;
     inset: 0;
-    display: none;
+    /*
+     * 用 `visibility` 而不是 `display`：后者会让里面卡片的高度立刻塌成 0，
+     * 连续滚动时下一帧再切回来容易算出错的高度、或者闪一帧空白。
+     */
+    visibility: hidden;
     overflow: hidden;
     pointer-events: none;
     z-index: 2;
