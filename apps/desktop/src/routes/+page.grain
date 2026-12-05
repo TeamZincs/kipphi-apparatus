@@ -98,22 +98,39 @@
 
     confirmingDelete = false;
 
+    /*
+     * `await` 之后**不要直接给 `$state` 赋值**。
+     *
+     * 编译器只在「同步代码里的赋值点」后面插刷新调用；`await` 之后再赋，
+     * 那句刷新就没了 —— 数据变了、界面不动，表现是「删了没反应，得再点一个
+     * 曲目才消失」（点曲目时 `selectedChart` 变化才顺带重绘一次）。
+     *
+     * 所以这里只把结果读到普通变量，真正落到界面的活交给同步的 `applyCharts`。
+     */
+    let fresh: typeof chartInfos;
+
     try {
-      chartInfos = await queryCharts();
+      fresh = await queryCharts();
     } catch {
-      chartInfos = [];
+      fresh = [];
     }
 
+    applyCharts(fresh);
+  }
+
+  /** 把新的谱面列表落到界面上（**同步函数**，赋值才会带上刷新调用） */
+  function applyCharts(fresh: any[]): void {
     // 旧的 objectURL 全部释放，否则每删一次泄漏一批
     for (const src of coverSrcs) {
       if (src) URL.revokeObjectURL(src);
     }
 
-    coverSrcs = chartInfos.map((chart) =>
+    chartInfos = fresh;
+    coverSrcs = fresh.map((chart) =>
       chart.image ? URL.createObjectURL(chart.image) : ""
     );
 
-    if (chartInfos.length === 0) {
+    if (fresh.length === 0) {
       selectedChart = undefined;
 
       return;
@@ -122,10 +139,10 @@
     // 删掉的很可能就是当前选中那张，`selectedIndex` 这时是 -1，夹到 0
     const next = Math.max(
       0,
-      Math.min(selectedIndex < 0 ? 0 : selectedIndex, chartInfos.length - 1)
+      Math.min(selectedIndex < 0 ? 0 : selectedIndex, fresh.length - 1)
     );
 
-    selectChart(chartInfos[next]);
+    selectChart(fresh[next]);
   }
 
   /** 列表元素，切换时要量项高、算位置 */
