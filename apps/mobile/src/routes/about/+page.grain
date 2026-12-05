@@ -10,11 +10,18 @@
     import "./patch";
 
     interface LicenseGroup {
-        /** 规范化后的组名（拆分 + 排序再拼，顺序不同的组合许可证会合并） */
-        license: string;
+        /** 单个 SPDX id —— 一个组只装一种许可证 */
+        id: string;
         deps: { name: string; version: string; copyright: string[] }[];
-        /** 每个 SPDX 的正文 —— 组合许可证会有多份 */
-        texts: { id: string; text: string }[];
+        text: string;
+    }
+
+    /** 表格里一格许可证的渲染单位 */
+    interface LicensePart {
+        id: string;
+        /** 是不是我们实际采用的那一个 */
+        chosen: boolean;
+        last: boolean;
     }
 
     /** 把 `MIT OR Apache-2.0` 拆成单个 SPDX（和 `vite.config.mts` 里那套一致） */
@@ -26,40 +33,67 @@
             .filter(Boolean);
     }
 
+    /**
+     * 多许可时实际遵守的是哪一个。
+     *
+     * 按「义务从弱到强」排：MIT 最宽松，GPL 排最后。`jszip` 那种
+     * `(MIT OR GPL-3.0-or-later)` 我们也按 MIT 用。
+     */
+    const LICENSE_PREFERENCE = [
+        "MIT",
+        "ISC",
+        "BSD-3-Clause",
+        "BSD-2-Clause",
+        "Apache-2.0",
+    ];
+
+    function pickLicense(ids: string[]): string {
+        for (const preferred of LICENSE_PREFERENCE) {
+            if (ids.includes(preferred)) return preferred;
+        }
+
+        return ids[0] ?? "";
+    }
+
+    /** 表格里一个包的许可证拆成几段，标出采用的那个 */
+    function licenseParts(license: string): LicensePart[] {
+        const ids = splitLicenseIds(license);
+        const chosen = pickLicense(ids);
+
+        return ids.map((id, index) => ({
+            id,
+            chosen: id === chosen,
+            last: index === ids.length - 1,
+        }));
+    }
+
+    /**
+     * 折叠组：**一个组只一种许可证**。
+     *
+     * 组合许可证的包会出现在多个组里 —— 它确实同时受这几份约束，只不过我们
+     * 挑了其中一份来遵守。
+     */
     const licenseGroups: LicenseGroup[] = (() => {
         const map = new Map<string, LicenseGroup>();
 
         for (const dep of __DEPENDENCIES) {
-            /*
-             * key 用**排序后的 id 列表**：`MIT OR Apache-2.0` 和
-             * `Apache-2.0 OR MIT` 是同一组，不归并的话会被拆成两栏 ——
-             * 而有正文的那个包正好落在另一栏里。
-             */
-            const ids = splitLicenseIds(dep.license).sort();
-            const key = ids.join(" OR ");
-            let group = map.get(key);
+            for (const id of splitLicenseIds(dep.license)) {
+                let group = map.get(id);
 
-            if (!group) {
-                group = {
-                    license: key,
-                    deps: [],
-                    texts: ids
-                        .map((id) => ({ id, text: __LICENSE_TEXTS[id] ?? "" }))
-                        .filter((entry) => entry.text.length > 0),
-                };
-                map.set(key, group);
+                if (!group) {
+                    group = { id, deps: [], text: __LICENSE_TEXTS[id] ?? "" };
+                    map.set(id, group);
+                }
+
+                group.deps.push({
+                    name: dep.name,
+                    version: dep.version,
+                    copyright: dep.copyright ?? [],
+                });
             }
-
-            group.deps.push({
-                name: dep.name,
-                version: dep.version,
-                copyright: dep.copyright ?? [],
-            });
         }
 
-        return [...map.values()].sort((a, b) =>
-            a.license.localeCompare(b.license)
-        );
+        return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
     })();
 
     function back(): void {
@@ -87,29 +121,31 @@
                     {dep.name}
                     <span class="dep-version">{dep.version}</span>
                 </span>
-                <span class="dep-license">{dep.license}</span>
+                <!-- 组合许可证拆开写，实际采用的那一个加粗 -->
+                <span class="dep-license">
+                    {#for part of licenseParts(dep.license)}
+                        <span class="lic {part.chosen ? 'chosen' : ''}"
+                            >{part.id}</span
+                        >
+                        {#if !part.last}<span class="or"> OR </span>{/if}
+                    {/for}
+                </span>
             {/for}
         </div>
 
         <h2>{_("about.licenses")}</h2>
 
         <!-- 原生 details：不写 JS 就能展开 -->
-        {#for group of licenseGroups}
+        {#for group of licenseGroups with key = group.id}
             <details class="license">
                 <summary>
-                    <span class="license-id">{group.license}</span>
+                    <span class="license-id">{group.id}</span>
                     <span class="license-count">{group.deps.length}</span>
                 </summary>
 
-                <!-- 组合许可证（MIT OR Apache-2.0）会有两份正文 -->
-                {#for entry of group.texts with key = entry.id}
-                    {#if group.texts.length > 1}
-                        <h3 class="text-id">{entry.id}</h3>
-                    {/if}
-                    <pre class="text">{entry.text}</pre>
-                {/for}
-
-                {#if group.texts.length === 0}
+                {#if group.text}
+                    <pre class="text">{group.text}</pre>
+                {:else}
                     <p class="missing">{_("about.noLicenseText")}</p>
                 {/if}
 
@@ -277,18 +313,20 @@
         text-align: right;
     }
 
-    /* 组合许可证的第二块正文：标题去顶边，避免和上一块的 border 叠成双线 */
-    .text-id {
-        margin: 0;
-        padding: 12px 12px 4px;
-        border-top: 1px solid var(--border);
-        font-size: 12px;
-        font-weight: 600;
+    /* 表格里的许可证格：拆开的每段，被采用的那个加粗 */
+    .dep-license .lic {
         color: var(--text-dim);
+        opacity: 0.7;
     }
 
-    .text-id + .text {
-        border-top: none;
+    .dep-license .lic.chosen {
+        font-weight: 700;
+        opacity: 1;
+        color: var(--text);
+    }
+
+    .dep-license .or {
+        opacity: 0.5;
     }
 
     /* 版权行：按包分组 */

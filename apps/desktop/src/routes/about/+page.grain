@@ -6,11 +6,18 @@
     let isElectron = false;
 
     interface LicenseGroup {
-        /** 规范化后的组名（拆分 + 排序再拼，顺序不同的组合许可证会合并） */
-        license: string;
+        /** 单个 SPDX id —— 一个组只装一种许可证 */
+        id: string;
         deps: { name: string; version: string; copyright: string[] }[];
-        /** 每个 SPDX 的正文 —— 组合许可证会有多份 */
-        texts: { id: string; text: string }[];
+        text: string;
+    }
+
+    /** 表格里一格许可证的渲染单位 */
+    interface LicensePart {
+        id: string;
+        /** 是不是我们实际采用的哪一个 */
+        chosen: boolean;
+        last: boolean;
     }
 
     /** 把 `MIT OR Apache-2.0` 拆成单个 SPDX（和 `vite.config.mts` 里那套一致） */
@@ -23,46 +30,70 @@
     }
 
     /**
-     * 按许可证分组。
+     * 多许可时实际遵守的是哪一个。
      *
-     * `__LICENSE_TEXTS` 里每个 SPDX 只存一份正文 —— 二十几个包都标 MIT 的话，
-     * 没必要把同一段文字存二十几遍。
+     * 按「义务从弱到强」排：MIT 最宽松，GPL 排最后。Rust 生态默认选 MIT；
+     * `jszip` 那种 `(MIT OR GPL-3.0-or-later)` 我们也按 MIT 用，所以
+     * GPL 那份不会被采用。
+     */
+    const LICENSE_PREFERENCE = [
+        "MIT",
+        "ISC",
+        "BSD-3-Clause",
+        "BSD-2-Clause",
+        "Apache-2.0",
+    ];
+
+    function pickLicense(ids: string[]): string {
+        for (const preferred of LICENSE_PREFERENCE) {
+            if (ids.includes(preferred)) return preferred;
+        }
+
+        // 都不在偏好表里：退回第一个，至少有个确定答案
+        return ids[0] ?? "";
+    }
+
+    /** 表格里一个包的许可证拆成几段，标出采用的那个 */
+    function licenseParts(license: string): LicensePart[] {
+        const ids = splitLicenseIds(license);
+        const chosen = pickLicense(ids);
+
+        return ids.map((id, index) => ({
+            id,
+            chosen: id === chosen,
+            last: index === ids.length - 1,
+        }));
+    }
+
+    /**
+     * 折叠组：**一个组只一种许可证**。
+     *
+     * 组合许可证的包会出现在多个组里 —— 它确实同时受这几份约束，只不过我们
+     * 挑了其中一份来遵守（表格里加粗的就是它）。
+     *
+     * `__LICENSE_TEXTS` 里每个 SPDX 只存一份正文，所以这样拆不会放大体积。
      */
     const licenseGroups: LicenseGroup[] = (() => {
         const map = new Map<string, LicenseGroup>();
 
         for (const dep of __DEPENDENCIES) {
-            /*
-             * key 用**排序后的 id 列表**：`MIT OR Apache-2.0` 和
-             * `Apache-2.0 OR MIT` 是同一组许可证，不归并的话会被拆成两栏 ——
-             * 而有正文的那个包（`@tauri-apps/api`）正好落在另一栏里，
-             * 于是这一栏只剩 `.spdx` 元数据。
-             */
-            const ids = splitLicenseIds(dep.license).sort();
-            const key = ids.join(" OR ");
-            let group = map.get(key);
+            for (const id of splitLicenseIds(dep.license)) {
+                let group = map.get(id);
 
-            if (!group) {
-                group = {
-                    license: key,
-                    deps: [],
-                    texts: ids
-                        .map((id) => ({ id, text: __LICENSE_TEXTS[id] ?? "" }))
-                        .filter((entry) => entry.text.length > 0),
-                };
-                map.set(key, group);
+                if (!group) {
+                    group = { id, deps: [], text: __LICENSE_TEXTS[id] ?? "" };
+                    map.set(id, group);
+                }
+
+                group.deps.push({
+                    name: dep.name,
+                    version: dep.version,
+                    copyright: dep.copyright ?? [],
+                });
             }
-
-            group.deps.push({
-                name: dep.name,
-                version: dep.version,
-                copyright: dep.copyright ?? [],
-            });
         }
 
-        return [...map.values()].sort((a, b) =>
-            a.license.localeCompare(b.license)
-        );
+        return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
     })();
 </script>
 
@@ -95,30 +126,32 @@
             {#for dep of __DEPENDENCIES}
                 <span class="cell">{dep.name}</span>
                 <span class="cell dim">{dep.version}</span>
-                <span class="cell dim">{dep.license}</span>
+                <!-- 组合许可证拆开写，实际采用的那一个加粗 -->
+                <span class="cell license-cell">
+                    {#for part of licenseParts(dep.license)}
+                        <span class="lic {part.chosen ? 'chosen' : ''}"
+                            >{part.id}</span
+                        >
+                        {#if !part.last}<span class="or"> OR </span>{/if}
+                    {/for}
+                </span>
             {/for}
         </div>
 
         <h2>{_("about.licenses")}</h2>
 
-        <!-- 按许可证折叠：正文 + 引用了它的包的版权行 -->
+        <!-- 一个组只一种许可证：正文 + 涉及它的包的版权行 -->
         <div class="licenses">
-            {#for group of licenseGroups}
+            {#for group of licenseGroups with key = group.id}
                 <details class="license">
                     <summary>
-                        <span class="license-id">{group.license}</span>
+                        <span class="license-id">{group.id}</span>
                         <span class="license-count">{group.deps.length}</span>
                     </summary>
 
-                    <!-- 组合许可证（MIT OR Apache-2.0）会有两份正文 -->
-                    {#for entry of group.texts with key = entry.id}
-                        {#if group.texts.length > 1}
-                            <h3 class="text-id">{entry.id}</h3>
-                        {/if}
-                        <pre class="license-text">{entry.text}</pre>
-                    {/for}
-
-                    {#if group.texts.length === 0}
+                    {#if group.text}
+                        <pre class="license-text">{group.text}</pre>
+                    {:else}
                         <p class="license-missing">
                             {_("about.noLicenseText")}
                         </p>
@@ -297,18 +330,18 @@ p {
   font-size: 12px;
 }
 
-/* 组合许可证的第二块正文：标题去顶边，避免和上一块的 border 叠成双线 */
-.text-id {
-  margin: 0;
-  padding: 12px 14px 4px;
-  border-top: 1px solid #3e3e3e;
-  font-size: 12px;
-  font-weight: 600;
-  color: #b0b0b0;
+/* 表格里的许可证格：拆开的每段，被采用的那个加粗 */
+.license-cell .lic {
+  color: #8e8e8e;
 }
 
-.text-id + .license-text {
-  border-top: none;
+.license-cell .lic.chosen {
+  font-weight: 700;
+  color: #e6e6e6;
+}
+
+.license-cell .or {
+  color: #5f5f5f;
 }
 
 /* 版权行：按包分组，包名一档、往下一档是声明本身 */
