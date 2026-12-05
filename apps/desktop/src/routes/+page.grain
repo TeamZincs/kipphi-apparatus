@@ -181,6 +181,20 @@
    * 在 `#browser` 上监听，所以鼠标停在右侧大卡片上也能滚。
    */
   function handleWheel(event: WheelEvent): void {
+    /*
+     * 列表内部的滚轮只管滚列表，不切选中项。
+     *
+     * `#chart-list` 自己有 `overflow-y: auto` + `scroll-snap`，原生滚动就够；
+     * 这里不拦截、也不 preventDefault（否则列表滚不动，全靠这里切卡片）。
+     */
+    if (
+      chartList &&
+      event.target instanceof Node &&
+      chartList.contains(event.target)
+    ) {
+      return;
+    }
+
     const now = performance.now();
 
     if (now - lastWheelAt < 180) return;
@@ -243,7 +257,7 @@
           {#for chart of chartInfos}
             <li
               class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
-              onclick={() => selectChart(chart)}
+              onclick={() => pickChart(chart)}
             >
               <div class="thumb">
                 <ImageLoader blob={chart.image} alt={chart.identifier} />
