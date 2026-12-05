@@ -126,6 +126,17 @@
 
     const card = template.cloneNode(true) as HTMLElement;
 
+    /*
+     * **必须清掉 `visibility`**。
+     *
+     * 模板就是底层那张卡，而 `setLiveCardVisible(false)` 会往它身上写
+     * `style.visibility = "hidden"` —— `cloneNode` 会把 inline 样式一起带过来，
+     * 于是连续滚动时新追加的卡片全是隐形的。表现就像「后来的卡片没加进去」。
+     *
+     * 第一次切换看不出问题，是因为那时 hide 发生在克隆**之后**。
+     */
+    card.style.visibility = "";
+
     card.style.height = "auto";
     card.style.flex = "1";
     card.style.minHeight = "0";
