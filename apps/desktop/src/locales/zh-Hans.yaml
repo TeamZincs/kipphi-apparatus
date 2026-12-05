@@ -16,6 +16,13 @@ chartIndex:
     history: 历史
   licenseDeclaration: 虽然本软件使用MIT许可证，但作者不鼓励、支持其付费再分发，请知悉。
   subscribe: 请收藏我们的网址：https://pgrfm.miraheze.org/！
+history:
+  title: 历史版本
+  loading: 正在读取历史…
+  empty: 还没有保存过版本。
+  restore: 还原
+  restoring: 还原中…
+  restored: 已还原到 {time} 的版本
 settings:
   groupInterface: 界面
   groupEditor: 编辑器
