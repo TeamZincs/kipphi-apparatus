@@ -38,6 +38,11 @@
         importWith = value;
     }
 
+    /** 同上 —— 谱面目录是 `await queryMeta()` 之后才拿到的 */
+    function setMeta(value: { CHART_DIR: string }): void {
+        meta = value;
+    }
+
 
     // 原来是 `+page.ts` 的 load
     const identifiers = new Set<string>();
@@ -407,7 +412,7 @@
 
         for (const info of infos) identifiers.add(info.identifier);
 
-        meta = metaInfo as { CHART_DIR: string };
+        setMeta(metaInfo as { CHART_DIR: string });
     })();
 </script>
 
