@@ -1,7 +1,6 @@
 <script>
   import { _ } from "#/i18n";
   import Navigator from "#/components/Navigator.grain";
-  import Dialog from "#/components/Dialog.grain";
   import CreateChartDialog from "#/components/dialogs/CreateChartDialog.grain";
   import ImportChartDialog from "#/components/dialogs/ImportChartDialog.grain";
   import ExportChartDialog from "#/components/dialogs/ExportChartDialog.grain";
@@ -724,41 +723,87 @@
   </footer>
 </main>
 
+<!--
+    弹窗外壳直接内联，不走 `Dialog` 组件。
+
+    grain 的插槽（`__children`）在「内容是元素 / 组件」时，`{children}` 和
+    `{children()}` 都渲染不出东西（只有文本插槽能工作）。外壳就三层 div，
+    重复三遍比跟编译器较劲划算。
+-->
 {#if activeDialog === "create"}
-  <Dialog
-    title={_("create.title")}
-    onclose={() => {
+  <div
+    class="dialog-backdrop"
+    onclick={() => {
       setDialog(null);
     }}
   >
-    <CreateChartDialog
-      oncreated={(id: string) => {
-        void handleCreated(id);
-      }}
-    />
-  </Dialog>
+    <div class="dialog-panel" onclick={(event) => event.stopPropagation()}>
+      <div class="dialog-head">
+        <h2>{_("create.title")}</h2>
+        <button
+          class="dialog-close"
+          onclick={() => {
+            setDialog(null);
+          }}
+        >×</button>
+      </div>
+      <div class="dialog-body">
+        <CreateChartDialog
+          oncreated={(id: string) => {
+            void handleCreated(id);
+          }}
+        />
+      </div>
+    </div>
+  </div>
 {:else if activeDialog === "import"}
-  <Dialog
-    title={_("import.title")}
-    onclose={() => {
+  <div
+    class="dialog-backdrop"
+    onclick={() => {
       setDialog(null);
     }}
   >
-    <ImportChartDialog
-      oncreated={(id: string) => {
-        void handleCreated(id);
-      }}
-    />
-  </Dialog>
+    <div class="dialog-panel" onclick={(event) => event.stopPropagation()}>
+      <div class="dialog-head">
+        <h2>{_("import.title")}</h2>
+        <button
+          class="dialog-close"
+          onclick={() => {
+            setDialog(null);
+          }}
+        >×</button>
+      </div>
+      <div class="dialog-body">
+        <ImportChartDialog
+          oncreated={(id: string) => {
+            void handleCreated(id);
+          }}
+        />
+      </div>
+    </div>
+  </div>
 {:else if activeDialog === "export" && selectedChartInfo}
-  <Dialog
-    title={_("chartIndex.charts.export")}
-    onclose={() => {
+  <div
+    class="dialog-backdrop"
+    onclick={() => {
       setDialog(null);
     }}
   >
-    <ExportChartDialog chartId={selectedChartInfo.identifier} />
-  </Dialog>
+    <div class="dialog-panel" onclick={(event) => event.stopPropagation()}>
+      <div class="dialog-head">
+        <h2>{_("chartIndex.charts.export")}</h2>
+        <button
+          class="dialog-close"
+          onclick={() => {
+            setDialog(null);
+          }}
+        >×</button>
+      </div>
+      <div class="dialog-body">
+        <ExportChartDialog chartId={selectedChartInfo.identifier} />
+      </div>
+    </div>
+  </div>
 {/if}
 
 <style>
@@ -1203,5 +1248,86 @@
     flex: 1;
     height: 38px;
     border-radius: 8px;
+  }
+
+  /* ===== 弹窗外壳 ===== */
+
+  .dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgb(0 0 0 / 0.55);
+    backdrop-filter: blur(4px);
+  }
+
+  .dialog-panel {
+    display: flex;
+    flex-direction: column;
+    width: min(520px, 100%);
+    max-height: min(80vh, 720px);
+    box-sizing: border-box;
+    border: 1px solid #3e3e3e;
+    border-radius: 14px;
+    background: #2f2f2f;
+    color: #e6e6e6;
+    box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+    overflow: hidden;
+  }
+
+  .dialog-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #3e3e3e;
+  }
+
+  .dialog-head h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .dialog-close {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: #9a9a9a;
+    font: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .dialog-close:hover {
+    background: #3d3d3d;
+    color: #e6e6e6;
+  }
+
+  .dialog-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+    font-size: 14px;
+
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .dialog-body::-webkit-scrollbar {
+    display: none;
   }
 </style>
