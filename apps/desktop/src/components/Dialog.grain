@@ -24,7 +24,12 @@
             <h2>{title}</h2>
             <button class="close" onclick={onclose} aria-label="×">×</button>
         </div>
-        <div class="body">{#if children}{children}{/if}</div>
+        <!--
+            `{children}` 会被编译成 `() => (children)` —— 取到的是那个 slot 函数
+            本身，运行时只调一层，拿到的还是函数，于是内容为空。
+            显式调用 `children()` 才是「把这个插槽渲染出来」。
+        -->
+        <div class="body">{#if children}{children()}{/if}</div>
     </div>
 </div>
 
