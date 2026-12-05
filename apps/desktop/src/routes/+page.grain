@@ -166,7 +166,7 @@
    * 那是相对 `.cover-viewport` 算的；放进过渡轨道（总高 = N × 视口高）会算错，
    * 变成每张都占满整条轨道。
    */
-  function buildGhostCard(index: number): HTMLElement {
+  function buildGhostCard(index: number, height: number): HTMLElement {
     const template = coverViewport?.querySelector(".cover");
     const chart = chartInfos[index];
 
@@ -185,8 +185,17 @@
      */
     card.style.visibility = "";
 
-    card.style.height = "auto";
-    card.style.flex = "1";
+    /*
+     * 高度**写死成 px**，不靠 `flex: 1` 分配。
+     *
+     * `.cover` 自己是 `height: 100%`（相对 `.cover-viewport`），放进轨道里会算错；
+     * 改成 `flex: 1` 又依赖「轨道高度已经生效」这个前提，一旦没赶上，卡片就按
+     * 图片原始尺寸撑开（1920×1280 那种，整块变成巨图）。
+     *
+     * 轨道高度是 `张数 × height`，每张固定 `height`，动画的 px 位移才对得上。
+     */
+    card.style.height = `${height}px`;
+    card.style.flex = "none";
     card.style.minHeight = "0";
 
     const image = card.querySelector("img");
@@ -257,7 +266,7 @@
     if (canExtend) {
       // 新目标可能超出原范围：只补缺的那几张
       for (let index = ghostHigh + 1; index <= high; index += 1) {
-        ghostTrack.appendChild(buildGhostCard(index));
+        ghostTrack.appendChild(buildGhostCard(index, height));
       }
 
       ghostHigh = high;
@@ -281,10 +290,10 @@
     ghostHeight = height;
 
     for (let index = low; index <= high; index += 1) {
-      ghostTrack.appendChild(buildGhostCard(index));
+      ghostTrack.appendChild(buildGhostCard(index, height));
     }
 
-    // 轨道总高 = 张数 × 视口高，每张卡片靠 `flex: 1` 均分
+    // 轨道总高 = 张数 × 视口高
     ghostLayer.style.visibility = "visible";
     ghostTrack.style.height = `${count * height}px`;
 
@@ -529,16 +538,6 @@
         </div>
       </div>
 
-      <!--
-        过渡层：常驻但 `display: none`，切换时才显示。
-
-        `position: fixed` + `pointer-events: none`，完全脱离布局，也不挡命中。
-        播完 `clearGhost()` 把它隐藏并清空内容 —— **底层本来就是目标卡片**，
-        所以这里只要「露出来」，不需要任何收窄 / 归零的同步动作。
-      -->
-      <div class="cover-ghost" bind:this={ghostLayer}>
-        <div class="cover-ghost-track" bind:this={ghostTrack}></div>
-      </div>
     {:else}
       <p class="empty">{_("chartIndex.noCharts")}</p>
     {/if}
