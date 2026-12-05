@@ -28,7 +28,8 @@
     let fresh: typeof chartInfos;
 
     try {
-      fresh = await queryCharts();
+      // 刚建了一张，缓存必须绕过
+      fresh = await queryCharts({ refresh: true });
     } catch {
       fresh = [];
     }
@@ -174,7 +175,8 @@
     let fresh: typeof chartInfos;
 
     try {
-      fresh = await queryCharts();
+      // 刚删了一张，缓存必须绕过
+      fresh = await queryCharts({ refresh: true });
     } catch {
       fresh = [];
     }

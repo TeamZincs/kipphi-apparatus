@@ -94,26 +94,52 @@ export async function getTexturePathOf(chartIdentifier: string) {
 
 
 
-export async function queryCharts() {
+/** 列表里的一项 */
+export interface ChartInfo {
+    chartPath: string;
+    /** 谱面目录的绝对路径 —— 前端直接拿去「打开文件夹」，不用再拼 */
+    dir: string;
+    identifier: string;
+    title: string;
+    image: Blob;
+    type: "KPA1" | "KPA2" | "RPE";
+    lastModified: number;
+}
+
+/**
+ * 谱面列表缓存。
+ *
+ * 每次刷新都要为每张谱面读 `metadata.json` + `history.json` + 插图 —— 谱面一多
+ * 就是上百次 IPC。增删改之后调 `invalidateCharts()` 让它失效。
+ */
+let chartsCache: ChartInfo[] | null = null;
+
+/** 增删改之后调一次，下次 `queryCharts()` 才会重新读盘 */
+export function invalidateCharts(): void {
+    chartsCache = null;
+}
+
+export async function queryCharts(
+    options: { refresh?: boolean } = {},
+): Promise<ChartInfo[]> {
+    if (!options.refresh && chartsCache) return chartsCache;
+
     const {APP_DATA_DIR, CHART_DIR} = await queryMeta();
 
-    if (!await exists(APP_DATA_DIR)) {
-        await mkdir(APP_DATA_DIR);
-    }
+    /*
+     * 目录在就不碰。
+     *
+     * 原来无条件 `exists` 两次 —— 正常路径（目录一直在）白花两个 IPC。
+     */
     if (!await exists(CHART_DIR)) {
+        if (!await exists(APP_DATA_DIR)) {
+            await mkdir(APP_DATA_DIR);
+        }
         await mkdir(CHART_DIR);
     }
+
     const charts = await readDir(CHART_DIR);
-    const chartInfos: {
-        chartPath: string,
-        /** 谱面目录的绝对路径 —— 前端直接拿去「打开文件夹」，不用再拼 */
-        dir: string,
-        identifier: string,
-        title: string,
-        image: Blob,
-        type: "KPA1" | "KPA2" | "RPE",
-        lastModified: number
-    }[] = [];
+    const chartInfos: ChartInfo[] = [];
     for (const chart of charts) {
         if (chart.isDirectory) {
             const name = chart.name;
@@ -135,6 +161,9 @@ export async function queryCharts() {
         }
     }
     chartInfos.sort((a, b) => b.lastModified - a.lastModified);
+
+    chartsCache = chartInfos;
+
     return chartInfos;
 }
 

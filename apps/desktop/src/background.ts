@@ -37,6 +37,7 @@ export const queryMeta = impl.queryMeta;
 export const getPathOfChart = impl.getPathOfChart;
 export const getTexturePathOf = impl.getTexturePathOf;
 export const queryCharts = impl.queryCharts;
+export const invalidateCharts = impl.invalidateCharts;
 export const queryChartMeta = impl.queryChartMeta;
 export const queryChartHistory = impl.queryChartHistory;
 export const saveChartMeta = impl.saveChartMeta;

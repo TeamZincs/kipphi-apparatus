@@ -95,7 +95,8 @@ export async function getTexturePathOf(chartIdentifier: string) {
     return `${await getPathOfChart(chartIdentifier)}/textures`;
 }
 
-export async function queryCharts(): Promise<{
+/** 列表里的一项 */
+export interface ChartInfo {
     chartPath: string;
     dir: string;
     identifier: string;
@@ -104,7 +105,26 @@ export async function queryCharts(): Promise<{
     image: Blob;
     type: "KPA1" | "KPA2" | "RPE";
     lastModified: number;
-}[]> {
+}
+
+/**
+ * 谱面列表缓存。
+ *
+ * 每次刷新都要发一条 IPC、由主进程读 N 张谱面的 metadata / history / 插图。
+ * 增删改之后调 `invalidateCharts()` 让它失效。
+ */
+let chartsCache: ChartInfo[] | null = null;
+
+/** 增删改之后调一次，下次 `queryCharts()` 才会重新读盘 */
+export function invalidateCharts(): void {
+    chartsCache = null;
+}
+
+export async function queryCharts(
+    options: { refresh?: boolean } = {}
+): Promise<ChartInfo[]> {
+    if (!options.refresh && chartsCache) return chartsCache;
+
     const charts = await ipcCall<{
         chartPath: string,
         dir: string,
@@ -116,7 +136,7 @@ export async function queryCharts(): Promise<{
     }[]>("queryCharts");
 
     // 加载插图并返回 Blob
-    return await Promise.all(charts.map(async (chart) => {
+    const result = await Promise.all(charts.map(async (chart) => {
         const blob = await readAFileInChart(
             chart.identifier,
             chart.illustration,
@@ -127,6 +147,10 @@ export async function queryCharts(): Promise<{
             image: blob,
         };
     }));
+
+    chartsCache = result;
+
+    return result;
 }
 
 export async function queryChartMeta(chartId: string): Promise<ChartMetadata> {
