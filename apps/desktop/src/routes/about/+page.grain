@@ -5,13 +5,19 @@
 
     let isElectron = false;
 
+    /** 同步 setter：`$state` 在 async 里赋值不刷新 */
+    function setLgplText(value: string): void {
+        lgplText = value;
+    }
+
     /**
      * web-demuxer.wasm 的 LGPL-2.1 正文。
      *
-     * 在 script 里先取成变量，别在模板里写 `__LICENSE_TEXTS["LGPL-2.1"]` ——
-     * 那个写法会生成动态片段函数，实测渲染出来是空的。
+     * 不走 `__LICENSE_TEXTS`：那份是通过 Vite define 注入的，25 KB 的正文
+     * 塞进 define 之后实测渲染不出来。直接从 `static/` fetch 更可靠 ——
+     * 文件由 `THIRD_PARTY/LGPL-2.1.txt` 复制而来，两边内容一样。
      */
-    const lgplText = __LICENSE_TEXTS["LGPL-2.1"] ?? "";
+    let lgplText = $state("");
 
     interface LicenseGroup {
         /** 单个 SPDX id —— 一个组只装一种许可证 */
@@ -142,6 +148,17 @@
 
 <script onmount>
     isElectron = 'electronAPI' in window;
+
+    // `await` 之后不能直接给 `$state` 赋值（不生成刷新调用），走同步函数
+    void (async () => {
+        try {
+            const response = await fetch("/LGPL-2.1.txt");
+
+            if (response.ok) setLgplText(await response.text());
+        } catch {
+            // 加载失败就留空，模板会显示「未附带原文」
+        }
+    })();
 </script>
 
 <main class="container">

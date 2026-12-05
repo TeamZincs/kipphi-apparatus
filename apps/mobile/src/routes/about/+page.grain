@@ -9,8 +9,13 @@
     import { _ } from "#/i18n";
     import "./patch";
 
-    /** web-demuxer.wasm 的 LGPL-2.1 正文（模板里直接读全局会渲染成空） */
-    const lgplText = __LICENSE_TEXTS["LGPL-2.1"] ?? "";
+    /** web-demuxer.wasm 的 LGPL-2.1 正文，挂载后从 static/ fetch */
+    let lgplText = $state("");
+
+    /** 同步 setter：`$state` 在 async 里赋值不刷新 */
+    function setLgplText(value: string): void {
+        lgplText = value;
+    }
 
     interface LicenseGroup {
         /** 单个 SPDX id —— 一个组只装一种许可证 */
@@ -132,6 +137,18 @@
     function back(): void {
         navigate("/");
     }
+</script>
+
+<script onmount>
+    void (async () => {
+        try {
+            const response = await fetch("/LGPL-2.1.txt");
+
+            if (response.ok) setLgplText(await response.text());
+        } catch {
+            // 加载失败就留空，模板会显示「未附带原文」
+        }
+    })();
 </script>
 
 <main>
