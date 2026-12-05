@@ -621,13 +621,12 @@
                 {/if}
               </div>
               <div class="meta">
-                <span class="name">
-                  {chart.title}
-                  <span class="type">{chart.type}</span>
-                </span>
-                <!-- 路径由 background 提前拼好，直接拿 `chart.dir` -->
-                <span class="path-row">
-                  <span class="dir" title={chart.dir}>{chart.dir}</span>
+                <span class="name">{chart.title}</span>
+                <!-- 完整路径不上列表，太长；`dir` 只用来开文件夹 -->
+                <span class="id-row">
+                  <span class="id" title={chart.dir}>
+                    {chart.identifier} · {chart.type}
+                  </span>
                   <button
                     class="open-folder"
                     onclick={(event) => {
@@ -1037,33 +1036,26 @@
     white-space: nowrap;
   }
 
-  /* 类型标签跟在曲名后面，别抢主次 */
-  .type {
-    margin-left: 6px;
-    font-size: 11px;
-    color: #7a7a7a;
-  }
-
   /*
-   * 路径 + 「（打开文件夹）」。
+   * `id · type` + 「（打开文件夹）」。
    *
-   * 列表只有 280px 宽，路径几乎必然截断 —— 完整值挂在 `title` 上；
-   * 「打开文件夹」固定不缩，不然它先被吃掉。
+   * 完整路径不上列表（太长，280px 下只会剩几个字符），挂在 `title` 上给悬停看；
+   * 「打开文件夹」固定不缩，不然它先被省略号吃掉。
    */
-  .path-row {
+  .id-row {
     display: flex;
     align-items: center;
     min-width: 0;
   }
 
-  .dir {
+  .id {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 11px;
-    color: #7a7a7a;
+    font-size: 12px;
+    color: #8e8e8e;
   }
 
   .open-folder {
