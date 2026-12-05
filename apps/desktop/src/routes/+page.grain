@@ -57,6 +57,20 @@
   }
 
   /**
+   * 底层真卡片的显隐。
+   *
+   * 过渡层盖上来时要立刻藏起来：曲绘是带 alpha 的（PNG / WebP），过渡层的
+   * 卡片盖在上面时，透明区域会把底下的真卡片透出来 —— 两张图叠在一起。
+   *
+   * 用 `visibility` 而不是 `display` / `opacity`：不触发布局，也留着占位。
+   */
+  function setLiveCardVisible(visible: boolean): void {
+    const card = coverViewport?.querySelector(".cover") as HTMLElement | null;
+
+    if (card) card.style.visibility = visible ? "" : "hidden";
+  }
+
+  /**
    * 造一张过渡卡片。
    *
    * **克隆**常态那张，而不是 `createElement` 新建 —— scoped 类名
@@ -118,7 +132,12 @@
      */
     const height = coverViewport.clientHeight;
 
-    if (height <= 0) return;
+    if (height <= 0) {
+        // 提前返回：别把底层卡片留在隐藏状态
+        setLiveCardVisible(true);
+
+        return;
+    }
 
     // 上一次没播完：直接清掉，这次从「已选中项」重新开始
     clearGhost();
@@ -133,6 +152,9 @@
     // 轨道总高 = 张数 × 视口高，每张卡片靠 `flex: 1` 均分
     ghostLayer.style.display = "block";
     ghostTrack.style.height = `${(high - low + 1) * height}px`;
+
+    // 盖上来之后立刻藏底层：曲绘带 alpha，不藏会从透明区透出两张叠在一起
+    setLiveCardVisible(false);
 
     // 起点：让 `from` 那张正好停在视口里 `from` 本该在的位置（只有一张，就在顶部）
     const startY = -(from - low) * height;
@@ -150,7 +172,11 @@
       }
     );
 
-    ghostMotion.onfinish = () => clearGhost();
+    ghostMotion.onfinish = () => {
+      clearGhost();
+      // 过渡层收掉了，露出底层那张（这时它已经是目标卡片）
+      setLiveCardVisible(true);
+    };
   }
 
   /** 点列表项：先滚，再把选中态切过去（底层立刻到位，被过渡层盖着） */
