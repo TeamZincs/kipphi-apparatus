@@ -35,38 +35,140 @@
     chartInfos.findIndex((chart) => chart.identifier === selectedChart)
   );
 
-  /**
-   * 轨道位移（百分比）。
-   *
-   * `translateY` 的百分比相对**轨道自身**高度，而轨道是 N 张卡片叠起来的 ——
-   * 所以要除以 N 才换算成「第 index 张」。
-   */
-  const coverShift = $node(
-    chartInfos.length > 0 ? (-selectedIndex * 100) / chartInfos.length : 0
-  );
+  /** 常态卡片的视口（量尺寸用） */
+  let coverViewport: HTMLElement;
 
-  /*
-   * 轮播**不做动态增删**。
+  /** 过渡层：常驻但 `display: none`，切换时才显示。**不参与布局** */
+  let ghostLayer: HTMLElement;
+
+  /** 过渡层里的轨道，卡片是运行时塞进去的 */
+  let ghostTrack: HTMLElement;
+
+  /** 正在播的滚动动画 */
+  let ghostMotion: Animation | null = null;
+
+  /** 收掉过渡层：隐藏 + 清空内容，等下次切换再复用 */
+  function clearGhost(): void {
+    ghostMotion?.cancel();
+    ghostMotion = null;
+
+    if (ghostLayer) ghostLayer.style.display = "none";
+    if (ghostTrack) ghostTrack.replaceChildren();
+  }
+
+  /**
+   * 造一张过渡卡片。
    *
-   * 试过两条路都不行：
+   * **克隆**常态那张，而不是 `createElement` 新建 —— scoped 类名
+   * （`grain-xxxxxx`）只存在于编译期渲染出来的元素上，运行时新建的节点带不上，
+   * 样式会全丢。克隆能把类名、结构、曲绘的 `object-fit` 一起带过来。
    *
-   * 1. CSS `transition` + 先展开范围、下一帧再改 `transform` —— grain 的渲染
-   *    时机不受 `requestAnimationFrame` 保证，`transition` 常常不触发，直接瞬移
-   * 2. WAAPI + 播完收窄 —— `cancel()` 是同步的（transform 立刻归零），而
-   *    `{#if}` 收窄引起的 DOM 变化是异步的，中间那一帧轨道还是 N 张、位移却是
-   *    0，看着就是「滚到一半瞬移回去」
+   * 克隆完只改两处：曲绘 `src`、标题文字。
    *
-   * 现在让**轨道里始终有全部卡片**，位移只由 `selectedIndex` 决定：
-   *
-   *     translateY = -(index / count) * 100%
-   *
-   * `100%` 是轨道自身高度（count 张卡片叠起来），所以除以 count 就换算成
-   * 「第 index 张」。`transition` 只管一个纯数值的变化，天然可中断、可续接，
-   * 连续点击也不会错位。
-   *
-   * 代价是列表里每一张卡片的 `<img>` 都留在 DOM 里。谱面数量级不大，先这样；
-   * 真的嫌多了再上虚拟化（而不是靠动态增删来省）。
+   * 高度要 inline 覆盖成 `auto` + `flex: 1`：`.cover` 自己是 `height: 100%`，
+   * 那是相对 `.cover-viewport` 算的；放进过渡轨道（总高 = N × 视口高）会算错，
+   * 变成每张都占满整条轨道。
    */
+  function buildGhostCard(index: number): HTMLElement {
+    const template = coverViewport?.querySelector(".cover");
+    const chart = chartInfos[index];
+
+    if (!template) return document.createElement("div");
+
+    const card = template.cloneNode(true) as HTMLElement;
+
+    card.style.height = "auto";
+    card.style.flex = "1";
+    card.style.minHeight = "0";
+
+    const image = card.querySelector("img");
+
+    if (image) {
+      image.src = coverSrcs[index] ?? "";
+      image.alt = chart?.identifier ?? "";
+    }
+
+    const title = card.querySelector(".cover-title");
+
+    if (title) title.textContent = chart?.title ?? "";
+
+    return card;
+  }
+
+  /**
+   * 从第 `from` 张滚到第 `to` 张。
+   *
+   * 思路是「**临时层**」：
+   *
+   * 1. 底层卡片**已经是目标了**（`selectChart` 先执行），只是被过渡层盖着
+   * 2. 过渡层是独立的 `position: fixed` 块，把 `[from, to]` 之间的卡片塞进去
+   * 3. 播 `translate3d`
+   * 4. 播完 `display: none` + 清空内容 —— **露出底下本来就对的东西**
+   *
+   * 关键在第 4 步：不需要「收窄轨道」「把 transform 归零」这类同步动作，
+   * 所以不存在「cancel 是同步的、DOM 更新是异步的」造成的错位。
+   * （之前试过在同一个轨道上动态增删 + 收窄，就是栽在那里的。）
+   */
+  function animateCover(from: number, to: number): void {
+    if (!coverViewport || !ghostLayer || !ghostTrack) return;
+
+    const viewport = coverViewport.getBoundingClientRect();
+
+    if (viewport.height <= 0) return;
+
+    // 上一次没播完：直接清掉，这次从「已选中项」重新开始
+    clearGhost();
+
+    const low = Math.min(from, to);
+    const high = Math.max(from, to);
+
+    for (let index = low; index <= high; index += 1) {
+      ghostTrack.appendChild(buildGhostCard(index));
+    }
+
+    const height = viewport.height;
+
+    // 覆盖在常态卡片上方，尺寸完全一致
+    ghostLayer.style.display = "block";
+    ghostLayer.style.left = `${viewport.left}px`;
+    ghostLayer.style.top = `${viewport.top}px`;
+    ghostLayer.style.width = `${viewport.width}px`;
+    ghostLayer.style.height = `${height}px`;
+
+    // 轨道总高 = 张数 × 视口高，每张卡片靠 `flex: 1` 均分
+    ghostTrack.style.height = `${(high - low + 1) * height}px`;
+
+    // 起点：让 `from` 那张正好停在视口里 `from` 本该在的位置（只有一张，就在顶部）
+    const startY = -(from - low) * height;
+    const endY = startY - (to - from) * height;
+
+    ghostMotion = ghostTrack.animate(
+      [
+        { transform: `translate3d(0, ${startY}px, 0)` },
+        { transform: `translate3d(0, ${endY}px, 0)` }
+      ],
+      {
+        duration: 340,
+        easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
+        fill: "both"
+      }
+    );
+
+    ghostMotion.onfinish = () => clearGhost();
+  }
+
+  /** 点列表项：先滚，再把选中态切过去（底层立刻到位，被过渡层盖着） */
+  function pickChart(chart: { identifier: string }): void {
+    const current = selectedIndex;
+    const next = chartInfos.findIndex(
+      (item) => item.identifier === chart.identifier
+    );
+
+    if (next < 0 || next === current) return;
+
+    animateCover(current, next);
+    selectChart(chart);
+  }
 
 
 
@@ -104,7 +206,7 @@
 
     if (next === current) return;
 
-    selectChart(chartInfos[next]);
+    pickChart(chartInfos[next]);
   }
 </script>
 
@@ -165,18 +267,16 @@
               轮播：点另一项时，把 `[from, to]` 之间所有谱面的卡片都渲染进
               轨道滚过去，`transitionend` 之后再收窄到一张（多余的随之移除）。
             -->
-            <div class="cover-viewport">
-              <div
-                class="cover-track"
-                style="transform: translate3d(0, {coverShift}%, 0)"
-              >
-                {#for [index, chart] of chartInfos.entries()}
-                  <div class="cover">
-                    <img src={coverSrcs[index] ?? ""} alt={chart.identifier} />
-                    <div class="cover-title">{chart.title}</div>
-                  </div>
-                {/for}
-              </div>
+            <div class="cover-viewport" bind:this={coverViewport}>
+              {#if selectedChartInfo}
+                <div class="cover">
+                  <img
+                    src={coverSrcs[selectedIndex] ?? ""}
+                    alt={selectedChartInfo.identifier}
+                  />
+                  <div class="cover-title">{selectedChartInfo.title}</div>
+                </div>
+              {/if}
             </div>
             <div class="actions">
               <a href="/charts/{selectedChartInfo.identifier}">
@@ -197,6 +297,17 @@
             </div>
           {/if}
         </div>
+      </div>
+
+      <!--
+        过渡层：常驻但 `display: none`，切换时才显示。
+
+        `position: fixed` + `pointer-events: none`，完全脱离布局，也不挡命中。
+        播完 `clearGhost()` 把它隐藏并清空内容 —— **底层本来就是目标卡片**，
+        所以这里只要「露出来」，不需要任何收窄 / 归零的同步动作。
+      -->
+      <div class="cover-ghost" bind:this={ghostLayer}>
+        <div class="cover-ghost-track" bind:this={ghostTrack}></div>
       </div>
     {:else}
       <p class="empty">{_("chartIndex.noCharts")}</p>
@@ -448,25 +559,32 @@
     overflow: hidden;
   }
 
-  /*
-   * 轨道：N 张卡片竖排，高度是 N 个视口高。
-   *
-   * `transition` 只管 `transform` 一个纯数值的变化 —— 卡片集合是固定的，
-   * 不会在动画过程中增删，所以不存在「track 高度变了、百分比含义跟着变」的问题。
-   */
-  .cover-track {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    transition: transform 0.4s cubic-bezier(0.22, 0.61, 0.36, 1);
-    will-change: transform;
-  }
-
   .cover {
     position: relative;
-    flex: 0 0 100%;
+    height: 100%;
     overflow: hidden;
+  }
+
+  /*
+   * 过渡层：切换时盖在常态卡片上的「假轨道」。
+   *
+   * 位置 / 尺寸由 JS 按视口 rect 现设（`position: fixed`），这里只保证
+   * 不参与布局、不接收事件。
+   */
+  .cover-ghost {
+    position: fixed;
+    display: none;
+    overflow: hidden;
+    border-radius: 12px;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  /* 里面的卡片是 `.cover` 的克隆（带 scoped 类名），这里只管排布 */
+  .cover-ghost-track {
+    display: flex;
+    flex-direction: column;
+    will-change: transform;
   }
 
   .cover :global(img) {
