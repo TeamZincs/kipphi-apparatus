@@ -383,6 +383,7 @@ history:
 export:
   convertToRPEJSONOnly: 仅转谱为RPEJSON
   exportPEZ: 导出PEZ文件
+  working: 正在转换…
   noShaderSupport: KPA只打包纹理，不会打包着色器。（事实上也不支持使用着色器）
 about:
   title: 关于

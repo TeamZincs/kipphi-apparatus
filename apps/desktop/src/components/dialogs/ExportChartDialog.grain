@@ -1,0 +1,101 @@
+<script>
+    /* 导出：两步都只是「点一下、等转换、存盘」，原页面那两个按钮原地搬过来 */
+    import { _ } from "#/i18n";
+    import { convertPEZ, convertRPEJSON } from "#/convertChart";
+    import { downloadFile } from "#/background";
+    import { notify } from "#/notify";
+
+    let { chartId } = $props<{ chartId: string }>();
+
+    /** 正在转换/保存的格式，同时用来禁用另一个按钮 */
+    let busy = $state<"rpe" | "pez" | null>(null);
+
+    function save(fileName: string, content: ArrayBuffer | string): void {
+        const bytes =
+            typeof content === "string"
+                ? new TextEncoder().encode(content)
+                : new Uint8Array(content);
+
+        // 第三参 = 用系统的「另存为」对话框
+        void downloadFile(fileName, bytes, true);
+    }
+
+    async function exportRpe(): Promise<void> {
+        if (busy) return;
+
+        busy = "rpe";
+
+        try {
+            save(`${chartId}.rpe.json`, await convertRPEJSON(chartId));
+        } catch (error) {
+            notify(String(error), "error");
+        } finally {
+            busy = null;
+        }
+    }
+
+    async function exportPez(): Promise<void> {
+        if (busy) return;
+
+        busy = "pez";
+
+        try {
+            save(`${chartId}.pez`, await convertPEZ(chartId));
+        } catch (error) {
+            notify(String(error), "error");
+        } finally {
+            busy = null;
+        }
+    }
+</script>
+
+<div class="choices">
+    <button
+        disabled={busy !== null}
+        onclick={() => {
+            void exportRpe();
+        }}
+    >
+        {busy === "rpe" ? _("export.working") : _("export.convertToRPEJSONOnly")}
+    </button>
+    <button
+        disabled={busy !== null}
+        onclick={() => {
+            void exportPez();
+        }}
+    >
+        {busy === "pez" ? _("export.working") : _("export.exportPEZ")}
+    </button>
+</div>
+
+<style>
+    .choices {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    button {
+        padding: 14px 16px;
+        border: 1px solid #3e3e3e;
+        border-radius: 10px;
+        background: #343434;
+        color: #e0e0e0;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        transition:
+            background-color 0.15s ease,
+            border-color 0.15s ease;
+    }
+
+    button:hover:not(:disabled) {
+        background: #3d3d3d;
+        border-color: #525252;
+    }
+
+    button:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+</style>

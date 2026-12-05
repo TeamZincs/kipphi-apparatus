@@ -2,7 +2,12 @@
   import { _ } from "#/i18n";
   import ImageLoader from "#/components/ImageLoader.grain";
   import Navigator from "#/components/Navigator.grain";
+  import Dialog from "#/components/Dialog.grain";
+  import ExportChartDialog from "#/components/dialogs/ExportChartDialog.grain";
   import { disposeChart, queryCharts, readChart } from "#/background";
+
+  /** 当前打开的弹窗。创建 / 导入 / 导出都不再跳独立页面 */
+  let activeDialog = $state<"create" | "import" | "export" | null>(null);
 
   // 原来是 `+page.ts` 的 load：grain 没有 load，改成挂载后自己取
   let chartInfos = $state([]);
@@ -582,9 +587,11 @@
                 <a href="/charts/{selectedChartInfo.identifier}">
                   {_("chartIndex.charts.edit")}
                 </a>
-                <a href="/charts/{selectedChartInfo.identifier}/export">
-                  {_("chartIndex.charts.export")}
-                </a>
+                <button
+                  onclick={() => {
+                    activeDialog = "export";
+                  }}
+                >{_("chartIndex.charts.export")}</button>
                 <a href="/charts/{selectedChartInfo.identifier}/history">
                   {_("chartIndex.charts.history")}
                 </a>
@@ -610,6 +617,17 @@
     MIT Licensed.
   </footer>
 </main>
+
+{#if activeDialog === "export" && selectedChartInfo}
+  <Dialog
+    title={_("chartIndex.charts.export")}
+    onclose={() => {
+      activeDialog = null;
+    }}
+  >
+    <ExportChartDialog chartId={selectedChartInfo.identifier} />
+  </Dialog>
+{/if}
 
 <style>
   /*
@@ -644,10 +662,13 @@
     border: 1px solid #3e3e3e;
     border-radius: 8px;
     color: #dcdcdc;
+    font: inherit;
     font-size: 16px;
     padding: 10px 20px;
     text-decoration: none;
     align-content: center;
+    /* 现在既可能是 <a> 也可能是 <button>，统一一下 */
+    cursor: pointer;
     transition:
       background-color 0.15s ease,
       border-color 0.15s ease;
