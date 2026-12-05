@@ -9,6 +9,9 @@
     import { _ } from "#/i18n";
     import "./patch";
 
+    /** web-demuxer.wasm 的 LGPL-2.1 正文（模板里直接读全局会渲染成空） */
+    const lgplText = __LICENSE_TEXTS["LGPL-2.1"] ?? "";
+
     interface LicenseGroup {
         /** 单个 SPDX id —— 一个组只装一种许可证 */
         id: string;
@@ -142,20 +145,6 @@
         <p class="desc">{_("about.desc")}</p>
         <p class="desc">{_("about.webdemuxer")}</p>
 
-        <!--
-            web-demuxer.wasm 是静态文件，不在 npm dependencies 里，不会自动
-            进 `__DEPENDENCIES`。正文来自 `THIRD_PARTY/LGPL-2.1.txt`。
-        -->
-        <details class="license standalone">
-            <summary>
-                <span class="license-id">LGPL-2.1</span>
-                <span class="license-count">web-demuxer.wasm</span>
-            </summary>
-            <pre class="text">{__LICENSE_TEXTS["LGPL-2.1"] ?? _(
-                "about.noLicenseText"
-            )}</pre>
-        </details>
-
         <h2>{_("about.dependencies")}</h2>
 
         <!-- 包和许可证的对应关系（窄屏用两列，版本跟在包名后面） -->
@@ -208,6 +197,22 @@
                 </ul>
             </details>
         {/for}
+
+        <!--
+            web-demuxer.wasm 是静态文件，不在 npm dependencies 里，不会自动
+            进上面的依赖表。正文来自 `THIRD_PARTY/LGPL-2.1.txt`，放在页面末尾。
+        -->
+        <details class="license standalone">
+            <summary>
+                <span class="license-id">LGPL-2.1</span>
+                <span class="license-count">web-demuxer.wasm</span>
+            </summary>
+            {#if lgplText}
+                <pre class="text">{lgplText}</pre>
+            {:else}
+                <p class="missing">{_("about.noLicenseText")}</p>
+            {/if}
+        </details>
     </section>
 </main>
 

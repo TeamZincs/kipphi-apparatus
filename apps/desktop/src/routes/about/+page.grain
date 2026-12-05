@@ -5,6 +5,14 @@
 
     let isElectron = false;
 
+    /**
+     * web-demuxer.wasm 的 LGPL-2.1 正文。
+     *
+     * 在 script 里先取成变量，别在模板里写 `__LICENSE_TEXTS["LGPL-2.1"]` ——
+     * 那个写法会生成动态片段函数，实测渲染出来是空的。
+     */
+    const lgplText = __LICENSE_TEXTS["LGPL-2.1"] ?? "";
+
     interface LicenseGroup {
         /** 单个 SPDX id —— 一个组只装一种许可证 */
         id: string;
@@ -143,20 +151,6 @@
         <p>{_("about.desc")}</p>
         <p>{_("about.webdemuxer")}</p>
 
-        <!--
-            web-demuxer.wasm 是静态文件，不在 npm dependencies 里，所以不会
-            自动进 `__DEPENDENCIES`。单独放一个折叠块，正文同样来自
-            `THIRD_PARTY/LGPL-2.1.txt`（从 web-demuxer 仓库原文拷贝）。
-        -->
-        <details class="license standalone">
-            <summary>
-                <span class="license-id">LGPL-2.1</span>
-                <span class="license-count">web-demuxer.wasm</span>
-            </summary>
-            <pre class="license-text">{__LICENSE_TEXTS["LGPL-2.1"] ?? _(
-                "about.noLicenseText"
-            )}</pre>
-        </details>
         <div class="table">
 
             <span>{_("about.apparatus")}</span><span>{__APP_VERSION} ({ isElectron ? "Electron" : "Tauri"})</span>
@@ -223,6 +217,23 @@
                 </details>
             {/for}
         </div>
+
+        <!--
+            web-demuxer.wasm 是静态文件，不在 npm dependencies 里，所以不会
+            自动进上面的依赖表。正文来自 `THIRD_PARTY/LGPL-2.1.txt`
+            （从 web-demuxer 仓库原文拷贝）。放在页面末尾，和上面的包列表分开。
+        -->
+        <details class="license standalone">
+            <summary>
+                <span class="license-id">LGPL-2.1</span>
+                <span class="license-count">web-demuxer.wasm</span>
+            </summary>
+            {#if lgplText}
+                <pre class="license-text">{lgplText}</pre>
+            {:else}
+                <p class="license-missing">{_("about.noLicenseText")}</p>
+            {/if}
+        </details>
     </div>
 </main>
 
