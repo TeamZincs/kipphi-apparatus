@@ -112,9 +112,13 @@
   function animateCover(from: number, to: number): void {
     if (!coverViewport || !ghostLayer || !ghostTrack) return;
 
-    const viewport = coverViewport.getBoundingClientRect();
+    /*
+     * 过渡层是 `.cover-viewport` 里的 `position: absolute; inset: 0`，
+     * 坐标系和常态卡片完全一致 —— 不需要算 rect，也不怕窗口缩放 / 布局变动。
+     */
+    const height = coverViewport.clientHeight;
 
-    if (viewport.height <= 0) return;
+    if (height <= 0) return;
 
     // 上一次没播完：直接清掉，这次从「已选中项」重新开始
     clearGhost();
@@ -126,16 +130,8 @@
       ghostTrack.appendChild(buildGhostCard(index));
     }
 
-    const height = viewport.height;
-
-    // 覆盖在常态卡片上方，尺寸完全一致
-    ghostLayer.style.display = "block";
-    ghostLayer.style.left = `${viewport.left}px`;
-    ghostLayer.style.top = `${viewport.top}px`;
-    ghostLayer.style.width = `${viewport.width}px`;
-    ghostLayer.style.height = `${height}px`;
-
     // 轨道总高 = 张数 × 视口高，每张卡片靠 `flex: 1` 均分
+    ghostLayer.style.display = "block";
     ghostTrack.style.height = `${(high - low + 1) * height}px`;
 
     // 起点：让 `from` 那张正好停在视口里 `from` 本该在的位置（只有一张，就在顶部）
@@ -277,6 +273,14 @@
                   <div class="cover-title">{selectedChartInfo.title}</div>
                 </div>
               {/if}
+
+              <!--
+                过渡层：`absolute; inset: 0`，和上面那张常态卡片共用同一个
+                坐标系（`overflow: hidden` 也由 `.cover-viewport` 负责）。
+              -->
+              <div class="cover-ghost" bind:this={ghostLayer}>
+                <div class="cover-ghost-track" bind:this={ghostTrack}></div>
+              </div>
             </div>
             <div class="actions">
               <a href="/charts/{selectedChartInfo.identifier}">
@@ -568,16 +572,16 @@
   /*
    * 过渡层：切换时盖在常态卡片上的「假轨道」。
    *
-   * 位置 / 尺寸由 JS 按视口 rect 现设（`position: fixed`），这里只保证
-   * 不参与布局、不接收事件。
+   * `absolute; inset: 0` —— 和常态卡片共用 `.cover-viewport` 的坐标系，
+   * 不用算 rect。滚动 / 缩放时也跟着走，不会和底下的真图错开。
    */
   .cover-ghost {
-    position: fixed;
+    position: absolute;
+    inset: 0;
     display: none;
     overflow: hidden;
-    border-radius: 12px;
     pointer-events: none;
-    z-index: 20;
+    z-index: 2;
   }
 
   /* 里面的卡片是 `.cover` 的克隆（带 scoped 类名），这里只管排布 */
