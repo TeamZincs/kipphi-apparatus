@@ -61,6 +61,21 @@
     let host: HTMLElement;
     let view: EditorView | null = null;
 
+    /**
+     * 把编辑器内容写回 `value`。
+     *
+     * **不能直接写在 `updateListener` 里**。`$bindable` 的写入会被编译器改写成
+     * `__binding$value.set(...)`，但它只认得出编译期能看到的赋值点 ——
+     * `EditorView.updateListener.of((update) => { value = ... })` 这个回调是
+     * **传给第三方库的**，编译器不改写，`value = ...` 就变成了给局部变量赋值，
+     * 父组件永远收不到。表现是「面板里改了半天，点应用还是原来的值」。
+     *
+     * 挪进普通函数体，赋值点回到编译器能看到的范围。
+     */
+    function commit(text: string): void {
+        value = text;
+    }
+
     /** 主题跟着 `app.css` 的变量走，亮 / 暗色自动切换 */
     const theme = EditorView.theme({
         "&": {
@@ -108,7 +123,8 @@
                 placeholderExt(placeholder),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged) {
-                        value = update.state.doc.toString();
+                        // 走 `commit`，别在这里直写 `value`（见它的注释）
+                        commit(update.state.doc.toString());
                     }
                 })
             ]

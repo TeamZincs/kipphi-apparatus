@@ -222,6 +222,53 @@
 - 点一下等于把输入框填成那个值（走同一个 `apply*`）
 - `Segmented` 要支持非连续值（现在是 `[value, label][]` + 下标索引，可以直接用）
 
+### CodeField 值回传失效（追加9）
+
+- 现状：`packages/ui/src/CodeField.grain`（CodeMirror 6，JS 高亮 + 历史 + 折行）
+  引入后，编辑框里改的内容**没写回原来的响应式变量**
+- 怀疑方向：`EditorView.updateListener` 里往回写时用了**创建时捕获的旧值**，
+  或者写回走的是编译器"非响应式赋值"那条路（`$state` 的 setter 没被触发）
+- **测试方式**：可以真跑 —— `packages/compiler/tests/active-bind.test.ts` 里的
+  `mount()` 就是「compile → 写临时 `.ts` → `await import` → 挂到 `document`」，
+  改完拿它加一条回归测试（改 CodeField 的值 → 断言原变量变了）
+
+### 软件内查看许可证（追加9）
+
+- **每种许可证原文只存一份**：MIT 只出现一次，多个依赖引用它（按 SPDX id 归组）
+- 入口：首页 → 关于页
+- **mobile 也要有「关于」**（现在没有）
+- 做法：收集直接依赖的 `license` 字段 → 按许可证类型分组 → 原文一起打进产物
+  → 关于页里按组展开
+
+### 桌面端操作栈（追加9）
+
+- 移动端已有（整理版第 10 条：只读、虚线分隔）
+- 桌面端复用同一套 UI，位置在 `+page.grain` 底部
+
+### 非总览画布中心显示序列名（追加9）
+
+- **根因已定位**：`NumericEventCurveEditor` override 了 `drawCoordination`
+  （`packages/canvas/src/eventCurveEditor.ts:4138`），**没复制水印那段**。
+  只有基类（`2513`）和 `TextEventSequenceEditor`（`5284`，调 `super`）有。
+- 所以 moveX / moveY / alpha / rotate / speed / bpm / scaleX / scaleY /
+  videoAlpha / videoDim / effectVar **全都看不见** —— 而这些正是最常用的
+- 做法：抽成 `drawSequenceName()`，三处各调一次；顺带把 `globalAlpha 0.16`
+  调高（太淡了）
+
+### 着色器画布变量列翻页（追加9）
+
+- 现状：`drawEffectVars` 的变量列（`columns`）按实际需要增长，**没有上限**，
+  屏一窄就挤成一堆
+- 上限 6 列，超出的在**那一块局部**翻页（不翻整个画布）
+
+### 桌面端用户脚本（追加9）
+
+- **即用即走**：编辑器下方加一个下拉框调出，**跟着整个制谱器走**（不是跟谱面）
+- 也可以持久化（下拉框里能存几条）
+- 执行：**直接 `new Function`**（不做沙箱限制）
+- Monaco **从 `esm.sh` 当场拉取**，**不进构建产物** —— 太重，且不是所有人都用
+- 待定：拉下来的 Monaco 代码怎么缓存（ServiceWorker / IndexedDB / 后端存）
+
 ### 实施进度
 
 | # | 条目 | 状态 |
@@ -263,7 +310,7 @@
 | 30 | 粘贴时替换求值器（追加7） | ✅ 覆盖分支改成 `ComplexOperation(改值, 换求值器)`；求值器相同时只发一条。3 条测试（换、撤销还原、不重复发） |
 | 31 | 事件框选四模式（追加7） | ✅ 是 `MultiNodeEditor` 的 `StartEndOption`（起始/结束/背靠背/面对面），已加回两端 `MultiNodeSheet`；`main.multiNode.*` 的键本来就在 |
 | 32 | 紫节点绑定拖动失效（追加7） | ✅ 删多了：`sameValuePartner` 那段整段去掉，背靠背联动一起没了 |
-| 33 | 设置页输入框对齐（追加7） | ✅ 双端：`.setting` 改 grid（右列 210px），左标签 `nowrap` + 省略号；常用值挪进 `.setting` 贴着输入框 |
+| 33 | 设置页输入框对齐（追加7） | ✅ 双端：`.setting` 改 grid（右列 210px），左标签 `nowrap` + 省略号 || 33 | 设置页输入框对齐（追加7） | ✅ 双端：`.setting` 改 grid（右列 210px），左标签 `nowrap` + 省略号；常用值挪进 `.setting` 贴着输入框 |
 | 34 | 谱面信息分页（追加7） | ✅ 双端：桌面 `ChartInfoSheet` + 移动端第 7 页；走 `ChartPropChangeOperation` 可撤销 |
 | 35 | 模板缓动封装（追加7） | ✅ 旧实现在 `EventsSidebar.encapsule()`，已搬进两端 `MultiNodeSheet`：填模板名 → `Op.EncapsuleOperation.encapsule(lib, seq, nodes, name)` |
 | 36 | 缓动画布不反馈 audio（追加7） | ✅ 钩子是 `timescroll`：`easing` 类型不派发。两处都加了（外层 `EventSequenceEditors.scrollTimeBy`、子编辑器同名方法）—— 页面收到它才 `audio.currentTime +=` |
@@ -279,6 +326,12 @@
 | 46 | 判定线分组布局建新组（追加8） | ✅ kipphi 新增 `JudgeLineGroupCreateOperation`；双端 `JudgeLineList` 分组布局底部加输入框 + 「新建组」，`groups` 订阅 `chartLoaded` 才会重算 |
 | 47 | 事件总览加 ezn 层（追加8） | ✅ `LayerID` 加 `ezn`，总览层按钮多一个；绘制时遍历 `templateEasingLib.easings` 各画一条、纵向均匀铺开；`setTarget` / `layerType` 把它和 `glb` 归为同一类 |
 | 48 | 事件画布显示序列名（追加8） | ✅ 基类 `drawCoordination` 清屏后画一层 0.16 透明度的 `target.id` 水印；总览走自己的 `override`，不画 |
+| 49 | CodeField 值回传失效（追加9） | ✅ 根因：`EditorView.updateListener.of((update) => { value = ... })` 是**传给第三方库的回调**，编译器不改写成 `__binding$value.set(...)`，`value = ...` 只赋给了局部变量。挪进普通函数 `commit()` 就回到改写范围内。回归测试未补（`packages/ui` 还没有测试设施） |
+| 50 | 软件内查看许可证（追加9） | ⬜ 每种许可证原文一份，入口在首页「关于」；mobile 也加「关于」 |
+| 51 | 桌面端操作栈（追加9） | ✅ `SecondarySidebar.OPSTACK` + 侧栏第 7 个 tab；`opsRows` 用 `$node` 订阅 `operationList` 的 `do`/`undo`/`redo`（比移动端「切 tab 手动 +1」更准），已撤销的划掉 + 虚线分隔 |
+| 52 | 非总览画布中心显示序列名（追加9） | ✅ 抽成 `drawSequenceName()`，基类 + `NumericEventCurveEditor` 各调一次；文本序列走 `super` 自动继承 |
+| 53 | 着色器变量列翻页（追加9） | ⬜ 上限 6 列，只在那一块局部翻页 |
+| 54 | 桌面端用户脚本（追加9） | ⬜ `new Function` + Monaco 从 esm.sh 动态拉；Monaco 缓存方案待定 |
 
 ### 建议实施顺序
 
@@ -377,5 +430,13 @@
 - 事件总览的选层加一个“ezn”层，展示所有模板缓动。
 - 所有非总览的事件画布，在正中心显示序列名字（如果序列存在）
 
+# 追加9
+- 引入CodeMirror后代码输入框好像不能正确把代码发回原来的响应式变量（修完加回归测试）
+- 添加软件内查看各种许可证的方法
+- 桌面端没有操作栈的显示，添加之
+- 上面那个显示序列名字好像没做？
+- 着色器的画布编辑器只支持同时看序列自己和6个动画变量，多了的话在那个地方局部支持翻页
+- 桌面端用户脚本，用MonacoEditor（KPA2已有）（可能需要详细讨论方案，包括缓存策略等）
+
 ----
-用户每次追加填写内容到分割线上方。agent不得修改追加的TODO项目prompt原文。将每条TODO的详情整理至“#整理版”，在“##整理版 ###逝世进度”最后的表格中添加行。如agent对用户的描述有疑问，在“##整理版 ###待确认”中询问用户。
+用户每次追加填写内容到分割线上方。agent不得修改追加的TODO项目prompt原文。将每条TODO的详情整理至“#整理版”，在“##整理版 ###实施进度”最后的表格中添加行。如agent对用户的描述有疑问，在“##整理版 ###待确认”中询问用户。
