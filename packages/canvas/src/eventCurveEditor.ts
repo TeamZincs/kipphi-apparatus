@@ -223,7 +223,7 @@ type ChangeTargetOptions = { judgeLine?: JudgeLine; layerID?: LayerID };
 const ALL = 255;
 
 /**
- * 总览里能选的“层”。
+ * 总览里能选的"层"。
  *
  * `eff` 是特效段，`ezn` 是**所有模板缓动**（`chart.templateEasingLib`）——
  * 它不对应任何一条判定线，纯粹用来横向比较几条模板曲线。
@@ -2510,6 +2510,42 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         this.dispatchEvent(Object.assign(new Event("timescroll"), { deltaBeats }));
     }
 
+    /**
+     * 正中心淡淡的序列名。
+     *
+     * 放在**清屏之后、网格之前**：后画的网格和曲线会盖在上面，看起来像水印
+     * 而不是遮挡物。用屏幕坐标画，缩放 / 平移不影响它的位置和大小。
+     *
+     * 抽成方法是因为 `NumericEventCurveEditor` **override 了 `drawCoordination`**
+     * 却没复制这段 —— 数值序列（moveX / alpha / speed / bpm …）全看不见水印，
+     * 而这些正是最常用的。
+     *
+     * 总览（`GeneralEventSequencesEditor`）**不要调**：它一屏里是好几条序列，
+     * 写谁的名字都不对。
+     */
+    protected drawSequenceName(): void {
+        const sequenceName = (this as unknown as { target?: { id?: string } })
+            .target?.id;
+
+        if (!sequenceName) return;
+
+        const { context } = this;
+
+        context.save();
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.globalAlpha = 0.16;
+        context.fillStyle = this.timeGridColor;
+        context.font = `${scaleFont(26, this.canvas.width)}px phigros`;
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(
+            sequenceName,
+            this.canvas.width / 2,
+            this.canvas.height / 2,
+        );
+        context.restore();
+    }
+
     drawCoordination(beats: number) {
         const [boundLeft, boundTop, boundWidth, boundHeight] =
             this.clippingRect;
@@ -2539,33 +2575,8 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         // 计算上下界
         // 画布上的状态文字（State / Beats / Selected …）已移到工具栏按钮里
 
-        /*
-         * 正中心淡淡的序列名。
-         *
-         * 放在**清屏之后、网格之前**：后画的网格和曲线会盖在上面，看起来像
-         * 水印而不是遮挡物。用屏幕坐标画，缩放 / 平移不影响它的位置和大小。
-         *
-         * 总览走的是自己那份 `override drawCoordination`，不会到这里 ——
-         * 它一屏里是好几条序列，写谁的名字都不对。
-         */
-        const sequenceName = (this as unknown as { target?: { id?: string } })
-            .target?.id;
+        this.drawSequenceName();
 
-        if (sequenceName) {
-            context.save();
-            context.setTransform(1, 0, 0, 1, 0, 0);
-            context.globalAlpha = 0.16;
-            context.fillStyle = this.timeGridColor;
-            context.font = `${scaleFont(26, this.canvas.width)}px phigros`;
-            context.textAlign = "center";
-            context.textBaseline = "middle";
-            context.fillText(
-                sequenceName,
-                this.canvas.width / 2,
-                this.canvas.height / 2,
-            );
-            context.restore();
-        }
         context.save();
         context.strokeStyle = this.timeGridColor;
         context.fillStyle = this.timeGridColor;
@@ -4163,6 +4174,10 @@ export abstract class EventSequenceEditor<
         // const basis = -medianOf(valueRange) / lengthOf(valueRange) * this.innerHeight;
         // 计算上下界
         // 画布上的状态文字（State / Beats / Selected …）已移到工具栏按钮里
+
+        // 数值序列也要水印 —— 这个 override 原来漏了，moveX / alpha / speed 全看不见
+        this.drawSequenceName();
+
         context.save();
         context.strokeStyle = this.timeGridColor;
         context.fillStyle = this.timeGridColor;
