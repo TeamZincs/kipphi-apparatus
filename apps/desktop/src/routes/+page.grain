@@ -25,6 +25,23 @@
   /** 正在确认删除当前谱面 */
   let confirmingDelete = $state(false);
 
+  /** 删除进行中：确认行留着，但两个按钮都禁用 */
+  let deleting = $state(false);
+
+  /*
+   * 状态切换一律走同步函数。
+   *
+   * `$state` 在 `async` 函数里赋值**不会**生成刷新调用（编译器只在同步赋值点
+   * 后面插 `update$`），所以 `removeChart` 这种 async 流程里不能直接赋。
+   */
+  function setDeleting(value: boolean): void {
+    deleting = value;
+  }
+
+  function setConfirming(value: boolean): void {
+    confirmingDelete = value;
+  }
+
   /** 当前谱面已经写过的时长（秒）—— 原删除页会显示，这里也保留 */
   let deletingTime = $state(0);
 
@@ -42,20 +59,32 @@
 
     if (!info) return;
 
-    confirmingDelete = true;
-    deletingTime = 0;
-    deletingInKPA = false;
+    // 先进入确认态（同步），时长读到了再补
+    setConfirming(true);
+    setDeleteInfo(0, false);
+
+    let seconds = 0;
+    let inKPA = false;
 
     try {
       const loaded = await readChart(info.identifier, info.chartPath);
 
       if (!("META" in loaded)) {
-        deletingInKPA = true;
-        deletingTime = (loaded as { chartTime: number }).chartTime;
+        inKPA = true;
+        seconds = (loaded as { chartTime: number }).chartTime;
       }
     } catch {
       // 读不到就当没有时长信息，不影响删除
     }
+
+    // `await` 之后的赋值同样不能直写 —— 走同步函数；期间用户点了取消就别补了
+    if (confirmingDelete) setDeleteInfo(seconds, inKPA);
+  }
+
+  /** 同步写「写了多久」（`$state` 在 async 里赋值不刷新） */
+  function setDeleteInfo(seconds: number, inKPA: boolean): void {
+    deletingTime = seconds;
+    deletingInKPA = inKPA;
   }
 
   /**
@@ -85,18 +114,20 @@
   async function removeChart(): Promise<void> {
     const info = selectedChartInfo;
 
-    if (!info) return;
+    // 已经在删了：重复点击直接忽略
+    if (!info || deleting) return;
+
+    setDeleting(true);
 
     try {
       await disposeChart(info.identifier);
     } catch (error) {
       // 失败就留在确认态，别装成已经删掉了
       console.error("[chart] 删除失败", error);
+      setDeleting(false);
 
       return;
     }
-
-    confirmingDelete = false;
 
     /*
      * `await` 之后**不要直接给 `$state` 赋值**。
@@ -114,6 +145,10 @@
     } catch {
       fresh = [];
     }
+
+    // 删完了才恢复 4 个按钮，删除期间确认行一直留着
+    setDeleting(false);
+    setConfirming(false);
 
     applyCharts(fresh);
   }
@@ -594,16 +629,20 @@
                 </span>
                 <button
                   class="plain"
+                  disabled={deleting}
                   onclick={() => {
-                    confirmingDelete = false;
+                    setConfirming(false);
                   }}
                 >{_("chartIndex.charts.cancel")}</button>
                 <button
                   class="danger"
+                  disabled={deleting}
                   onclick={() => {
                     void removeChart();
                   }}
-                >{_("chartIndex.charts.delete")}</button>
+                >{deleting
+                    ? _("chartIndex.charts.deleting")
+                    : _("chartIndex.charts.delete")}</button>
               </div>
             {:else}
               <div class="actions">
@@ -1003,7 +1042,7 @@
       border-color 0.15s ease;
   }
 
-  .actions > button:not(.kpa-btn):hover {
+  .actions > button:not(.kpa-btn):hover:not(:disabled) {
     background: #3d3d3d;
     border-color: #525252;
   }
@@ -1013,9 +1052,15 @@
     border-color: #5a3234;
   }
 
-  .actions > button.danger:hover {
+  .actions > button.danger:hover:not(:disabled) {
     background: #4a2b2d;
     border-color: #7a3d40;
+  }
+
+  /* 删除进行中：两个按钮都变暗且不可点 */
+  .actions > button:not(.kpa-btn):disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   /* 确认行：左边一句提示，右边两个按钮 */
