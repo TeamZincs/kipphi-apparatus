@@ -41,31 +41,35 @@ const LICENSE_FILE_PATTERN = /^(?:licen[cs]e|copying)(?:[.\-_][a-z0-9.\-_]+)?$/i
  */
 const NOT_LICENSE_TEXT = /\.(?:spdx|json|xml|ya?ml)$/i;
 
-/** 把 `MIT OR Apache-2.0` / `(MIT OR GPL-3.0-or-later)` 拆成单个 SPDX id */
-function splitLicenseIds(license: string): string[] {
-    return license
-        .replace(/[()]/g, "")
-        .split(/\s+(?:OR|AND)\s+|\//i)
-        .map((part) => part.trim())
-        .filter(Boolean);
-}
-
 /**
- * 从文件名判断它装的是哪个 SPDX。
+ * 许可证正文目录（仓库根），由 `scripts/collect-licenses.mts` 生成。
  *
- * `LICENSE-MIT` → MIT、`LICENSE-APACHE-2.0` → Apache-2.0。去掉所有非字母
- * 数字再比 `includes`，分隔符是 `-` 还是 `.` 都行。
+ * 文件名固定成 `<SPDX>.txt` —— 不再依赖各包自己的命名，也不用在构建期扫
+ * node_modules。
  */
-function licenseIdOfFile(fileName: string, ids: string[]): string | null {
-    const compact = fileName.toUpperCase().replace(/[^A-Z0-9]/g, "");
+const LICENSE_DIR = resolve(REPO_ROOT, 'THIRD_PARTY');
 
-    for (const id of ids) {
-        const key = id.toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** SPDX id -> 正文。一次读全部，目录里就那么几个文件 */
+function readLicenseTexts(): Record<string, string> {
+    const texts: Record<string, string> = {};
 
-        if (key && compact.includes(key)) return id;
+    let entries: string[];
+
+    try {
+        entries = readdirSync(LICENSE_DIR);
+    } catch {
+        return texts;
     }
 
-    return null;
+    for (const name of entries) {
+        if (!name.endsWith('.txt')) continue;
+
+        texts[name.slice(0, -'.txt'.length)] = readFileSync(resolve(LICENSE_DIR, name))
+            .toString()
+            .trim();
+    }
+
+    return texts;
 }
 
 /** 读一个包所有的许可证文件（双许可的包有两份，各有各的 Copyright 行） */
@@ -138,7 +142,6 @@ function collectLicenses() {
         readFileSync(resolve(CONFIG_DIR, 'package.json')).toString()
     );
     const dependencies: Dependency[] = [];
-    const texts: Record<string, string> = {};
 
     for (const name of Object.keys(pkg.dependencies ?? {})) {
         if (INTERNAL_PACKAGES.has(name)) continue;
@@ -174,29 +177,14 @@ function collectLicenses() {
             copyright: [...new Set(files.flatMap((file) => extractCopyright(file.text)))]
         });
 
-        /*
-         * 正文**按 SPDX 分别存**：`MIT OR Apache-2.0` 是两个许可证、两块正文。
-         * 文件名里带对应 id 的优先。
-         */
-        const ids = splitLicenseIds(license);
-
-        for (const id of ids) {
-            if (texts[id]) continue;
-
-            const matched = files.find(
-                (file) => licenseIdOfFile(file.name, [id]) === id
-            );
-            const text =
-                matched?.text ?? (ids.length === 1 ? files[0]?.text : undefined);
-
-            if (text) texts[id] = text;
-        }
     }
 
-    return { dependencies, texts };
+    return dependencies;
 }
 
-const { dependencies, texts } = collectLicenses();
+const dependencies = collectLicenses();
+/** 正文单独从 `THIRD_PARTY/` 读，不碰 node_modules */
+const texts = readLicenseTexts();
 
 const APP_VERSION: string = JSON.parse(
     readFileSync(resolve(CONFIG_DIR, 'package.json')).toString()

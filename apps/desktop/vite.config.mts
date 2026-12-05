@@ -233,12 +233,40 @@ const INTERNAL_PACKAGES = new Set([
 ]);
 
 /**
- * SPDX id -> 许可证原文。
+ * 许可证正文目录（仓库根）。
  *
- * **每种只留一份**：MIT 只存一次，几十个包引用它时共用同一段文字。
- * 打包体积也就不会随依赖数量线性膨胀。
+ * 由 `scripts/collect-licenses.mts` 生成，文件名固定成 `<SPDX>.txt` —— 不再
+ * 依赖各包自己的命名（`LICENSE-MIT` / `LICENSE.markdown` / 只有 `LICENSE.spdx`
+ * 的），也不用在构建期扫 node_modules。
+ *
+ * 加依赖之后重跑那个脚本；上游没发正文的（比如 jszip 的 GPL）自己补一个
+ * `<SPDX>.txt` 进去就行。
  */
-const licenseTexts: Record<string, string> = {};
+const LICENSE_DIR = resolve(REPO_ROOT, 'THIRD_PARTY');
+
+/**
+ * SPDX id -> 许可证正文。
+ *
+ * 一次读全部 —— 目录里就那么几个文件，比按需读简单。**每种只存一份**：
+ * MIT 只出现一次，几十个包引用它时共用同一段文字。
+ */
+const licenseTexts: Record<string, string> = (() => {
+    const texts: Record<string, string> = {};
+
+    if (!existsSync(LICENSE_DIR)) return texts;
+
+    for (const name of readdirSync(LICENSE_DIR)) {
+        if (!name.endsWith('.txt')) continue;
+
+        texts[name.slice(0, -('.txt'.length))] = readFileSync(
+            resolve(LICENSE_DIR, name)
+        )
+            .toString()
+            .trim();
+    }
+
+    return texts;
+})();
 
 const getNPMPackageLicense = (packageName: string) => {
     const jsonContent = readFileSync(
@@ -271,34 +299,6 @@ const LICENSE_FILE_PATTERN = /^(?:licen[cs]e|copying)(?:[.\-_][a-z0-9.\-_]+)?$/i
  * 就成了截图里那堆键值对。
  */
 const NOT_LICENSE_TEXT = /\.(?:spdx|json|xml|ya?ml)$/i;
-
-/**
- * 把 `MIT OR Apache-2.0` / `(MIT OR GPL-3.0-or-later)` 拆成单个 SPDX id。
- */
-const splitLicenseIds = (license: string): string[] =>
-    license
-        .replace(/[()]/g, "")
-        .split(/\s+(?:OR|AND)\s+|\//i)
-        .map((part) => part.trim())
-        .filter(Boolean);
-
-/**
- * 从文件名判断它装的是哪个 SPDX。
- *
- * `LICENSE-MIT` → MIT、`LICENSE-APACHE-2.0` → Apache-2.0、`LICENSE.MIT.txt`
- * → MIT。去掉所有非字母数字再比 `includes`，这样分隔符是 `-` 还是 `.` 都行。
- */
-const licenseIdOfFile = (fileName: string, ids: string[]): string | null => {
-    const compact = fileName.toUpperCase().replace(/[^A-Z0-9]/g, "");
-
-    for (const id of ids) {
-        const key = id.toUpperCase().replace(/[^A-Z0-9]/g, "");
-
-        if (key && compact.includes(key)) return id;
-    }
-
-    return null;
-};
 
 /**
  * 读一个包所有的许可证文件。
@@ -392,26 +392,6 @@ const getDependencies = () => {
             copyright: [...new Set(files.flatMap((file) => extractCopyright(file.text)))]
         });
 
-        /*
-         * 正文**按 SPDX 分别存**：`MIT OR Apache-2.0` 是两个许可证、两块正文，
-         * 存成一个 key 的话界面上就没法分开展示了。
-         *
-         * 文件名里带对应 id 的优先（`LICENSE-MIT` / `LICENSE-APACHE-2.0`）；
-         * 只有一个 id 的包退回第一个文件。
-         */
-        const ids = splitLicenseIds(license);
-
-        for (const id of ids) {
-            if (licenseTexts[id]) continue;
-
-            const matched = files.find(
-                (file) => licenseIdOfFile(file.name, [id]) === id
-            );
-            const text =
-                matched?.text ?? (ids.length === 1 ? files[0]?.text : undefined);
-
-            if (text) licenseTexts[id] = text;
-        }
     }
     return JSON.stringify(dependencies);
 };
