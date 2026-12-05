@@ -264,6 +264,43 @@ const getNPMPackageLicense = (packageName: string) => {
 const LICENSE_FILE_PATTERN = /^(?:licen[cs]e|copying)(?:[.\-_][a-z0-9.\-_]+)?$/i;
 
 /**
+ * 名字像许可证、但**不是**正文的文件。
+ *
+ * `LICENSE.spdx` 是 SPDX 标签文档（一堆 `PackageLicenseDeclared: MIT` 的
+ * 元数据），`@tauri-apps/plugin-fs` 这种包**只有**这个文件 —— 当成正文展示
+ * 就成了截图里那堆键值对。
+ */
+const NOT_LICENSE_TEXT = /\.(?:spdx|json|xml|ya?ml)$/i;
+
+/**
+ * 把 `MIT OR Apache-2.0` / `(MIT OR GPL-3.0-or-later)` 拆成单个 SPDX id。
+ */
+const splitLicenseIds = (license: string): string[] =>
+    license
+        .replace(/[()]/g, "")
+        .split(/\s+(?:OR|AND)\s+|\//i)
+        .map((part) => part.trim())
+        .filter(Boolean);
+
+/**
+ * 从文件名判断它装的是哪个 SPDX。
+ *
+ * `LICENSE-MIT` → MIT、`LICENSE-APACHE-2.0` → Apache-2.0、`LICENSE.MIT.txt`
+ * → MIT。去掉所有非字母数字再比 `includes`，这样分隔符是 `-` 还是 `.` 都行。
+ */
+const licenseIdOfFile = (fileName: string, ids: string[]): string | null => {
+    const compact = fileName.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+    for (const id of ids) {
+        const key = id.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+        if (key && compact.includes(key)) return id;
+    }
+
+    return null;
+};
+
+/**
  * 读一个包所有的许可证文件。
  *
  * 返回全部而不是第一个 —— 双许可的包正文是两份，各有各的 Copyright 行。
@@ -285,6 +322,8 @@ const readPackageLicenseFiles = (
 
     return entries
         .filter((name) => LICENSE_FILE_PATTERN.test(name))
+        // `LICENSE.spdx` 之类是元数据，不是正文
+        .filter((name) => !NOT_LICENSE_TEXT.test(name))
         .map((name) => {
             try {
                 return {
@@ -353,9 +392,25 @@ const getDependencies = () => {
             copyright: [...new Set(files.flatMap((file) => extractCopyright(file.text)))]
         });
 
-        // 正文只存一份：同 SPDX 的正文是一样的，第一个读到的就行
-        if (!licenseTexts[license] && files[0]) {
-            licenseTexts[license] = files[0].text;
+        /*
+         * 正文**按 SPDX 分别存**：`MIT OR Apache-2.0` 是两个许可证、两块正文，
+         * 存成一个 key 的话界面上就没法分开展示了。
+         *
+         * 文件名里带对应 id 的优先（`LICENSE-MIT` / `LICENSE-APACHE-2.0`）；
+         * 只有一个 id 的包退回第一个文件。
+         */
+        const ids = splitLicenseIds(license);
+
+        for (const id of ids) {
+            if (licenseTexts[id]) continue;
+
+            const matched = files.find(
+                (file) => licenseIdOfFile(file.name, [id]) === id
+            );
+            const text =
+                matched?.text ?? (ids.length === 1 ? files[0]?.text : undefined);
+
+            if (text) licenseTexts[id] = text;
         }
     }
     return JSON.stringify(dependencies);

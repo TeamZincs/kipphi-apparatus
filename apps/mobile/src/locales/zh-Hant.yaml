@@ -366,6 +366,7 @@ about:
   kipphi: 奇譜內核版本
   licenses: 第三方許可證
   noLicenseText: 該依賴未附帶許可證原文。
+  dependencies: 依賴
 general:
   pixel: 像素
   preservesPitch: 原調

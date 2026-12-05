@@ -10,27 +10,51 @@
     import "./patch";
 
     interface LicenseGroup {
+        /** 规范化后的组名（拆分 + 排序再拼，顺序不同的组合许可证会合并） */
         license: string;
         deps: { name: string; version: string; copyright: string[] }[];
-        text: string;
+        /** 每个 SPDX 的正文 —— 组合许可证会有多份 */
+        texts: { id: string; text: string }[];
+    }
+
+    /** 把 `MIT OR Apache-2.0` 拆成单个 SPDX（和 `vite.config.mts` 里那套一致） */
+    function splitLicenseIds(license: string): string[] {
+        return license
+            .replace(/[()]/g, "")
+            .split(/\s+(?:OR|AND)\s+|\//i)
+            .map((part) => part.trim())
+            .filter(Boolean);
     }
 
     const licenseGroups: LicenseGroup[] = (() => {
         const map = new Map<string, LicenseGroup>();
 
         for (const dep of __DEPENDENCIES) {
-            const group = map.get(dep.license) ?? {
-                license: dep.license,
-                deps: [],
-                text: __LICENSE_TEXTS[dep.license] ?? "",
-            };
+            /*
+             * key 用**排序后的 id 列表**：`MIT OR Apache-2.0` 和
+             * `Apache-2.0 OR MIT` 是同一组，不归并的话会被拆成两栏 ——
+             * 而有正文的那个包正好落在另一栏里。
+             */
+            const ids = splitLicenseIds(dep.license).sort();
+            const key = ids.join(" OR ");
+            let group = map.get(key);
+
+            if (!group) {
+                group = {
+                    license: key,
+                    deps: [],
+                    texts: ids
+                        .map((id) => ({ id, text: __LICENSE_TEXTS[id] ?? "" }))
+                        .filter((entry) => entry.text.length > 0),
+                };
+                map.set(key, group);
+            }
 
             group.deps.push({
                 name: dep.name,
                 version: dep.version,
                 copyright: dep.copyright ?? [],
             });
-            map.set(dep.license, group);
         }
 
         return [...map.values()].sort((a, b) =>
@@ -54,6 +78,19 @@
         <p class="desc">{_("about.desc")}</p>
         <p class="desc">{_("about.webdemuxer")}</p>
 
+        <h2>{_("about.dependencies")}</h2>
+
+        <!-- 包和许可证的对应关系（窄屏用两列，版本跟在包名后面） -->
+        <div class="deps-table">
+            {#for dep of __DEPENDENCIES}
+                <span class="dep-cell">
+                    {dep.name}
+                    <span class="dep-version">{dep.version}</span>
+                </span>
+                <span class="dep-license">{dep.license}</span>
+            {/for}
+        </div>
+
         <h2>{_("about.licenses")}</h2>
 
         <!-- 原生 details：不写 JS 就能展开 -->
@@ -64,24 +101,31 @@
                     <span class="license-count">{group.deps.length}</span>
                 </summary>
 
-                <ul class="deps">
-                    {#for dep of group.deps}
-                        <li>
-                            <span class="dep-name">{dep.name}</span>
-                            <span class="dep-version">{dep.version}</span>
-                            <!-- 每个包的版权声明都不一样，逐条列出来 -->
-                            {#for line of dep.copyright}
-                                <span class="copyright">{line}</span>
-                            {/for}
-                        </li>
-                    {/for}
-                </ul>
+                <!-- 组合许可证（MIT OR Apache-2.0）会有两份正文 -->
+                {#for entry of group.texts with key = entry.id}
+                    {#if group.texts.length > 1}
+                        <h3 class="text-id">{entry.id}</h3>
+                    {/if}
+                    <pre class="text">{entry.text}</pre>
+                {/for}
 
-                {#if group.text}
-                    <pre class="text">{group.text}</pre>
-                {:else}
+                {#if group.texts.length === 0}
                     <p class="missing">{_("about.noLicenseText")}</p>
                 {/if}
+
+                <!-- 版权行按包列：同一个 MIT，版权人 / 年份各不相同 -->
+                <ul class="copyrights">
+                    {#for dep of group.deps}
+                        {#if dep.copyright.length > 0}
+                            <li>
+                                <span class="dep-name">{dep.name}</span>
+                                {#for line of dep.copyright}
+                                    <span class="copyright">{line}</span>
+                                {/for}
+                            </li>
+                        {/if}
+                    {/for}
+                </ul>
             </details>
         {/for}
     </section>
@@ -201,21 +245,24 @@
         font-size: 12px;
     }
 
-    .deps {
-        margin: 0;
-        padding: 0 12px 10px 30px;
+    /* 包 / 许可证 两列 —— 窄屏塞不下第三列，版本跟在包名后面 */
+    .deps-table {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max-content;
+        gap: 6px 12px;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
         font-size: 12px;
-        line-height: 1.7;
-        color: var(--text-dim);
-        list-style: none;
+        align-items: baseline;
     }
 
-    .deps li + li {
-        margin-top: 6px;
-    }
-
-    .dep-name {
+    .dep-cell {
         color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .dep-version {
@@ -224,13 +271,51 @@
         opacity: 0.7;
     }
 
-    /* 版权声明：每个包都不同，正文下面单列一行 */
+    .dep-license {
+        color: var(--text-dim);
+        font-size: 11px;
+        text-align: right;
+    }
+
+    /* 组合许可证的第二块正文：标题去顶边，避免和上一块的 border 叠成双线 */
+    .text-id {
+        margin: 0;
+        padding: 12px 12px 4px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-dim);
+    }
+
+    .text-id + .text {
+        border-top: none;
+    }
+
+    /* 版权行：按包分组 */
+    .copyrights {
+        margin: 0;
+        padding: 12px;
+        border-top: 1px solid var(--border);
+        list-style: none;
+        font-size: 11px;
+        line-height: 1.5;
+    }
+
+    .copyrights li + li {
+        margin-top: 8px;
+    }
+
+    .copyrights .dep-name {
+        display: block;
+        margin-bottom: 1px;
+        color: var(--text);
+        font-size: 12px;
+    }
+
     .copyright {
         display: block;
         color: var(--text-dim);
         opacity: 0.8;
-        font-size: 11px;
-        line-height: 1.5;
         white-space: pre-wrap;
         word-break: break-word;
     }

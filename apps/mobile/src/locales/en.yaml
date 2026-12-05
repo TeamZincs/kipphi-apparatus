@@ -366,6 +366,7 @@ about:
   kipphi: Kipphi Core Version
   licenses: Third-Party Licenses
   noLicenseText: This dependency ships no license text.
+  dependencies: Dependencies
 general:
   pixel: pixel
   preservesPitch: PrsvPtch

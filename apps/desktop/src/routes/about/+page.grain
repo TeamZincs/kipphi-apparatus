@@ -6,33 +6,58 @@
     let isElectron = false;
 
     interface LicenseGroup {
+        /** 规范化后的组名（拆分 + 排序再拼，顺序不同的组合许可证会合并） */
         license: string;
         deps: { name: string; version: string; copyright: string[] }[];
-        text: string;
+        /** 每个 SPDX 的正文 —— 组合许可证会有多份 */
+        texts: { id: string; text: string }[];
+    }
+
+    /** 把 `MIT OR Apache-2.0` 拆成单个 SPDX（和 `vite.config.mts` 里那套一致） */
+    function splitLicenseIds(license: string): string[] {
+        return license
+            .replace(/[()]/g, "")
+            .split(/\s+(?:OR|AND)\s+|\//i)
+            .map((part) => part.trim())
+            .filter(Boolean);
     }
 
     /**
      * 按许可证分组。
      *
-     * `__LICENSE_TEXTS` 里每种只存一份原文 —— 二十几个包都标 MIT 的话，没必要
-     * 把同一段文字存二十几遍。
+     * `__LICENSE_TEXTS` 里每个 SPDX 只存一份正文 —— 二十几个包都标 MIT 的话，
+     * 没必要把同一段文字存二十几遍。
      */
     const licenseGroups: LicenseGroup[] = (() => {
         const map = new Map<string, LicenseGroup>();
 
         for (const dep of __DEPENDENCIES) {
-            const group = map.get(dep.license) ?? {
-                license: dep.license,
-                deps: [],
-                text: __LICENSE_TEXTS[dep.license] ?? "",
-            };
+            /*
+             * key 用**排序后的 id 列表**：`MIT OR Apache-2.0` 和
+             * `Apache-2.0 OR MIT` 是同一组许可证，不归并的话会被拆成两栏 ——
+             * 而有正文的那个包（`@tauri-apps/api`）正好落在另一栏里，
+             * 于是这一栏只剩 `.spdx` 元数据。
+             */
+            const ids = splitLicenseIds(dep.license).sort();
+            const key = ids.join(" OR ");
+            let group = map.get(key);
+
+            if (!group) {
+                group = {
+                    license: key,
+                    deps: [],
+                    texts: ids
+                        .map((id) => ({ id, text: __LICENSE_TEXTS[id] ?? "" }))
+                        .filter((entry) => entry.text.length > 0),
+                };
+                map.set(key, group);
+            }
 
             group.deps.push({
                 name: dep.name,
                 version: dep.version,
                 copyright: dep.copyright ?? [],
             });
-            map.set(dep.license, group);
         }
 
         return [...map.values()].sort((a, b) =>
@@ -59,9 +84,24 @@
             <span>{_("about.canvasEditor")}</span><span>{__CANVAS_EDITOR_VERSION}</span>
         </div>
         
+        <h2>{_("about.dependencies")}</h2>
+
+        <!-- 包和许可证的对应关系，平铺一张表（和旧版一致） -->
+        <div class="table-3">
+            <span class="head">{_("about.package")}</span>
+            <span class="head">{_("about.version")}</span>
+            <span class="head">{_("about.license")}</span>
+
+            {#for dep of __DEPENDENCIES}
+                <span class="cell">{dep.name}</span>
+                <span class="cell dim">{dep.version}</span>
+                <span class="cell dim">{dep.license}</span>
+            {/for}
+        </div>
+
         <h2>{_("about.licenses")}</h2>
 
-        <!-- 按许可证折叠：展开能看到用了它的包，以及原文 -->
+        <!-- 按许可证折叠：正文 + 引用了它的包的版权行 -->
         <div class="licenses">
             {#for group of licenseGroups}
                 <details class="license">
@@ -70,26 +110,33 @@
                         <span class="license-count">{group.deps.length}</span>
                     </summary>
 
-                    <ul class="license-deps">
-                        {#for dep of group.deps}
-                            <li>
-                                <span class="dep-name">{dep.name}</span>
-                                <span class="ver">{dep.version}</span>
-                                <!-- 每个包的版权声明都不一样，逐条列出来 -->
-                                {#for line of dep.copyright}
-                                    <span class="copyright">{line}</span>
-                                {/for}
-                            </li>
-                        {/for}
-                    </ul>
+                    <!-- 组合许可证（MIT OR Apache-2.0）会有两份正文 -->
+                    {#for entry of group.texts with key = entry.id}
+                        {#if group.texts.length > 1}
+                            <h3 class="text-id">{entry.id}</h3>
+                        {/if}
+                        <pre class="license-text">{entry.text}</pre>
+                    {/for}
 
-                    {#if group.text}
-                        <pre class="license-text">{group.text}</pre>
-                    {:else}
+                    {#if group.texts.length === 0}
                         <p class="license-missing">
                             {_("about.noLicenseText")}
                         </p>
                     {/if}
+
+                    <!-- 版权行按包列：同一个 MIT，版权人 / 年份各不相同 -->
+                    <ul class="copyrights">
+                        {#for dep of group.deps}
+                            {#if dep.copyright.length > 0}
+                                <li>
+                                    <span class="dep-name">{dep.name}</span>
+                                    {#for line of dep.copyright}
+                                        <span class="copyright">{line}</span>
+                                    {/for}
+                                </li>
+                            {/if}
+                        {/for}
+                    </ul>
                 </details>
             {/for}
         </div>
@@ -160,6 +207,37 @@ p {
   font-size: 13px;
 }
 
+/* 包 / 版本 / 许可证 三列 */
+.table-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  gap: 5px 24px;
+  padding: 12px 14px;
+  border: 1px solid #3e3e3e;
+  border-radius: 10px;
+  background: #343434;
+  font-size: 12px;
+}
+
+.table-3 .head {
+  padding-bottom: 5px;
+  border-bottom: 1px solid #3e3e3e;
+  font-weight: 600;
+  color: #b0b0b0;
+}
+
+.table-3 .cell {
+  color: #dcdcdc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-3 .cell.dim {
+  color: #8e8e8e;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ===== 许可证 ===== */
 
 .licenses {
@@ -219,34 +297,44 @@ p {
   font-size: 12px;
 }
 
-.license-deps {
+/* 组合许可证的第二块正文：标题去顶边，避免和上一块的 border 叠成双线 */
+.text-id {
   margin: 0;
-  padding: 0 14px 10px 32px;
+  padding: 12px 14px 4px;
+  border-top: 1px solid #3e3e3e;
   font-size: 12px;
-  line-height: 1.7;
-  color: #9a9a9a;
+  font-weight: 600;
+  color: #b0b0b0;
+}
+
+.text-id + .license-text {
+  border-top: none;
+}
+
+/* 版权行：按包分组，包名一档、往下一档是声明本身 */
+.copyrights {
+  margin: 0;
+  padding: 12px 14px 14px;
+  border-top: 1px solid #3e3e3e;
   list-style: none;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-.license-deps li + li {
-  margin-top: 6px;
+.copyrights li + li {
+  margin-top: 8px;
 }
 
-.license-deps .dep-name {
+.copyrights .dep-name {
+  display: block;
+  margin-bottom: 1px;
   color: #c8c8c8;
+  font-size: 12px;
 }
 
-.license-deps .ver {
-  margin-left: 6px;
-  color: #6f6f6f;
-}
-
-/* 版权声明：每个包都不同，正文下面单列一行 */
 .copyright {
   display: block;
   color: #7a7a7a;
-  font-size: 11px;
-  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
 }

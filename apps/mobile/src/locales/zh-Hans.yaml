@@ -374,6 +374,7 @@ about:
   webdemuxer: 本软件使用了B站GitHub开源账号下托管的WebDemuxer项目。web-demuxer.wasm是FFMPEG的编译产物，按照 LGPL 协议授权。
   licenses: 第三方许可证
   noLicenseText: 该依赖未附带许可证原文。
+  dependencies: 依赖
 general:
   pixel: 像素
   preservesPitch: 原调
