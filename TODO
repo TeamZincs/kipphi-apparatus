@@ -327,7 +327,7 @@
 | 47 | 事件总览加 ezn 层（追加8） | ✅ `LayerID` 加 `ezn`，总览层按钮多一个；绘制时遍历 `templateEasingLib.easings` 各画一条、纵向均匀铺开；`setTarget` / `layerType` 把它和 `glb` 归为同一类 |
 | 48 | 事件画布显示序列名（追加8） | ✅ 基类 `drawCoordination` 清屏后画一层 0.16 透明度的 `target.id` 水印；总览走自己的 `override`，不画 |
 | 49 | CodeField 值回传失效（追加9） | ✅ 根因：`EditorView.updateListener.of((update) => { value = ... })` 是**传给第三方库的回调**，编译器不改写成 `__binding$value.set(...)`，`value = ...` 只赋给了局部变量。挪进普通函数 `commit()` 就回到改写范围内。回归测试未补（`packages/ui` 还没有测试设施） |
-| 50 | 软件内查看许可证（追加9） | ⬜ 每种许可证原文一份，入口在首页「关于」；mobile 也加「关于」 |
+| 50 | 软件内查看许可证（追加9） | ✅ 构建期收集依赖的 LICENSE 原文，**每种 SPDX 只存一份**；双端关于页按许可证折叠展示（原生 `<details>`）；移动端新增 `routes/about` + 首页「关于」按钮 |
 | 51 | 桌面端操作栈（追加9） | ✅ `SecondarySidebar.OPSTACK` + 侧栏第 7 个 tab；`opsRows` 用 `$node` 订阅 `operationList` 的 `do`/`undo`/`redo`（比移动端「切 tab 手动 +1」更准），已撤销的划掉 + 虚线分隔 |
 | 52 | 非总览画布中心显示序列名（追加9） | ✅ 抽成 `drawSequenceName()`，基类 + `NumericEventCurveEditor` 各调一次；文本序列走 `super` 自动继承 |
 | 53 | 着色器变量列翻页（追加9） | ✅ `EFFECT_VAR_SLOTS = 6`：特效率固定占最左一列，右边每页 6 个变量列，底部 `‹ 2/3 ›` 翻页（只有一页时不画） |

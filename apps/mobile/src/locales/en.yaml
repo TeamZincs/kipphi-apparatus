@@ -364,6 +364,8 @@ about:
   canvasEditor: Kipphi Canvas Editor Version
   apparatus: This Software Version
   kipphi: Kipphi Core Version
+  licenses: Third-Party Licenses
+  noLicenseText: This dependency ships no license text.
 general:
   pixel: pixel
   preservesPitch: PrsvPtch

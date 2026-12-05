@@ -232,6 +232,7 @@
     <div class="actions">
         <button class="action" onclick={startCreate} disabled={busy !== null}>新建</button>
         <button class="action primary" onclick={startImport} disabled={busy !== null}>导入</button>
+        <button class="action" onclick={() => navigate("/about")}>关于</button>
     </div>
 
     {#if busy}

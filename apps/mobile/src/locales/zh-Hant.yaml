@@ -364,6 +364,8 @@ about:
   canvasEditor: 奇譜畫佈編輯器版本
   apparatus: 本軟體版本
   kipphi: 奇譜內核版本
+  licenses: 第三方許可證
+  noLicenseText: 該依賴未附帶許可證原文。
 general:
   pixel: 像素
   preservesPitch: 原調
