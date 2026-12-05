@@ -75,13 +75,20 @@ export async function queryMeta() {
     }
 }
 
+/**
+ * 谱面目录的绝对路径。
+ *
+ * 拼字符串而不是 `join(...)` —— `join` 是 tauri 的 IPC 调用（一次几百微秒），
+ * 而这个函数在渲染贴图、视频、脚本时会被反复调用。`queryMeta()` 本身有缓存，
+ * 所以这里实际上只有一次字符串拼接。
+ */
 export async function getPathOfChart(chartIdentifier: string) {
     const { CHART_DIR } = await queryMeta();
-    return await join(CHART_DIR, chartIdentifier);
+    return `${CHART_DIR}/${chartIdentifier}`;
 }
 
 export async function getTexturePathOf(chartIdentifier: string) {
-    return await join(await getPathOfChart(chartIdentifier), "textures");
+    return `${await getPathOfChart(chartIdentifier)}/textures`;
 }
 
 
@@ -99,6 +106,8 @@ export async function queryCharts() {
     const charts = await readDir(CHART_DIR);
     const chartInfos: {
         chartPath: string,
+        /** 谱面目录的绝对路径 —— 前端直接拿去「打开文件夹」，不用再拼 */
+        dir: string,
         identifier: string,
         title: string,
         image: Blob,
@@ -113,6 +122,8 @@ export async function queryCharts() {
             const metadataJson = JSON.parse(metadata) as ChartMetadata;
             chartInfos.push({
                 chartPath: metadataJson.chart,
+                // 提前拼好，前端不用再调一次 `getPathOfChart`
+                dir: `${CHART_DIR}/${name}`,
                 identifier: name,
                 title: metadataJson.title,
                 image: new Blob(

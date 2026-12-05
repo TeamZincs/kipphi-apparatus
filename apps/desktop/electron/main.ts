@@ -185,6 +185,8 @@ ipcMain.handle("fs:queryCharts", async () => {
                 const history = await queryChartHistory(chart.name);
                 result.push({
                     chartPath: metadata.chart,
+                    // 提前拼好，渲染进程不用再拼一次
+                    dir: path.join(CHART_DIR, chart.name),
                     identifier: chart.name,
                     title: metadata.title,
                     illustration: metadata.illustration,  // 返回文件名，由前端加载

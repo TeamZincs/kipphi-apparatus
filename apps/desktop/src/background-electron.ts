@@ -71,8 +71,19 @@ async function ipcCall<T>(channel: string, ...args: any[]): Promise<T> {
 
 // ============== 导出函数 ==============
 
+/**
+ * 目录信息缓存。
+ *
+ * `queryMeta` 是 IPC 调用，而 `getPathOfChart` / `getTexturePathOf` 这些会在渲染
+ * 贴图、视频时被反复调用 —— 每次都发一条 IPC 太浪费。tauri 侧早就这么缓存了，
+ * 这里对齐。
+ */
+let metaPromise: ReturnType<typeof import("./background-tauri.ts").queryMeta> | null = null;
+
 export async function queryMeta(): ReturnType<typeof import("./background-tauri.ts").queryMeta> {
-    return ipcCall("queryMeta");
+    metaPromise ??= ipcCall("queryMeta");
+
+    return metaPromise;
 }
 
 export async function getPathOfChart(chartIdentifier: string) {
@@ -86,6 +97,7 @@ export async function getTexturePathOf(chartIdentifier: string) {
 
 export async function queryCharts(): Promise<{
     chartPath: string;
+    dir: string;
     identifier: string;
     title: string;
     illustration: string;
@@ -95,6 +107,7 @@ export async function queryCharts(): Promise<{
 }[]> {
     const charts = await ipcCall<{
         chartPath: string,
+        dir: string,
         identifier: string,
         title: string,
         illustration: string,

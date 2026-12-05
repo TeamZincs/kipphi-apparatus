@@ -4,7 +4,7 @@
   import CreateChartDialog from "#/components/dialogs/CreateChartDialog.grain";
   import ImportChartDialog from "#/components/dialogs/ImportChartDialog.grain";
   import ExportChartDialog from "#/components/dialogs/ExportChartDialog.grain";
-  import { disposeChart, queryCharts, readChart } from "#/background";
+  import { disposeChart, openPath, queryCharts, readChart } from "#/background";
 
   /** 当前打开的弹窗。创建 / 导入 / 导出都不再跳独立页面 */
   let activeDialog = $state<DialogKind>(null);
@@ -619,8 +619,21 @@
                 {/if}
               </div>
               <div class="meta">
-                <span class="name">{chart.title}</span>
-                <span class="sub">{chart.identifier} · {chart.type}</span>
+                <span class="name">
+                  {chart.title}
+                  <span class="type">{chart.type}</span>
+                </span>
+                <!-- 路径由 background 提前拼好，直接拿 `chart.dir` -->
+                <span class="path-row">
+                  <span class="dir" title={chart.dir}>{chart.dir}</span>
+                  <button
+                    class="open-folder"
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      openPath(chart.dir);
+                    }}
+                  >（打开文件夹）</button>
+                </span>
               </div>
             </li>
           {/for}
@@ -1022,12 +1035,49 @@
     white-space: nowrap;
   }
 
-  .sub {
-    font-size: 12px;
-    color: #8e8e8e;
+  /* 类型标签跟在曲名后面，别抢主次 */
+  .type {
+    margin-left: 6px;
+    font-size: 11px;
+    color: #7a7a7a;
+  }
+
+  /*
+   * 路径 + 「（打开文件夹）」。
+   *
+   * 列表只有 280px 宽，路径几乎必然截断 —— 完整值挂在 `title` 上；
+   * 「打开文件夹」固定不缩，不然它先被吃掉。
+   */
+  .path-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .dir {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 11px;
+    color: #7a7a7a;
+  }
+
+  .open-folder {
+    flex: none;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #8e8e8e;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .open-folder:hover {
+    color: var(--accent, #4c8dff);
+    text-decoration: underline;
   }
 
   #detail {
