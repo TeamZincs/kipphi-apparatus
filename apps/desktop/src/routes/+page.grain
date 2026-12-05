@@ -2,11 +2,25 @@
   import { _ } from "#/i18n";
   import ImageLoader from "#/components/ImageLoader.grain";
   import Navigator from "#/components/Navigator.grain";
-  import { queryCharts } from "#/background";
+  import Button from "@kpa/ui/Button.grain";
+  import { disposeChart, queryCharts } from "#/background";
 
   // 原来是 `+page.ts` 的 load：grain 没有 load，改成挂载后自己取
   let chartInfos = $state([]);
+
+  /**
+   * 还在取列表。
+   *
+   * Svelte 那套是 `+page.ts` 的 `load` 先把数据备好再渲染，grain 没有 load，
+   * 只能挂载后自己取 —— 这段时间里 `chartInfos` 是空数组，会和「真的一张谱面
+   * 都没有」长得一模一样。所以要显式区分这两个状态，前者显示骨架屏。
+   */
+  let loading = $state(true);
+
   let selectedChart = $state<string | undefined>(undefined);
+
+  /** 正在确认删除当前谱面 */
+  let confirmingDelete = $state(false);
 
   /**
    * 当前选中的谱面。
@@ -22,6 +36,40 @@
   /** 只改选中态。曲绘的 objectURL 由 `coverSrcs` 统一管，切卡片不重建。 */
   function selectChart(chart: { identifier: string }): void {
     selectedChart = chart.identifier;
+  }
+
+  /**
+   * 删掉当前谱面。
+   *
+   * 原来是一个独立路由（`/charts/[id]/delete`）：先跳过去、读一遍谱面、
+   * 渲染一整个确认页，再回来。现在就一张卡片的事，直接在首页确认。
+   *
+   * `disposeChart` 本身是移到回收站，不是真的抹掉。
+   */
+  async function removeChart(): Promise<void> {
+    const info = selectedChartInfo;
+
+    if (!info) return;
+
+    await disposeChart(info.identifier);
+    confirmingDelete = false;
+
+    // 重新取一遍，顺便刷新曲绘的 objectURL
+    chartInfos = await queryCharts();
+    coverSrcs = chartInfos.map((chart) =>
+      chart.image ? URL.createObjectURL(chart.image) : ""
+    );
+
+    if (chartInfos.length === 0) {
+      selectedChart = undefined;
+
+      return;
+    }
+
+    // 删掉的是最后一张时下标会越界，夹一下
+    const next = Math.min(selectedIndex, chartInfos.length - 1);
+
+    selectChart(chartInfos[Math.max(0, next)]);
   }
 
   /** 列表元素，切换时要量项高、算位置 */
@@ -331,7 +379,8 @@
 <script onmount>
   // onmount 里不能直接 await（产物是同步的 create 函数），套一层自执行 async
   void (async () => {
-    chartInfos = await queryCharts();
+    try {
+      chartInfos = await queryCharts();
 
     /*
      * 每张曲绘只建一次 objectURL —— 右侧轮播切换时直接换 `src`，
@@ -343,6 +392,10 @@
 
     // 默认选中第一个，右侧大卡片不至于一开始是空的
     if (chartInfos.length > 0) selectChart(chartInfos[0]);
+    } finally {
+      // 无论成功失败都退出骨架屏，否则出错时会永远卡在 loading
+      loading = false;
+    }
   })();
 </script>
 
@@ -358,7 +411,35 @@
     <p>{_("chartIndex.licenseDeclaration")}</p>
     <p>{_("chartIndex.subscribe")}</p>
 
-    {#if chartInfos.length > 0}
+    {#if loading}
+      <!--
+        骨架屏：`chartInfos` 还在路上时占位。
+        不做的话，这段时间会误显示「还没有任何谱面」。
+      -->
+      <div id="browser">
+        <ul id="chart-list">
+          {#for slot of [0, 1, 2, 3, 4]}
+            <li class="chart-item skeleton">
+              <div class="thumb skeleton-block"></div>
+              <div class="meta">
+                <span class="skeleton-line" style="width: 72%"></span>
+                <span class="skeleton-line" style="width: 44%"></span>
+              </div>
+            </li>
+          {/for}
+        </ul>
+        <div id="detail">
+          <div class="cover-viewport">
+            <div class="skeleton-fill"></div>
+          </div>
+          <div class="actions">
+            {#for slot of [0, 1, 2, 3]}
+              <div class="skeleton-btn"></div>
+            {/for}
+          </div>
+        </div>
+      </div>
+    {:else if chartInfos.length > 0}
       <div id="browser" onwheel={handleWheel}>
         <!-- 左侧：缩略图 + 曲名 -->
         <ul id="chart-list" bind:this={chartList}>
@@ -404,23 +485,46 @@
                 <div class="cover-ghost-track" bind:this={ghostTrack}></div>
               </div>
             </div>
-            <div class="actions">
-              <a href="/charts/{selectedChartInfo.identifier}">
-                {_("chartIndex.charts.edit")}
-              </a>
-              <a href="/charts/{selectedChartInfo.identifier}/export">
-                {_("chartIndex.charts.export")}
-              </a>
-              <a href="/charts/{selectedChartInfo.identifier}/history">
-                {_("chartIndex.charts.history")}
-              </a>
-              <a
-                href="/charts/{selectedChartInfo.identifier}/delete"
-                class="danger"
-              >
-                {_("chartIndex.charts.delete")}
-              </a>
-            </div>
+            {#if confirmingDelete}
+              <!--
+                删除确认内联在这里，不再跳 `/charts/[id]/delete` 那个整页。
+                `disposeChart` 是移到回收站，不是真抹掉。
+              -->
+              <div class="actions confirm">
+                <span class="confirm-text">
+                  {_("chartIndex.charts.deleteConfirm", {
+                    values: { name: selectedChartInfo.title }
+                  })}
+                </span>
+                <Button
+                  variant="plain"
+                  onclick={() => {
+                    confirmingDelete = false;
+                  }}
+                >{_("chartIndex.charts.cancel")}</Button>
+                <Button variant="danger" onclick={removeChart}>
+                  {_("chartIndex.charts.delete")}
+                </Button>
+              </div>
+            {:else}
+              <div class="actions">
+                <a href="/charts/{selectedChartInfo.identifier}">
+                  {_("chartIndex.charts.edit")}
+                </a>
+                <a href="/charts/{selectedChartInfo.identifier}/export">
+                  {_("chartIndex.charts.export")}
+                </a>
+                <a href="/charts/{selectedChartInfo.identifier}/history">
+                  {_("chartIndex.charts.history")}
+                </a>
+                <button
+                  class="danger"
+                  onclick={() => {
+                    confirmingDelete = true;
+                  }}
+                >{_("chartIndex.charts.delete")}</button>
+              </div>
+            {/if}
           {/if}
         </div>
       </div>
@@ -776,5 +880,102 @@
   .actions a.danger:hover {
     background: #4a2b2d;
     border-color: #7a3d40;
+  }
+
+  /* 「删除」现在是 button（内联确认），样式和 a 对齐 */
+  .actions > button:not(.kpa-btn) {
+    flex: 1;
+    padding: 10px 16px;
+    border: 1px solid #3e3e3e;
+    border-radius: 8px;
+    background: #343434;
+    color: #dcdcdc;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .actions > button:not(.kpa-btn):hover {
+    background: #3d3d3d;
+    border-color: #525252;
+  }
+
+  .actions > button.danger {
+    color: #ff8b8f;
+    border-color: #5a3234;
+  }
+
+  .actions > button.danger:hover {
+    background: #4a2b2d;
+    border-color: #7a3d40;
+  }
+
+  /* 确认行：左边一句提示，右边两个按钮 */
+  .actions.confirm {
+    gap: 12px;
+  }
+
+  .confirm-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    color: #ff8b8f;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ===== 骨架屏 ===== */
+
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+
+  .skeleton-block,
+  .skeleton-line,
+  .skeleton-fill,
+  .skeleton-btn {
+    background: linear-gradient(90deg, #343434 25%, #3f3f3f 37%, #343434 63%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+    border-radius: 6px;
+  }
+
+  /* 骨架项不响应鼠标，也不该有 hover 提亮 */
+  .chart-item.skeleton {
+    pointer-events: none;
+  }
+
+  .chart-item.skeleton:hover {
+    background: #343434;
+  }
+
+  .skeleton .thumb {
+    background: none;
+  }
+
+  .skeleton-line {
+    display: block;
+    height: 10px;
+  }
+
+  .skeleton-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: 0;
+  }
+
+  .skeleton-btn {
+    flex: 1;
+    height: 38px;
+    border-radius: 8px;
   }
 </style>
