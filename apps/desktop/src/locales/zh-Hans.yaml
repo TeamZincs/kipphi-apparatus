@@ -388,7 +388,7 @@ about:
   canvasEditor: 奇谱画布编辑器版本
   apparatus: 本软件版本
   kipphi: 奇谱内核版本
-  webdemuxer: 本软件使用了B站GitHub开源账号下托管的WebDemuxer项目。web-demuxer.wasm是FFMPEG的编译产物，按照 LGPL 协议授权。
+  webdemuxer: 本软件使用了B站GitHub开源账号下托管的WebDemuxer项目。web-demuxer.wasm是FFMPEG的编译产物，按照 LGPL-2.1 协议授权（原文见下方）。
   licenses: 第三方许可证
   noLicenseText: 该依赖未附带许可证原文。
   dependencies: 依赖

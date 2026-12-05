@@ -142,6 +142,20 @@
         <p class="desc">{_("about.desc")}</p>
         <p class="desc">{_("about.webdemuxer")}</p>
 
+        <!--
+            web-demuxer.wasm 是静态文件，不在 npm dependencies 里，不会自动
+            进 `__DEPENDENCIES`。正文来自 `THIRD_PARTY/LGPL-2.1.txt`。
+        -->
+        <details class="license standalone">
+            <summary>
+                <span class="license-id">LGPL-2.1</span>
+                <span class="license-count">web-demuxer.wasm</span>
+            </summary>
+            <pre class="text">{__LICENSE_TEXTS["LGPL-2.1"] ?? _(
+                "about.noLicenseText"
+            )}</pre>
+        </details>
+
         <h2>{_("about.dependencies")}</h2>
 
         <!-- 包和许可证的对应关系（窄屏用两列，版本跟在包名后面） -->

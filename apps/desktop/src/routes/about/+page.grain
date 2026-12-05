@@ -142,6 +142,21 @@
         <h1>{_("about.title")}</h1>
         <p>{_("about.desc")}</p>
         <p>{_("about.webdemuxer")}</p>
+
+        <!--
+            web-demuxer.wasm 是静态文件，不在 npm dependencies 里，所以不会
+            自动进 `__DEPENDENCIES`。单独放一个折叠块，正文同样来自
+            `THIRD_PARTY/LGPL-2.1.txt`（从 web-demuxer 仓库原文拷贝）。
+        -->
+        <details class="license standalone">
+            <summary>
+                <span class="license-id">LGPL-2.1</span>
+                <span class="license-count">web-demuxer.wasm</span>
+            </summary>
+            <pre class="license-text">{__LICENSE_TEXTS["LGPL-2.1"] ?? _(
+                "about.noLicenseText"
+            )}</pre>
+        </details>
         <div class="table">
 
             <span>{_("about.apparatus")}</span><span>{__APP_VERSION} ({ isElectron ? "Electron" : "Tauri"})</span>
