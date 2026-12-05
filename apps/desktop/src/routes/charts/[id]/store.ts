@@ -23,7 +23,9 @@ export const SecondarySidebar = {
     ERRORS: 7,
     GENERAL: 8,
     SCRIPT: 9,
-    MACRO: 10
+    MACRO: 10,
+    /** 只读操作栈（对齐移动端的 Tabs 操作栈） */
+    OPSTACK: 11
 }
 
 /** 谱面中可能出现的宏的类型 */

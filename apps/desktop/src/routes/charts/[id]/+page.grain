@@ -923,6 +923,7 @@ updateTip();
         { id: 3, label: "main.secondary.general" },
         { id: 4, label: "main.secondary.script" },
         { id: 5, label: "main.secondary.chart" },
+        { id: 6, label: "main.secondary.ops" },
     ];
 
     function tabOfPanel(panel: unknown): number {
@@ -931,13 +932,89 @@ updateTip();
         if (panel === SecondarySidebar.GENERAL) return 3;
         if (panel === SecondarySidebar.SCRIPT) return 4;
         if (panel === SecondarySidebar.CHART) return 5;
+        if (panel === SecondarySidebar.OPSTACK) return 6;
 
         // 音符 / 事件 / 多选 / 判定线属性 / 宏 都归到「对象」
         return 1;
     }
 
-    /** 「对象」页里上次停留的子面板（音符 / 事件 / 判定线 / 谱面 / 多选 / 宏） */
+    /**
+     * 「对象」页里上次停留的子面板（音符 / 事件 / 判定线 / 谱面 / 多选 / 宏）
+     */
     let lastObjectPanel = $state<number>(SecondarySidebar.NOTE);
+
+    //#region 操作栈（只读，对齐移动端）
+    interface OpsRow {
+        key: string;
+        kind: "op" | "sep";
+        text: string;
+        undone: boolean;
+    }
+
+    /** `$node` 的 `listen` 注册的回调（`unlisten` 里要摘掉同一批） */
+    const opsHandlers: (() => void)[] = [];
+    const OP_EVENTS = ["do", "undo", "redo"] as const;
+
+    /**
+     * 已撤销的在上面，用一条虚线跟已做的分开。
+     *
+     * 靠 `operationList` 的 `do` / `undo` / `redo` 事件驱动，不是轮询 ——
+     * 它们都是 `EventTarget`，`do` 和 `undo` 都会发。
+     */
+    const opsRows = $node({
+        get: () => {
+            const rows: OpsRow[] = [];
+            const list = operationList;
+
+            if (!list) return rows;
+
+            const undone = [...list.undoneOperations].reverse();
+            const done = [...list.operations];
+
+            undone.forEach((operation, index) => {
+                rows.push({
+                    key: `u${index}`,
+                    kind: "op",
+                    text: `${operation.constructor.name} · 已撤销`,
+                    undone: true,
+                });
+            });
+
+            if (undone.length > 0 && done.length > 0) {
+                rows.push({ key: "sep", kind: "sep", text: "", undone: false });
+            }
+
+            done.forEach((operation, index) => {
+                rows.push({
+                    key: `d${index}`,
+                    kind: "op",
+                    text: operation.constructor.name,
+                    undone: false,
+                });
+            });
+
+            return rows;
+        },
+        listen: (update: () => void) => {
+            const handler = () => update();
+
+            opsHandlers.push(handler);
+
+            for (const type of OP_EVENTS) {
+                operationList?.addEventListener(type, handler);
+            }
+        },
+        unlisten: () => {
+            for (const handler of opsHandlers) {
+                for (const type of OP_EVENTS) {
+                    operationList?.removeEventListener(type, handler);
+                }
+            }
+
+            opsHandlers.length = 0;
+        },
+    });
+    //#endregion
 
     /* 和 `tabOfPanel` 的归属保持一致：CHART 属于「谱面」，不在这一组 */
     const OBJECT_PANELS = new Set<number>([
@@ -990,6 +1067,7 @@ updateTip();
         else if (id === 3) activeSecondarySidebar.set(SecondarySidebar.GENERAL);
         else if (id === 4) activeSecondarySidebar.set(SecondarySidebar.SCRIPT);
         else if (id === 5) activeSecondarySidebar.set(SecondarySidebar.CHART);
+        else if (id === 6) activeSecondarySidebar.set(SecondarySidebar.OPSTACK);
         else activeSecondarySidebar.set(SecondarySidebar.NOTE);
     }
 </script>
@@ -1291,6 +1369,19 @@ updateTip();
             {:else if activeSecondarySidebarValue === SecondarySidebar.CHART}
                 <div class="padded">
                     <ChartInfoSheet onclose={() => {}}></ChartInfoSheet>
+                </div>
+            {:else if activeSecondarySidebarValue === SecondarySidebar.OPSTACK}
+                <!-- 只读操作栈：已撤销的在上面，虚线跟已做的分开 -->
+                <div class="padded ops">
+                    {#for row of opsRows with key = row.key}
+                        {#if row.kind === "sep"}
+                            <div class="op-sep"></div>
+                        {:else}
+                            <div class="op {row.undone ? 'undone' : ''}">
+                                {row.text}
+                            </div>
+                        {/if}
+                    {/for}
                 </div>
             {/if}
             {#if scriptMountedValue}
@@ -1613,6 +1704,34 @@ input[type="range"] {
 .script-pane > * {
     flex: 1;
     min-height: 0;
+}
+
+/* 只读操作栈：已撤销的划掉，用虚线跟已做的分开 */
+.ops {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+}
+
+.op {
+    padding: 5px 8px;
+    border-radius: 6px;
+    color: var(--text, #ddd);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.op.undone {
+    color: var(--text-dim, #888);
+    text-decoration: line-through;
+}
+
+.op-sep {
+    height: 0;
+    margin: 5px 0;
+    border-top: 1px dashed var(--border, #666);
 }
 /* 错误页（照搬移动端） */
 .errors-empty {
