@@ -69,6 +69,7 @@ import:
   retail: 使用散文件
   archive: 使用谱包
   chart: 谱面文件
+  processing: 导入中…
   alert:
     chart: 请提供谱面文件
     archive: 请提供谱面压缩包（.pez/.zip）

@@ -1,10 +1,11 @@
 <script>
     import mime from "mime";
-
-    import { navigate } from "@graints/runtime";
     import { getExtension } from "#/util";
 
     import { _ } from "#/i18n";
+
+    import Button from "@kpa/ui/Button.grain";
+    import Segmented from "@kpa/ui/Segmented.grain";
 
     import {
         type ChartDataKPA,
@@ -20,8 +21,23 @@
         type ChartMetadata
     } from "#/background";
     import { unzip } from "#/uncompress";
-    import Navigator from "#/components/Navigator.grain";
     import { notify } from "#/notify";
+    /** 导入完成：参数是新谱面的 id */
+    let { oncreated } = $props<{ oncreated: (id: string) => void }>();
+
+    /** 同步改状态：`$state` 在 async 函数里赋值不会生成刷新调用 */
+    function setProcessing(value: boolean): void {
+        processing = value;
+    }
+
+    function setSuccess(value: boolean): void {
+        success = value;
+    }
+
+    function setImportWith(value: number): void {
+        importWith = value;
+    }
+
 
     // 原来是 `+page.ts` 的 load
     const identifiers = new Set<string>();
@@ -45,7 +61,7 @@
 
     async function createWithRetail() {
         if (!processing) {
-            processing = true;
+            setProcessing(true);
         } else {
             return;
         }
@@ -66,13 +82,13 @@
         }
         await createWithFiles(chart, music, illustration);
 
-        success = true;
-
-        setTimeout(() => navigate(`/charts/${idInput.value}`), 3000);
+        setSuccess(true);
+        // 导完了：交给父组件刷新列表、关窗
+        oncreated(idInput.value);
     }
     async function createWithArchive() {
         if (!processing) {
-            processing = true;
+            setProcessing(true);
         } else {
             return;
         }
@@ -154,8 +170,9 @@
         notify(_("import.gotFile"), "info")
         await createWithFiles(chart, music, illustration, extraFiles);
 
-        success = true;
-        setTimeout(() => navigate(`/charts/${idInput.value}`), 3000);
+        setSuccess(true);
+        // 导完了：交给父组件刷新列表、关窗
+        oncreated(idInput.value);
     }
 
     function getTypeAndTitle(content: string): ["RPE" | "KPA1" | "KPA2", string] {
@@ -289,41 +306,34 @@
     let processing: boolean = $state(false);
     let idState: State = $state(INITIAL);
     let importWith: ImportWith = $state(RETAIL);
+
+    /** 两个 tab 的选项（`Segmented` 要 `[value, label][]`） */
+    const IMPORT_MODES: [number, string][] = [
+        [RETAIL, _("import.retail")],
+        [ARCHIVE, _("import.archive")]
+    ];
 </script>
 
-<main>
-    <Navigator></Navigator>
-    <p>
+<div class="chart-form">
+    <p class="hint">
         {_("form.hint")}<br />
-        {_("form.chartsLocation", {
-            values: { location: meta.CHART_DIR },
-        })}<br />
+        {_("form.chartsLocation", { values: { location: meta.CHART_DIR } })}<br />
         {_("import.formathint")}
     </p>
-    <div class="outer">
-        <div class="tabs">
-            <span
-                class={importWith === RETAIL ? "selected" : ""}
-                onclick={() => (importWith = RETAIL)}
-                role="button"
-                tabindex="0"
-                onkeydown={() => {importWith = RETAIL; idInput.focus()}}
-            >
-                {_("import.retail")}
-            </span>
-            <span
-                class={importWith === ARCHIVE ? "selected" : ""}
-                onclick={() => (importWith = ARCHIVE)}
-                role="button"
-                tabindex="0"
-                onkeydown={() => (importWith = ARCHIVE)}
-            >
-                {_("import.archive")}
-            </span>
-        </div>
-        <div role="form">
-            <span class="label">{_("form.id")}</span>
+
+    <Segmented
+        variant="plain"
+        options={IMPORT_MODES}
+        bind:value={get: () => importWith, set: (value: number) => {
+            setImportWith(value);
+        }}
+    />
+
+    <div class="fields">
+        <label for="import-id">{_("form.id")}</label>
+        <div>
             <input
+                id="import-id"
                 type="text"
                 bind:this={idInput}
                 placeholder="Identifier"
@@ -331,46 +341,65 @@
                 onfocusout={checkId}
             />
             {#if idState !== INITIAL}
-                <span
-                    style="color: {getColor(idState)};
-        font-size: small;
-        grid-column: 1 /span 2"
-                >
+                <span class="state" style="color: {getColor(idState)}">
                     {getContent(idState)}
                 </span>
             {/if}
-            {#if importWith === RETAIL}
-                <span class="label">{_("import.chart")}</span>
-                <input type="file" bind:this={chartFileInput} accept="application/json"/>
-                <span class="label">{_("form.illustration")}</span>
-                <input type="file" bind:this={illustrationFileInput} accept="image/*"/>
-                <span class="label">{_("form.music")}</span>
-                <input type="file" bind:this={musicFileInput} accept="audio/*"/>
-                <input
-                    disabled={processing}
-                    type="button"
-                    value={_("create.create")}
-                    onclick={createWithRetail}
-                />
-                {#if success}
-                    <p>{_("create.success")}</p>
-                {/if}
-            {:else}
-                <span>{_("import.archive")}</span>
-                <input type="file" bind:this={archiveFileInput} accept="application/zip, .pez"/>
-                <input
-                    disabled={processing}
-                    type="button"
-                    value={_("create.create")}
-                    onclick={createWithArchive}
-                />
-                {#if success}
-                    <p>{_("create.success")}</p>
-                {/if}
-            {/if}
         </div>
+
+        {#if importWith === RETAIL}
+            <label for="import-chart">{_("import.chart")}</label>
+            <input
+                id="import-chart"
+                type="file"
+                bind:this={chartFileInput}
+                accept="application/json"
+            />
+
+            <label for="import-illustration">{_("form.illustration")}</label>
+            <input
+                id="import-illustration"
+                type="file"
+                bind:this={illustrationFileInput}
+                accept="image/*"
+            />
+
+            <label for="import-music">{_("form.music")}</label>
+            <input
+                id="import-music"
+                type="file"
+                bind:this={musicFileInput}
+                accept="audio/*"
+            />
+        {:else}
+            <label for="import-archive">{_("import.archive")}</label>
+            <input
+                id="import-archive"
+                type="file"
+                bind:this={archiveFileInput}
+                accept="application/zip, .pez"
+            />
+        {/if}
     </div>
-</main>
+
+    {#if success}
+        <p class="ok">{_("create.success")}</p>
+    {:else}
+        <div class="submit-row">
+            <Button
+                variant="solid"
+                disabled={processing}
+                onclick={() => {
+                    if (importWith === RETAIL) {
+                        void createWithRetail();
+                    } else {
+                        void createWithArchive();
+                    }
+                }}
+            >{processing ? _("import.processing") : _("create.create")}</Button>
+        </div>
+    {/if}
+</div>
 
 <script onmount>
     void (async () => {
@@ -383,34 +412,93 @@
 </script>
 
 <style>
-    @import "../../formPage.css";
-    .tabs {
+    .chart-form {
         display: flex;
-        flex-direction: row;
-        gap: 2px;
-        padding: 0 0.2em;
-        margin: 0;
+        flex-direction: column;
+        gap: 16px;
     }
-    .tabs > * {
-        position: relative;
-        top: 2px;
+
+    .hint {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.6;
+        color: #8e8e8e;
+        word-break: break-all;
+    }
+
+    .fields {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 10px 14px;
+        align-items: center;
+    }
+
+    label {
+        font-size: 13px;
+        color: #b0b0b0;
+        white-space: nowrap;
+    }
+
+    input[type="text"],
+    input[type="number"] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid #3e3e3e;
+        border-radius: 8px;
+        background: #262626;
+        color: #e6e6e6;
+        font: inherit;
+        font-size: 13px;
+        transition: border-color 0.15s ease;
+    }
+
+    input[type="text"]:focus,
+    input[type="number"]:focus {
+        outline: none;
+        border-color: var(--accent, #4c8dff);
+    }
+
+    input[type="file"] {
+        font-size: 12px;
+        color: #b0b0b0;
+    }
+
+    /* 原生 file 输入自带的按钮，统一成深色小按钮 */
+    input[type="file"]::file-selector-button {
+        margin-right: 10px;
+        padding: 6px 12px;
+        border: 1px solid #3e3e3e;
+        border-radius: 7px;
+        background: #343434;
+        color: #dcdcdc;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        transition:
+            background-color 0.15s ease,
+            border-color 0.15s ease;
+    }
+
+    input[type="file"]::file-selector-button:hover {
+        background: #3d3d3d;
+        border-color: #525252;
+    }
+
+    .state {
         display: block;
-        background-color: azure;
+        margin-top: 4px;
+        font-size: 12px;
+    }
+
+    .ok {
         margin: 0;
-        padding: 0.4em;
-        border-top: 2px silver solid;
-        border-left: 2px silver solid;
-        border-right: 2px silver solid;
-        border-top-left-radius: 7px;
-        border-top-right-radius: 7px;
+        font-size: 13px;
+        color: var(--accent, #4c8dff);
     }
-    .tabs > .selected {
-        box-shadow: 1px -2px 1px #666768;
-        z-index: 1;
-    }
-    div[role="form"] {
-        z-index: 0;
-        /* 使得z-index生效 */
-        position: relative;
+
+    .submit-row {
+        display: flex;
+        justify-content: flex-end;
     }
 </style>

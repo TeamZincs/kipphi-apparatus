@@ -2,11 +2,45 @@
   import { _ } from "#/i18n";
   import Navigator from "#/components/Navigator.grain";
   import Dialog from "#/components/Dialog.grain";
+  import CreateChartDialog from "#/components/dialogs/CreateChartDialog.grain";
+  import ImportChartDialog from "#/components/dialogs/ImportChartDialog.grain";
   import ExportChartDialog from "#/components/dialogs/ExportChartDialog.grain";
   import { disposeChart, queryCharts, readChart } from "#/background";
 
   /** 当前打开的弹窗。创建 / 导入 / 导出都不再跳独立页面 */
-  let activeDialog = $state<"create" | "import" | "export" | null>(null);
+  let activeDialog = $state<DialogKind>(null);
+
+  type DialogKind = "create" | "import" | "export" | null;
+
+  /** 同步改弹窗（`$state` 在 async 里赋值不刷新，统一走这里） */
+  function setDialog(value: DialogKind): void {
+    activeDialog = value;
+  }
+
+  /**
+   * 创建 / 导入完成。
+   *
+   * 原来那两个页面是 `setTimeout(() => navigate("/charts/xxx"), 3000)`：
+   * 跳走、等三秒、再进来。现在弹窗就地关掉，列表刷新后选中新建的那个。
+   */
+  async function handleCreated(id: string): Promise<void> {
+    setDialog(null);
+
+    let fresh: typeof chartInfos;
+
+    try {
+      fresh = await queryCharts();
+    } catch {
+      fresh = [];
+    }
+
+    applyCharts(fresh);
+
+    // `applyCharts` 按旧下标选的，这里改成选中刚建好的那个
+    const created = fresh.find((chart) => chart.identifier === id);
+
+    if (created) selectChart(created);
+  }
 
   // 原来是 `+page.ts` 的 load：grain 没有 load，改成挂载后自己取
   let chartInfos = $state([]);
@@ -520,8 +554,18 @@
   <Navigator>
     <a href="/about" class="nav-button">{_("about.title")}</a>
     <a href="/settings" class="nav-button">⚙{_("chartIndex.nav.settings")}</a>
-    <a href="/create" class="nav-button">{_("chartIndex.nav.create")}</a>
-    <a href="/import" class="nav-button">{_("chartIndex.nav.import")}</a>
+    <button
+      class="nav-button"
+      onclick={() => {
+        setDialog("create");
+      }}
+    >{_("chartIndex.nav.create")}</button>
+    <button
+      class="nav-button"
+      onclick={() => {
+        setDialog("import");
+      }}
+    >{_("chartIndex.nav.import")}</button>
   </Navigator>
 
   <div id="content">
@@ -680,11 +724,37 @@
   </footer>
 </main>
 
-{#if activeDialog === "export" && selectedChartInfo}
+{#if activeDialog === "create"}
+  <Dialog
+    title={_("create.title")}
+    onclose={() => {
+      setDialog(null);
+    }}
+  >
+    <CreateChartDialog
+      oncreated={(id: string) => {
+        void handleCreated(id);
+      }}
+    />
+  </Dialog>
+{:else if activeDialog === "import"}
+  <Dialog
+    title={_("import.title")}
+    onclose={() => {
+      setDialog(null);
+    }}
+  >
+    <ImportChartDialog
+      oncreated={(id: string) => {
+        void handleCreated(id);
+      }}
+    />
+  </Dialog>
+{:else if activeDialog === "export" && selectedChartInfo}
   <Dialog
     title={_("chartIndex.charts.export")}
     onclose={() => {
-      activeDialog = null;
+      setDialog(null);
     }}
   >
     <ExportChartDialog chartId={selectedChartInfo.identifier} />

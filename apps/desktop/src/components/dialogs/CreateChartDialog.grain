@@ -1,8 +1,9 @@
 <script>
-  import { navigate } from "@graints/runtime";
   import { getExtension } from "#/util"
 
   import { _ } from "#/i18n";
+
+  import Button from "@kpa/ui/Button.grain";
 
   import { EasingType, EvaluatorType, EventNodeSequence, SCHEMA, VERSION, 
     type BPMSegmentData, type ChartDataKPA2, type EventLayerDataKPA2,
@@ -10,7 +11,14 @@
   } from "kipphi";
   
   import { checkChartDirExists, saveChartProject, queryCharts, queryMeta } from "#/background";
-  import Navigator from "#/components/Navigator.grain";
+    /** 建好了：参数是新建的谱面 id */
+    let { oncreated } = $props<{ oncreated: (id: string) => void }>();
+
+    /** 同步改状态：`$state` 在 async 函数里赋值不会生成刷新调用 */
+    function setSuccess(value: boolean): void {
+        success = value;
+    }
+
 
   // 原来是 `+page.ts` 的 load
   const identifiers = new Set<string>();
@@ -140,7 +148,7 @@
     };
   }
 
-  async function create() {
+  async function submitCreate() {
     if (idInput.value.trim() === "") {
       idState = EMPTY;
       return;
@@ -193,10 +201,9 @@
       durationSecs: chart.duration,
     });
 
-    success = true;
-    setTimeout(() => {
-      navigate(`/charts/${id}`);
-    }, 3000);
+    setSuccess(true);
+    // 建完了：交给父组件刷新列表、关窗
+    oncreated(id);
 
   }
 
@@ -254,44 +261,61 @@
   let idState: State = $state(INITIAL);
 </script>
 
-<main>
+<div class="chart-form">
+    <p class="hint">
+        {_("form.hint")}<br />
+        {_("form.chartsLocation", { values: { location: meta.CHART_DIR } })}
+    </p>
 
-  <Navigator></Navigator>
-  <p>{_("form.hint")}<br>
-    {_("form.chartsLocation", { values: { location: meta.CHART_DIR } })}
-  </p>
-  <div role="form">
-    <label for="id">{_("form.id")}</label>
-    <input
-      type="text"
-      bind:this={idInput}
-      placeholder="Identifier"
-      oninput={checkId}
-      onfocusout={checkId}
-    />
-    {#if idState !== INITIAL}
-      <span
-        style="color: {getColor(idState)};
-      font-size: small;
-      grid-column: 1 /span 2"
-      >
-        {getContent(idState)}
-      </span>
-    {/if}
-    <label for="name">{_("create.name")}</label>
-    <input type="text" bind:this={nameInput} placeholder="Song Name" />
-    <label for="bpm">{_("create.bpm")}</label>
-    <input type="number" bind:this={bpmInput} placeholder="BPM" />
-    <label for="illustration">{_("form.illustration")}</label>
-    <input type="file" bind:this={illustrationFileInput} accept="image/*" />
-    <label for="music">{_("form.music")}</label>
-    <input type="file" bind:this={musicFileInput} accept="audio/*"/>
-    <input type="button" value={_("create.create")} onclick={create} />
+    <div class="fields">
+        <label for="create-id">{_("form.id")}</label>
+        <div>
+            <input
+                id="create-id"
+                type="text"
+                bind:this={idInput}
+                placeholder="Identifier"
+                oninput={checkId}
+                onfocusout={checkId}
+            />
+            {#if idState !== INITIAL}
+                <span class="state" style="color: {getColor(idState)}">
+                    {getContent(idState)}
+                </span>
+            {/if}
+        </div>
+
+        <label for="create-name">{_("create.name")}</label>
+        <input id="create-name" type="text" bind:this={nameInput} placeholder="Song Name" />
+
+        <label for="create-bpm">{_("create.bpm")}</label>
+        <input id="create-bpm" type="number" bind:this={bpmInput} placeholder="BPM" />
+
+        <label for="create-illustration">{_("form.illustration")}</label>
+        <input
+            id="create-illustration"
+            type="file"
+            bind:this={illustrationFileInput}
+            accept="image/*"
+        />
+
+        <label for="create-music">{_("form.music")}</label>
+        <input id="create-music" type="file" bind:this={musicFileInput} accept="audio/*" />
+    </div>
+
     {#if success}
-      <p>{_("create.success")}</p>
+        <p class="ok">{_("create.success")}</p>
+    {:else}
+        <div class="submit-row">
+            <Button
+                variant="solid"
+                onclick={() => {
+                    void submitCreate();
+                }}
+            >{_("create.create")}</Button>
+        </div>
     {/if}
-  </div>
-</main>
+</div>
 
 <script onmount>
     void (async () => {
@@ -304,5 +328,93 @@
 </script>
 
 <style>
-  @import "../../formPage.css";
+    .chart-form {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .hint {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.6;
+        color: #8e8e8e;
+        word-break: break-all;
+    }
+
+    .fields {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 10px 14px;
+        align-items: center;
+    }
+
+    label {
+        font-size: 13px;
+        color: #b0b0b0;
+        white-space: nowrap;
+    }
+
+    input[type="text"],
+    input[type="number"] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid #3e3e3e;
+        border-radius: 8px;
+        background: #262626;
+        color: #e6e6e6;
+        font: inherit;
+        font-size: 13px;
+        transition: border-color 0.15s ease;
+    }
+
+    input[type="text"]:focus,
+    input[type="number"]:focus {
+        outline: none;
+        border-color: var(--accent, #4c8dff);
+    }
+
+    input[type="file"] {
+        font-size: 12px;
+        color: #b0b0b0;
+    }
+
+    /* 原生 file 输入自带的按钮，统一成深色小按钮 */
+    input[type="file"]::file-selector-button {
+        margin-right: 10px;
+        padding: 6px 12px;
+        border: 1px solid #3e3e3e;
+        border-radius: 7px;
+        background: #343434;
+        color: #dcdcdc;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        transition:
+            background-color 0.15s ease,
+            border-color 0.15s ease;
+    }
+
+    input[type="file"]::file-selector-button:hover {
+        background: #3d3d3d;
+        border-color: #525252;
+    }
+
+    .state {
+        display: block;
+        margin-top: 4px;
+        font-size: 12px;
+    }
+
+    .ok {
+        margin: 0;
+        font-size: 13px;
+        color: var(--accent, #4c8dff);
+    }
+
+    .submit-row {
+        display: flex;
+        justify-content: flex-end;
+    }
 </style>
