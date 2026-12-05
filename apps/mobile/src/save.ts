@@ -29,9 +29,12 @@ let timer: ReturnType<typeof setInterval> | null = null;
  * 这也是"固定间隔但不会存出重复版本"的关键。
  */
 export async function saveNow(
-    summary = `Autosave ${new Date().toLocaleString()}`
+    summary = `Autosave ${new Date().toLocaleString()}`,
+    /** 无视 `modified`：手动点「保存」时总要留一个版本 */
+    force = false
 ): Promise<void> {
-    if (!chart || !chartId || !chart.modified || saving.get()) return;
+    if (!chart || !chartId || saving.get()) return;
+    if (!force && !chart.modified) return;
 
     saving.set(true);
 

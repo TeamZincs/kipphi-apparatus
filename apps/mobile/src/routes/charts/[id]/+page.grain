@@ -56,7 +56,7 @@
 
     import { resolveSeekTarget } from "#/playback";
     import { theme } from "#/theme";
-    import { startAutoSave, stopAutoSave } from "#/save";
+    import { hasUnsavedChanges, saveNow, startAutoSave, stopAutoSave } from "#/save";
     import {
         chart,
         chartId,
@@ -77,7 +77,8 @@
         playerShowsCurve
     } from "#/store";
     import { readDefaultRespackFile } from "#/tauri";
-import { _i18n } from "#/i18n";
+import { _, _i18n } from "#/i18n";
+import Button from "@kpa/ui/Button.grain";
 
     //#region 页面状态
     type MobileTab =
@@ -890,6 +891,23 @@ function unlistenChartOps(prop: string): void {
     }
 
     chartEventHandlers.delete(prop);
+}
+
+/**
+ * 手动保存。
+ *
+ * 平时靠 `startAutoSave` 每 60 秒存一次（只有 `modified` 才写盘）；这个按钮是
+ * 「我现在就想存一版」，所以 `force = true` 绕过 `modified` 判断。
+ */
+function handleSave(): void {
+    void saveNow(`手动保存 ${new Date().toLocaleString()}`, true);
+}
+
+/** 退出谱面：有未保存改动才问一句 */
+function handleExit(): void {
+    if (hasUnsavedChanges() && !confirm(_("main.chart.confirm"))) return;
+
+    navigate("/");
 }
 
 let chartNameNode = $node($chartBinding("name"));
@@ -1900,6 +1918,16 @@ function applyEdgeScroll(value: boolean): void {
                         <span>偏移</span>
                         <NumField bind:value={chartOffsetNode} />
                     </div>
+
+                    <!-- 手动保存 / 退出谱面 -->
+                    <div class="info-actions">
+                        <Button variant="solid" onclick={handleSave}>
+                            {_("main.chart.save")}
+                        </Button>
+                        <Button variant="plain" onclick={handleExit}>
+                            {_("main.chart.exit")}
+                        </Button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2437,6 +2465,20 @@ function applyEdgeScroll(value: boolean): void {
     display: flex;
     justify-content: flex-end;
     padding-top: 2px;
+}
+
+/* 谱面信息底部的「保存 / 退出」 */
+.info-actions {
+    display: flex;
+    gap: 10px;
+    padding-top: 14px;
+    margin-top: 6px;
+    border-top: 1px solid var(--border);
+}
+
+.info-actions > * {
+    flex: 1;
+    min-width: 0;
 }
 
 /* 谱面信息里的文本输入框由 `TextField` 自己管样式，这里只管列位置 */

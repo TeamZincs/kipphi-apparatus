@@ -31,7 +31,12 @@
 
     import NumField from "@kpa/ui/NumField.grain";
     import TextField from "@kpa/ui/TextField.grain";
+    import Button from "@kpa/ui/Button.grain";
+    import { navigate } from "@graints/runtime";
+    import { _ } from "#/i18n";
+    import { notify } from "#/notify";
     import { operationList } from "./store";
+    import { saveChart } from "./save";
 
     let { onclose } = $props<{ onclose: () => void }>();
 
@@ -99,6 +104,46 @@
         operationList.do(new Op.ChartPropChangeOperation(chart, "offset", value));
     }
 
+    /** 保存中：禁用按钮，避免连点写出两个版本 */
+    let saving = $state(false);
+
+    /** `$state` 在 async 里赋值不刷新，走同步 setter */
+    function setSaving(value: boolean): void {
+        saving = value;
+    }
+
+    /**
+     * 保存谱面。
+     *
+     * 摘要留空 —— 历史页那边 `entry.summary || entry.filename` 会兜底显示文件名，
+     * 比逼用户每次手填一句「改了点什么」友好。
+     */
+    async function handleSave(): Promise<void> {
+        const chart = operationList?.chart;
+
+        if (!chart || saving) return;
+
+        setSaving(true);
+
+        try {
+            await saveChart(chart, "");
+            notify(_("main.chart.saveSuccess"), "info");
+        } catch (error) {
+            notify(error instanceof Error ? error.message : String(error), "error");
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    /** 退出谱面：有未保存改动才问一句 */
+    function handleExit(): void {
+        if (operationList?.chart?.modified && !confirm(_("main.chart.confirm"))) {
+            return;
+        }
+
+        navigate("/");
+    }
+
     let nameNode = $node($chartBinding("name"));
     let levelNode = $node($chartBinding("level"));
     let composerNode = $node($chartBinding("composer"));
@@ -145,6 +190,19 @@
         <span>偏移</span>
         <NumField bind:value={offsetNode}></NumField>
     </div>
+
+    <div class="actions">
+        <Button
+            variant="solid"
+            disabled={saving}
+            onclick={() => {
+                void handleSave();
+            }}
+        >{_("main.chart.save")}</Button>
+        <Button variant="plain" onclick={handleExit}>
+            {_("main.chart.exit")}
+        </Button>
+    </div>
 </div>
 
 <style>
@@ -174,6 +232,20 @@
 /* 输入框只管宽度，配色 / 内边距交给 TextField / NumField 自己 */
 .field >:global(input) {
     width: 100%;
+    min-width: 0;
+}
+
+/* 底部两个操作：保存 / 退出，各占一半 */
+.actions {
+    display: flex;
+    gap: 10px;
+    padding-top: 14px;
+    margin-top: 6px;
+    border-top: 1px solid var(--border, #666);
+}
+
+.actions > * {
+    flex: 1;
     min-width: 0;
 }
 </style>
