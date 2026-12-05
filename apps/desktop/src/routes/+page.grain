@@ -44,8 +44,8 @@
   /** 过渡层里的轨道，卡片是运行时塞进去的 */
   let ghostTrack: HTMLElement;
 
-  /** 正在播的滚动动画 */
-  let ghostMotion: Animation | null = null;
+  /** 收尾计时器：连续滚动时每次重置，只有真停下来才收层 */
+  let ghostTimer: number | null = null;
 
   /** 过渡层轨道当前覆盖的索引范围（连续滚动时判断能否沿用同一条轨道） */
   let ghostLow = 0;
@@ -53,17 +53,21 @@
   let ghostHeight = 0;
 
   const GHOST_DURATION = 340;
-  const GHOST_EASING = "cubic-bezier(0.22, 0.61, 0.36, 1)";
 
   /** 收掉过渡层：隐藏 + 清空内容，等下次切换再复用 */
   function clearGhost(): void {
-    ghostMotion?.cancel();
-    ghostMotion = null;
+    if (ghostTimer !== null) {
+      clearTimeout(ghostTimer);
+      ghostTimer = null;
+    }
 
-    // 用 `visibility` 而不是 `display`：后者会让里面卡片的高度立刻塌成 0，
-    // 连续滚动时下一帧再切回 `block` 容易算出错的高度 / 闪一帧空白
     if (ghostLayer) ghostLayer.style.visibility = "hidden";
-    if (ghostTrack) ghostTrack.replaceChildren();
+
+    if (ghostTrack) {
+      ghostTrack.replaceChildren();
+      ghostTrack.style.transform = "";
+      ghostTrack.style.height = "";
+    }
 
     ghostLow = 0;
     ghostHigh = 0;
@@ -71,18 +75,20 @@
   }
 
   /**
-   * 读轨道此刻的 `translateY`（px）。
+   * 排一次「收层」。
    *
-   * 连续滚动时新动画要从**当前位置**续接，否则会看到它跳回起点。
+   * 用定时器而不是 `transitionend`：连续滚动时 transition 会被反复打断，
+   * 每次改 `transform` 都重排一次，只有真正静下来才算结束。
    */
-  function currentGhostY(): number {
-    if (!ghostTrack) return 0;
+  function scheduleSettle(): void {
+    if (ghostTimer !== null) clearTimeout(ghostTimer);
 
-    const transform = getComputedStyle(ghostTrack).transform;
+    ghostTimer = window.setTimeout(() => {
+      ghostTimer = null;
 
-    if (!transform || transform === "none") return 0;
-
-    return new DOMMatrixReadOnly(transform).m42;
+      clearGhost();
+      setLiveCardVisible(true);
+    }, GHOST_DURATION + 60);
   }
 
   /**
@@ -172,6 +178,9 @@
     const high = Math.max(from, to);
     const count = high - low + 1;
 
+    /* 两条分支共用的终点位移：`to` 那张停在视口顶部 */
+    const endY = -(to - low) * height;
+
     /*
      * 能不能在**同一条轨道上续接**？
      *
@@ -195,23 +204,12 @@
       ghostHigh = high;
       ghostTrack.style.height = `${count * height}px`;
 
-      // 先读位置再 cancel —— cancel 会把 transform 一起撤掉
-      const resumeY = currentGhostY();
-      const endY = -(to - low) * height;
-
-      ghostMotion?.cancel();
-      ghostMotion = ghostTrack.animate(
-        [
-          { transform: `translate3d(0, ${resumeY}px, 0)` },
-          { transform: `translate3d(0, ${endY}px, 0)` }
-        ],
-        { duration: GHOST_DURATION, easing: GHOST_EASING, fill: "both" }
-      );
-
-      ghostMotion.onfinish = () => {
-        clearGhost();
-        setLiveCardVisible(true);
-      };
+      /*
+       * 直接改 `transform`：CSS `transition` 会从**当前值**继续，天然就是
+       * 续接 —— 不用读位置、不用 cancel、也不会跳回起点。
+       */
+      ghostTrack.style.transform = `translate3d(0, ${endY}px, 0)`;
+      scheduleSettle();
 
       return;
     }
@@ -234,23 +232,22 @@
     // 盖上来之后立刻藏底层：曲绘带 alpha，不藏会从透明区透出两张叠在一起
     setLiveCardVisible(false);
 
-    // 起点：让 `from` 那张正好停在视口里 `from` 本该在的位置（只有一张，就在顶部）
+    /*
+     * 先**无过渡**地把起点设上去，强制一次重排，再切到终点 —— CSS 才会
+     * 认为「值变了」，`transition` 才会播。
+     *
+     * 过渡层的卡片是 JS 直接造的 DOM，不经过 grain 渲染，所以 `offsetHeight`
+     * 读到的就是刚写完的布局，这条路径完全同步、可靠。
+     */
     const startY = -(from - low) * height;
-    const endY = startY - (to - from) * height;
 
-    ghostMotion = ghostTrack.animate(
-      [
-        { transform: `translate3d(0, ${startY}px, 0)` },
-        { transform: `translate3d(0, ${endY}px, 0)` }
-      ],
-      { duration: GHOST_DURATION, easing: GHOST_EASING, fill: "both" }
-    );
+    ghostTrack.style.transition = "none";
+    ghostTrack.style.transform = `translate3d(0, ${startY}px, 0)`;
+    void ghostTrack.offsetHeight;
+    ghostTrack.style.transition = "";
+    ghostTrack.style.transform = `translate3d(0, ${endY}px, 0)`;
 
-    ghostMotion.onfinish = () => {
-      clearGhost();
-      // 过渡层收掉了，露出底层那张（这时它已经是目标卡片）
-      setLiveCardVisible(true);
-    };
+    scheduleSettle();
   }
 
   /** 点列表项：先滚，再把选中态切过去（底层立刻到位，被过渡层盖着） */
@@ -702,10 +699,16 @@
     z-index: 2;
   }
 
-  /* 里面的卡片是 `.cover` 的克隆（带 scoped 类名），这里只管排布 */
+  /*
+   * 里面的卡片是 `.cover` 的克隆（带 scoped 类名），这里只管排布。
+   *
+   * 位移走 CSS `transition` —— 连续滚动时改 `transform` 会从**当前值**继续，
+   * 天然就是续接，不需要手动读写位置。
+   */
   .cover-ghost-track {
     display: flex;
     flex-direction: column;
+    transition: transform 0.34s cubic-bezier(0.22, 0.61, 0.36, 1);
     will-change: transform;
   }
 
