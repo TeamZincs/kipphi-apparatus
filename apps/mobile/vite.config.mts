@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import type { Dependency } from './dependency';
 
 import { defineConfig, type PluginOption } from 'vite';
 
@@ -23,20 +25,69 @@ const INTERNAL_PACKAGES = new Set([
     '@graints/runtime'
 ]);
 
-/** 许可证原文的文件名，各包不统一 */
-const LICENSE_FILENAMES = [
-    'LICENSE',
-    'LICENSE.md',
-    'LICENSE.txt',
-    'LICENSE-MIT',
-    'license',
-    'COPYING'
-];
+/**
+ * 许可证文件名的前缀。
+ *
+ * **不能只试固定几个名字**：双许可的包会拆成 `LICENSE-MIT` +
+ * `LICENSE-APACHE-2.0`，只认 `LICENSE` 的话两个都读不到。
+ */
+const LICENSE_FILE_PATTERN = /^(?:licen[cs]e|copying)(?:[.\-_][a-z0-9.\-_]+)?$/i;
 
-interface Dependency {
-    name: string;
-    version: string;
-    license: string;
+/** 读一个包所有的许可证文件（双许可的包有两份，各有各的 Copyright 行） */
+function readPackageLicenseFiles(packageName: string): { name: string; text: string }[] {
+    const dir = resolve(REPO_ROOT, 'node_modules', packageName);
+
+    let entries: string[];
+
+    try {
+        entries = readdirSync(dir);
+    } catch {
+        return [];
+    }
+
+    return entries
+        .filter((name) => LICENSE_FILE_PATTERN.test(name))
+        .map((name) => {
+            try {
+                return {
+                    name,
+                    text: readFileSync(resolve(dir, name)).toString().trim()
+                };
+            } catch {
+                return { name, text: '' };
+            }
+        })
+        .filter((file) => file.text.length > 0);
+}
+
+/**
+ * 从许可证文本里挑出 Copyright 行。
+ *
+ * 同一个 SPDX 的正文一模一样，**只有 Copyright 行不同** ——
+ * 所以原文只存一份，版权信息必须按包收集。
+ *
+ * 两个坑都得卡住：
+ *
+ * 1. **行首** —— MIT 正文里有「The above copyright notice ... shall be
+ *    included」这种说明性句子
+ * 2. **大写 C 且后面跟年份 / 人名** —— Apache-2.0 正文里有整行以
+ *    `copyright notice that is included in ...` 开头的，只判行首会把条款
+ *    正文当成声明
+ */
+function extractCopyright(text: string): string[] {
+    const found = new Set<string>();
+
+    const declaration = /^(?:\(c\)\s*)?Copyright\s+(?:\(c\)|\(C\)|©|\d{4}|[A-Z])/;
+
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+
+        if (!declaration.test(line)) continue;
+
+        found.add(line);
+    }
+
+    return [...found];
 }
 
 /**
@@ -73,17 +124,22 @@ function collectLicenses() {
                 ? ((raw as { type?: string }).type ?? 'UNKNOWN')
                 : ((raw as string) ?? 'UNKNOWN');
 
-        dependencies.push({ name, version: meta.version ?? '0.0.0', license });
+        const files = readPackageLicenseFiles(name);
 
-        if (!texts[license]) {
-            for (const filename of LICENSE_FILENAMES) {
-                const file = resolve(dir, filename);
+        dependencies.push({
+            name,
+            version: meta.version ?? '0.0.0',
+            license,
+            /*
+             * 即使这个许可证的原文已经存过，**Copyright 也要照收** ——
+             * 同一个 MIT，每个包写的版权人 / 年份都不一样。
+             */
+            copyright: [...new Set(files.flatMap((file) => extractCopyright(file.text)))]
+        });
 
-                if (existsSync(file)) {
-                    texts[license] = readFileSync(file).toString().trim();
-                    break;
-                }
-            }
+        // 正文只存一份
+        if (!texts[license] && files[0]) {
+            texts[license] = files[0].text;
         }
     }
 

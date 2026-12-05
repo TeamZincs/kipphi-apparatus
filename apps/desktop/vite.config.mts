@@ -10,6 +10,8 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { Dependency } from './dependency';
+
 import { defineConfig, type PluginOption } from 'vite';
 import electron from 'vite-plugin-electron';
 
@@ -217,6 +219,20 @@ const getNPMPackageVersion = (packageName: string, stringified = true) => {
 };
 
 /**
+ * 工作区内互相 link 的包，不算「第三方」依赖。
+ *
+ * 它们没有 `license` 字段（或者标成 UNKNOWN），列进关于页只是噪音。
+ */
+const INTERNAL_PACKAGES = new Set([
+    'kipphi',
+    'kipphi-player',
+    '@kpa/canvas',
+    '@kpa/shared',
+    '@kpa/ui',
+    '@graints/runtime'
+]);
+
+/**
  * SPDX id -> 许可证原文。
  *
  * **每种只留一份**：MIT 只存一次，几十个包引用它时共用同一段文字。
@@ -239,57 +255,107 @@ const getNPMPackageLicense = (packageName: string) => {
 };
 
 /**
- * 读一个包的 LICENSE 原文。
+ * 许可证文件名的前缀。
  *
- * 文件名不统一（`LICENSE` / `LICENSE.md` / `LICENSE.txt` / `COPYING` /
- * `LICENSE-MIT`），有些包压根不附带原文 —— 找不到就返回空串，界面上显示
- * 「该依赖未附带原文」。
+ * **不能只试固定几个名字**：双许可的包会拆成 `LICENSE-MIT` +
+ * `LICENSE-APACHE-2.0`，只认 `LICENSE` 的话两个都读不到。还有 `licence`
+ * （英式拼写）和 `COPYING`（GPL 系常用）。
  */
-const LICENSE_FILENAMES = [
-    'LICENSE',
-    'LICENSE.md',
-    'LICENSE.txt',
-    'LICENSE-MIT',
-    'license',
-    'COPYING'
-];
+const LICENSE_FILE_PATTERN = /^(?:licen[cs]e|copying)(?:[.\-_][a-z0-9.\-_]+)?$/i;
 
-const readPackageLicenseText = (packageName: string): string => {
+/**
+ * 读一个包所有的许可证文件。
+ *
+ * 返回全部而不是第一个 —— 双许可的包正文是两份，各有各的 Copyright 行。
+ */
+const readPackageLicenseFiles = (
+    packageName: string
+): { name: string; text: string }[] => {
     const dir = resolve(REPO_ROOT, 'node_modules', packageName);
 
-    for (const filename of LICENSE_FILENAMES) {
-        const file = resolve(dir, filename);
+    let entries: string[];
 
-        if (existsSync(file)) {
-            return readFileSync(file).toString().trim();
-        }
+    try {
+        entries = readdirSync(dir);
+    } catch {
+        // 包没装（workspace link 或 peer dep）：当作没附带原文。
+        // 注意只吞 `readdirSync`，`readFileSync` 用 try 兜在 map 里
+        return [];
     }
 
-    return '';
+    return entries
+        .filter((name) => LICENSE_FILE_PATTERN.test(name))
+        .map((name) => {
+            try {
+                return {
+                    name,
+                    text: readFileSync(resolve(dir, name)).toString().trim()
+                };
+            } catch {
+                return { name, text: '' };
+            }
+        })
+        .filter((file) => file.text.length > 0);
+};
+
+/**
+ * 从许可证文本里挑出 Copyright 行。
+ *
+ * 同一个 SPDX（比如 MIT）的正文是一模一样的，**只有 Copyright 行不同** ——
+ * 所以原文可以只存一份，但版权信息必须按包收集，哪怕这个许可证已经出现过。
+ *
+ * 两个坑都得卡住：
+ *
+ * 1. **行首** —— MIT 正文里有「The above copyright notice ... shall be
+ *    included」这种说明性句子
+ * 2. **大写 C 且后面跟年份 / 人名** —— Apache-2.0 正文里有整行以
+ *    `copyright notice that is included in ...` 开头的（换行断在那儿），
+ *    只判行首会把这类条款正文当成声明
+ */
+const extractCopyright = (text: string): string[] => {
+    const found = new Set<string>();
+
+    // `Copyright (c) 2020 X` / `Copyright 2019 Google LLC` / `(c) Copyright 2018`
+    const declaration = /^(?:\(c\)\s*)?Copyright\s+(?:\(c\)|\(C\)|©|\d{4}|[A-Z])/;
+
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+
+        if (!declaration.test(line)) continue;
+
+        found.add(line);
+    }
+
+    return [...found];
 };
 
 const getDependencies = () => {
     const jsonContent = readFileSync(resolve(CONFIG_DIR, 'package.json')).toString();
     const dependencyVersions = JSON.parse(jsonContent).dependencies;
     /** @type {import("./dependency").Dependency[]} */
-    const dependencies: { name: string; version: string; license: string }[] = [];
+    const dependencies: Dependency[] = [];
     for (const name in dependencyVersions) {
-        if (['kipphi', 'kipphi-player', '@kpa/canvas'].includes(name)) {
+        // 工作区内互相 link 的包不算「第三方」
+        if (INTERNAL_PACKAGES.has(name)) {
             continue;
         }
         const license = getNPMPackageLicense(name);
+        const files = readPackageLicenseFiles(name);
 
         dependencies.push({
             name,
             version: getNPMPackageVersion(name, false),
-            license
+            license,
+            /*
+             * 即使这个许可证的原文已经存过，**Copyright 也要照收** ——
+             * 同一个 MIT，每个包写的版权人 / 年份都不一样。
+             */
+            copyright: [...new Set(files.flatMap((file) => extractCopyright(file.text)))]
         });
 
-        // 这种许可证还没存过原文：读一次，之后同许可证的包直接复用
-        if (!licenseTexts[license]) {
-            const text = readPackageLicenseText(name);
-
-            if (text) licenseTexts[license] = text;
+        // 正文只存一份：同 SPDX 的正文是一样的，第一个读到的就行
+        if (!licenseTexts[license] && files[0]) {
+            licenseTexts[license] = files[0].text;
         }
     }
     return JSON.stringify(dependencies);

@@ -7,7 +7,7 @@
 
     interface LicenseGroup {
         license: string;
-        deps: { name: string; version: string }[];
+        deps: { name: string; version: string; copyright: string[] }[];
         text: string;
     }
 
@@ -27,7 +27,11 @@
                 text: __LICENSE_TEXTS[dep.license] ?? "",
             };
 
-            group.deps.push({ name: dep.name, version: dep.version });
+            group.deps.push({
+                name: dep.name,
+                version: dep.version,
+                copyright: dep.copyright ?? [],
+            });
             map.set(dep.license, group);
         }
 
@@ -69,8 +73,12 @@
                     <ul class="license-deps">
                         {#for dep of group.deps}
                             <li>
-                                {dep.name}
+                                <span class="dep-name">{dep.name}</span>
                                 <span class="ver">{dep.version}</span>
+                                <!-- 每个包的版权声明都不一样，逐条列出来 -->
+                                {#for line of dep.copyright}
+                                    <span class="copyright">{line}</span>
+                                {/for}
                             </li>
                         {/for}
                     </ul>
@@ -217,10 +225,30 @@ p {
   font-size: 12px;
   line-height: 1.7;
   color: #9a9a9a;
+  list-style: none;
+}
+
+.license-deps li + li {
+  margin-top: 6px;
+}
+
+.license-deps .dep-name {
+  color: #c8c8c8;
 }
 
 .license-deps .ver {
+  margin-left: 6px;
   color: #6f6f6f;
+}
+
+/* 版权声明：每个包都不同，正文下面单列一行 */
+.copyright {
+  display: block;
+  color: #7a7a7a;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .license-text {

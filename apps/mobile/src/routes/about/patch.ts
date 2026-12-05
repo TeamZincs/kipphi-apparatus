@@ -1,15 +1,10 @@
 /**
  * 构建期注入的全局常量（见 `vite.config.mts` 的 `define`）。
  *
- * 和桌面端 `apps/desktop/src/routes/about/patch.ts` 是同一套 —— 那边的依赖
- * 清单由它自己的 vite 配置收集，这边由移动端的配置收集。
+ * 和桌面端 `apps/desktop/src/routes/about/patch.ts` 是同一套 —— 类型直接复用
+ * `apps/mobile/dependency.ts`，不在这里重复定义。
  */
-
-export interface Dependency {
-    name: string;
-    version: string;
-    license: string;
-}
+import type { Dependency } from "../../../dependency";
 
 declare global {
     var __APP_VERSION: string;
