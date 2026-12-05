@@ -4,6 +4,37 @@
     import "./patch";
 
     let isElectron = false;
+
+    interface LicenseGroup {
+        license: string;
+        deps: { name: string; version: string }[];
+        text: string;
+    }
+
+    /**
+     * 按许可证分组。
+     *
+     * `__LICENSE_TEXTS` 里每种只存一份原文 —— 二十几个包都标 MIT 的话，没必要
+     * 把同一段文字存二十几遍。
+     */
+    const licenseGroups: LicenseGroup[] = (() => {
+        const map = new Map<string, LicenseGroup>();
+
+        for (const dep of __DEPENDENCIES) {
+            const group = map.get(dep.license) ?? {
+                license: dep.license,
+                deps: [],
+                text: __LICENSE_TEXTS[dep.license] ?? "",
+            };
+
+            group.deps.push({ name: dep.name, version: dep.version });
+            map.set(dep.license, group);
+        }
+
+        return [...map.values()].sort((a, b) =>
+            a.license.localeCompare(b.license)
+        );
+    })();
 </script>
 
 <script onmount>
@@ -24,9 +55,34 @@
             <span>{_("about.canvasEditor")}</span><span>{__CANVAS_EDITOR_VERSION}</span>
         </div>
         
-        <div class="table-3">
-            {#for dep of __DEPENDENCIES}
-                <span>{dep.name}</span><span>{dep.version}</span><span>{dep.license}</span>
+        <h2>{_("about.licenses")}</h2>
+
+        <!-- 按许可证折叠：展开能看到用了它的包，以及原文 -->
+        <div class="licenses">
+            {#for group of licenseGroups}
+                <details class="license">
+                    <summary>
+                        <span class="license-id">{group.license}</span>
+                        <span class="license-count">{group.deps.length}</span>
+                    </summary>
+
+                    <ul class="license-deps">
+                        {#for dep of group.deps}
+                            <li>
+                                {dep.name}
+                                <span class="ver">{dep.version}</span>
+                            </li>
+                        {/for}
+                    </ul>
+
+                    {#if group.text}
+                        <pre class="license-text">{group.text}</pre>
+                    {:else}
+                        <p class="license-missing">
+                            {_("about.noLicenseText")}
+                        </p>
+                    {/if}
+                </details>
             {/for}
         </div>
     </div>
@@ -41,37 +97,150 @@
  * 主页的文字也跟着变白。挂在 scoped 的 `.container` 上只作用于本页子树。
  */
 .container {
-  --color-foreground: white;
-  background-color: #777;
-  height: 100%;
-}
-.container h1,
-.container p,
-.container span {
+  --color-foreground: #e6e6e6;
+  background-color: #2b2b2b;
   color: var(--color-foreground);
+  height: 100%;
+  overflow-y: auto;
+
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+
+.container::-webkit-scrollbar {
+  display: none;
+}
+
 .content {
-  padding: 10vh;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 36px 24px 80px;
   box-sizing: border-box;
-  height: 100vh;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  gap: 14px;
 }
+
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+h2 {
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #b0b0b0;
+}
+
+p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #9a9a9a;
+}
+
 .table {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-gap: 4px;
-  border-radius: var(--border-radius);
-  border: 1px solid var(--color-foreground);
-  padding: 4px;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 18px;
+  padding: 12px 14px;
+  border: 1px solid #3e3e3e;
+  border-radius: 10px;
+  background: #343434;
+  font-size: 13px;
 }
-.table-3 {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-gap: 4px;
-  border-radius: var(--border-radius);
-  border: 1px solid var(--color-foreground);
-  padding: 4px;
+
+/* ===== 许可证 ===== */
+
+.licenses {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.license {
+  border: 1px solid #3e3e3e;
+  border-radius: 10px;
+  background: #343434;
+  overflow: hidden;
+}
+
+.license summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  user-select: none;
+}
+
+/* 去掉浏览器默认的小三角，自己画一个会转的 */
+.license summary::-webkit-details-marker {
+  display: none;
+}
+
+.license summary:hover {
+  background: #3a3a3a;
+}
+
+.license summary::before {
+  content: "▸";
+  color: #8e8e8e;
+  transition: transform 0.15s ease;
+}
+
+.license[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.license-id {
+  flex: 1;
+  font-weight: 600;
+  color: #dcdcdc;
+}
+
+.license-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #2b2b2b;
+  color: #8e8e8e;
+  font-size: 12px;
+}
+
+.license-deps {
+  margin: 0;
+  padding: 0 14px 10px 32px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #9a9a9a;
+}
+
+.license-deps .ver {
+  color: #6f6f6f;
+}
+
+.license-text {
+  margin: 0;
+  padding: 14px;
+  border-top: 1px solid #3e3e3e;
+  background: #262626;
+  color: #b8b8b8;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.license-missing {
+  padding: 0 14px 14px;
+  font-size: 12px;
+  color: #7a7a7a;
 }
 </style>

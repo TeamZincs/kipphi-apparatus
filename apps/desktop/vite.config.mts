@@ -216,11 +216,56 @@ const getNPMPackageVersion = (packageName: string, stringified = true) => {
     return stringified ? JSON.stringify(version) : version;
 };
 
+/**
+ * SPDX id -> 许可证原文。
+ *
+ * **每种只留一份**：MIT 只存一次，几十个包引用它时共用同一段文字。
+ * 打包体积也就不会随依赖数量线性膨胀。
+ */
+const licenseTexts: Record<string, string> = {};
+
 const getNPMPackageLicense = (packageName: string) => {
     const jsonContent = readFileSync(
         resolve(REPO_ROOT, 'node_modules', packageName, 'package.json')
     ).toString();
-    return JSON.parse(jsonContent).license;
+    const license = JSON.parse(jsonContent).license;
+
+    // 老包会写成 `{ type: "MIT", url: "..." }`
+    if (license && typeof license === 'object') {
+        return license.type ?? 'UNKNOWN';
+    }
+
+    return license ?? 'UNKNOWN';
+};
+
+/**
+ * 读一个包的 LICENSE 原文。
+ *
+ * 文件名不统一（`LICENSE` / `LICENSE.md` / `LICENSE.txt` / `COPYING` /
+ * `LICENSE-MIT`），有些包压根不附带原文 —— 找不到就返回空串，界面上显示
+ * 「该依赖未附带原文」。
+ */
+const LICENSE_FILENAMES = [
+    'LICENSE',
+    'LICENSE.md',
+    'LICENSE.txt',
+    'LICENSE-MIT',
+    'license',
+    'COPYING'
+];
+
+const readPackageLicenseText = (packageName: string): string => {
+    const dir = resolve(REPO_ROOT, 'node_modules', packageName);
+
+    for (const filename of LICENSE_FILENAMES) {
+        const file = resolve(dir, filename);
+
+        if (existsSync(file)) {
+            return readFileSync(file).toString().trim();
+        }
+    }
+
+    return '';
 };
 
 const getDependencies = () => {
@@ -232,11 +277,20 @@ const getDependencies = () => {
         if (['kipphi', 'kipphi-player', '@kpa/canvas'].includes(name)) {
             continue;
         }
+        const license = getNPMPackageLicense(name);
+
         dependencies.push({
             name,
             version: getNPMPackageVersion(name, false),
-            license: getNPMPackageLicense(name)
+            license
         });
+
+        // 这种许可证还没存过原文：读一次，之后同许可证的包直接复用
+        if (!licenseTexts[license]) {
+            const text = readPackageLicenseText(name);
+
+            if (text) licenseTexts[license] = text;
+        }
     }
     return JSON.stringify(dependencies);
 };
@@ -246,6 +300,9 @@ const __playerVersion = getNPMPackageVersion('kipphi-player');
 const __canvasEditorVersion = getNPMPackageVersion('@kpa/canvas');
 const __kipphiVersion = getNPMPackageVersion('kipphi');
 const __dependencies = getDependencies();
+
+// 必须在上面的 `getDependencies()` 之后读 —— 原文是它顺路收集的
+const __licenseTexts = JSON.stringify(licenseTexts);
 
 // 从仓库根往下找（cwd 可能被 bun workspace 改过）
 assertSingleKipphi(REPO_ROOT);
@@ -405,6 +462,7 @@ export default defineConfig(({ mode }) => {
             __CANVAS_EDITOR_VERSION: __canvasEditorVersion,
             __KIPPHI_VERSION: __kipphiVersion,
             __DEPENDENCIES: __dependencies,
+            __LICENSE_TEXTS: __licenseTexts,
             'import.meta.env.VITE_BACKEND': isElectron ? "'electron'" : "'tauri'"
         }
     };
