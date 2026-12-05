@@ -13,25 +13,70 @@
     }>();
 
     let generatedSrc = $state('');
-</script>
 
-<img src={generatedSrc} alt={alt} style={style}>
+    /** 上一次生成的 objectURL，换图时释放掉，否则每换一次泄漏一个 */
+    let previousSrc = '';
 
-<script onmount>
-    void (async () => {
-        let imageBlob: Blob | null = null;
+    /** 并发保护：连点时只认最后一次的结果 */
+    let token = 0;
 
-        if (blob) {
-            imageBlob = blob;
-        } else if (chartId && filename) {
-            const u8 = await loadChartImage(chartId, filename);
-            const ext = filename.split('.').pop()!.toLowerCase();
-            const mimeType = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
-            imageBlob = new Blob([u8 as BlobPart], { type: mimeType });
+    async function refresh(
+        source: Blob | undefined,
+        id: string | undefined,
+        file: string | undefined
+    ): Promise<void> {
+        const mine = ++token;
+
+        let imageBlob: Blob | null = source ?? null;
+
+        if (!imageBlob && id && file) {
+            try {
+                const u8 = await loadChartImage(id, file);
+                const ext = file.split('.').pop()!.toLowerCase();
+                const mimeType =
+                    ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
+
+                imageBlob = new Blob([u8 as BlobPart], { type: mimeType });
+            } catch {
+                imageBlob = null;
+            }
         }
 
-        if (imageBlob) {
-            generatedSrc = URL.createObjectURL(imageBlob);
+        // 期间又换了图，这次的结果作废
+        if (mine !== token) return;
+
+        if (previousSrc) URL.revokeObjectURL(previousSrc);
+
+        previousSrc = imageBlob ? URL.createObjectURL(imageBlob) : '';
+        generatedSrc = previousSrc;
+    }
+
+    /*
+     * 用 `$node` 当 `$effect`。
+     *
+     * `get` 里读了 `blob` / `chartId` / `filename` 三个 prop，它们一变这个函数
+     * 就会重跑 —— 等价于 Svelte 的 `$effect`。
+     *
+     * 原来这里是 `<script onmount>`，只在挂载时算一次 `src`。列表里删掉一项之后
+     * 后面的 `<ImageLoader>` 被**按位置复用**（`blob` 换了、组件实例没换），
+     * 图就一直是旧的，连带着整个列表的缩略图错位。
+     */
+    const sync = $node({
+        get: () => {
+            const source = blob;
+            const id = chartId;
+            const file = filename;
+
+            void refresh(source, id, file);
+
+            return 0;
         }
-    })();
+    });
+
+    // `sync` 只是拿它的副作用，值本身不用
+    void sync;
 </script>
+
+{#if generatedSrc}
+    <img src={generatedSrc} alt={alt} style={style}>
+{/if}

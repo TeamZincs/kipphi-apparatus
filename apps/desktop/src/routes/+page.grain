@@ -1,6 +1,5 @@
 <script>
   import { _ } from "#/i18n";
-  import ImageLoader from "#/components/ImageLoader.grain";
   import Navigator from "#/components/Navigator.grain";
   import Dialog from "#/components/Dialog.grain";
   import ExportChartDialog from "#/components/dialogs/ExportChartDialog.grain";
@@ -509,13 +508,20 @@
       <div id="browser" onwheel={handleWheel}>
         <!-- 左侧：缩略图 + 曲名 -->
         <ul id="chart-list" bind:this={chartList}>
-          {#for chart of chartInfos}
+          {#for [index, chart] of chartInfos.entries()}
             <li
               class="chart-item {chart.identifier === selectedChart ? 'selected' : ''}"
               onclick={() => pickChart(chart)}
             >
+              <!--
+                直接用 `coverSrcs`（父组件按索引建好的 objectURL），不走
+                `ImageLoader` —— 那货的 `src` 只在 `onmount` 算一次，列表删项后
+                按位置复用的实例不会重新载图，缩略图就全错位了。
+              -->
               <div class="thumb">
-                <ImageLoader blob={chart.image} alt={chart.identifier} />
+                {#if coverSrcs[index]}
+                  <img src={coverSrcs[index]} alt={chart.identifier} />
+                {/if}
               </div>
               <div class="meta">
                 <span class="name">{chart.title}</span>
