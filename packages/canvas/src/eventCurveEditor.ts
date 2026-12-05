@@ -2813,6 +2813,23 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
 
     /** 右侧一屏放几个 line 按钮 */
     static readonly EFFECT_LINE_SLOTS = 5;
+
+    /**
+     * 变量列一屏放几列。
+     *
+     * 特效率自己固定占最左一列，右边最多再放 6 个 uniform 变量；超出的翻页。
+     * 列数无上限时屏幕一窄就挤成一堆，字都看不清。
+     */
+    static readonly EFFECT_VAR_SLOTS = 6;
+
+    /** 变量列第几页（0 起） */
+    effectVarPage = 0;
+
+    /** 变量列总页数（`drawEffectVars` 每帧重算，点击判定要用） */
+    effectVarPages = 1;
+
+    /** 变量列翻页按钮：`[‹, ›]` */
+    effectVarPageButtons: (Path2D | null)[] = [null, null];
     /** `vdo` 层右侧一屏放几个视频按钮 */
     static readonly VIDEO_SLOTS = 5;
     /** 两个特效段的时间差小于这个拍数就算「紧邻」，变量要错开列 */
@@ -2852,6 +2869,17 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             right,
             -0.475 * this.innerHeight + 45 * GeneralEventSequencesEditor.EFFECT_LINE_SLOTS,
         );
+
+        /*
+         * 变量列翻页：底部右侧两个小方按钮（`‹` / `›`）。
+         *
+         * 放底部是因为上方被占满了 —— 左侧一列 layer 按钮、右侧一列 line 按钮，
+         * 都从顶边往下排。`- 46` 是避开右边那列（宽 40）留一点缝。
+         */
+        const pageY = 0.475 * this.innerHeight - 46;
+        const pageRight = 0.475 * this.innerWidth - 46;
+
+        this.effectVarPageButtons = [button(pageRight - 44, pageY), button(pageRight, pageY)];
 
         /*
          * `vdo` 层：右侧一列**两格宽**的 id 按钮（id 比序号长，一格放不下），
@@ -3189,11 +3217,30 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             placed.push({ entry, column });
         }
 
-        // 列数跟着实际需要走：最左一列是特效序列本身，右边依次是各变量
-        const columns = columnEnds.length;
+        /*
+         * 分页：最左一列固定是特效序列本身，右边每次最多 6 个变量列。
+         *
+         * 原来是「按实际需要无限长」—— 变量一多 `slot` 被压到几个像素，
+         * 名字和曲线全糊在一起。现在超出就翻页，只画当前页那几列。
+         */
+        const varColumns = columnEnds.length;
+        const slots = GeneralEventSequencesEditor.EFFECT_VAR_SLOTS;
+        const pages = Math.max(1, Math.ceil(varColumns / slots));
+
+        this.effectVarPages = pages;
+
+        // 变量变少（切了别的特效段）时页码可能越界，夹回来
+        if (this.effectVarPage > pages - 1) this.effectVarPage = pages - 1;
+
+        const firstColumn = this.effectVarPage * slots;
+        const lastColumn = Math.min(firstColumn + slots, varColumns);
+        const visible = Math.max(0, lastColumn - firstColumn);
+
+        // 总列位 = 特效率 1 列 + 当前页的变量列
+        const columns = visible + 1;
         const left = -0.475 * innerWidth + 52;
         const right = 0.475 * innerWidth - 52;
-        const slot = (right - left) / (columns + 1);
+        const slot = (right - left) / columns;
         const width = Math.max(slot - this.padding, 6);
 
         // 点条带进详情：特效序列走文本编辑器，uniform 变量走数值编辑器
@@ -3212,13 +3259,16 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         );
 
         for (const { entry, column } of placed) {
+            // 只画当前页的列，页外的跳过（但仍然留在 `placed` 里，翻回来还在）
+            if (column < firstColumn || column >= lastColumn) continue;
+
             this.drawSequence(
                 beats,
                 startBeats,
                 endBeats,
                 entry.name,
                 entry.sequence,
-                left + slot * (column + 1.5),
+                left + slot * (column - firstColumn + 1.5),
                 {
                     width,
                     /*
@@ -3239,6 +3289,54 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                             entry.start,
                         ),
                 },
+            );
+        }
+
+        this.drawEffectVarPager(pages);
+    }
+
+    /**
+     * 变量列的翻页控件：底部 `‹ 2/3 ›`。
+     *
+     * 只有一页时不画 —— 没内容可翻，留着反而占地方。
+     */
+    private drawEffectVarPager(pages: number) {
+        if (pages <= 1) return;
+
+        const { context, innerWidth, innerHeight } = this;
+
+        // 页码靠右，两个按钮在它右边
+        context.save();
+        context.textAlign = "right";
+        context.textBaseline = "middle";
+        context.font = `${scaleFont(16, this.canvas.width)}px Phigros`;
+        context.fillStyle = this.timeGridColor;
+        context.fillText(
+            `${this.effectVarPage + 1}/${pages}`,
+            0.475 * innerWidth - 100,
+            0.475 * innerHeight - 26,
+        );
+        context.restore();
+
+        const labels = ["‹", "›"];
+        const pageRight = 0.475 * innerWidth - 46;
+
+        for (let i = 0; i < labels.length; i++) {
+            if (!this.effectVarPageButtons[i]) continue;
+
+            drawButton(
+                context,
+                {
+                    id: `var-page-${i}`,
+                    spec: { id: `var-page-${i}`, label: labels[i] },
+                    // `i === 0` 在左、`i === 1` 在右
+                    x: pageRight - 44 * (1 - i),
+                    y: 0.475 * innerHeight - 46,
+                    width: 40,
+                    height: 40,
+                },
+                OVERVIEW_PALETTE,
+                { radius: 6, fontSize: 16 },
             );
         }
     }
@@ -3648,6 +3746,29 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 )
             ) {
                 this.addEffectSequence();
+            }
+
+            // 变量列翻页：`[‹, ›]`
+            for (let i = 0; i < this.effectVarPageButtons.length; i++) {
+                const path = this.effectVarPageButtons[i];
+
+                if (!path) continue;
+                if (!context.isPointInPath(path, canvasCoord.x, canvasCoord.y)) {
+                    continue;
+                }
+
+                const next = Math.max(
+                    0,
+                    Math.min(
+                        this.effectVarPage + (i === 0 ? -1 : 1),
+                        this.effectVarPages - 1,
+                    ),
+                );
+
+                if (next !== this.effectVarPage) {
+                    this.effectVarPage = next;
+                    this.draw(this.lastBeats);
+                }
             }
         }
 

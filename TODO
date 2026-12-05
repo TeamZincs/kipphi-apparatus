@@ -330,7 +330,7 @@
 | 50 | 软件内查看许可证（追加9） | ⬜ 每种许可证原文一份，入口在首页「关于」；mobile 也加「关于」 |
 | 51 | 桌面端操作栈（追加9） | ✅ `SecondarySidebar.OPSTACK` + 侧栏第 7 个 tab；`opsRows` 用 `$node` 订阅 `operationList` 的 `do`/`undo`/`redo`（比移动端「切 tab 手动 +1」更准），已撤销的划掉 + 虚线分隔 |
 | 52 | 非总览画布中心显示序列名（追加9） | ✅ 抽成 `drawSequenceName()`，基类 + `NumericEventCurveEditor` 各调一次；文本序列走 `super` 自动继承 |
-| 53 | 着色器变量列翻页（追加9） | ⬜ 上限 6 列，只在那一块局部翻页 |
+| 53 | 着色器变量列翻页（追加9） | ✅ `EFFECT_VAR_SLOTS = 6`：特效率固定占最左一列，右边每页 6 个变量列，底部 `‹ 2/3 ›` 翻页（只有一页时不画） |
 | 54 | 桌面端用户脚本（追加9） | ⬜ `new Function` + Monaco 从 esm.sh 动态拉；Monaco 缓存方案待定 |
 
 ### 建议实施顺序
