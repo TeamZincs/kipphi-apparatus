@@ -2,8 +2,7 @@
   import { _ } from "#/i18n";
   import ImageLoader from "#/components/ImageLoader.grain";
   import Navigator from "#/components/Navigator.grain";
-  import Button from "@kpa/ui/Button.grain";
-  import { disposeChart, queryCharts } from "#/background";
+  import { disposeChart, queryCharts, readChart } from "#/background";
 
   // 原来是 `+page.ts` 的 load：grain 没有 load，改成挂载后自己取
   let chartInfos = $state([]);
@@ -21,6 +20,39 @@
 
   /** 正在确认删除当前谱面 */
   let confirmingDelete = $state(false);
+
+  /** 当前谱面已经写过的时长（秒）—— 原删除页会显示，这里也保留 */
+  let deletingTime = $state(0);
+
+  /** 这份谱面是不是 KPA 写的（不是的话没有时长信息） */
+  let deletingInKPA = $state(false);
+
+  /**
+   * 进入删除确认。
+   *
+   * 顺手读一下谱面，拿「写了多久」—— 原 `/charts/[id]/delete` 页会显示这个，
+   * 删之前给个「我在这上面花了多少时间」的确认感。
+   */
+  async function askDelete(): Promise<void> {
+    const info = selectedChartInfo;
+
+    if (!info) return;
+
+    confirmingDelete = true;
+    deletingTime = 0;
+    deletingInKPA = false;
+
+    try {
+      const loaded = await readChart(info.identifier, info.chartPath);
+
+      if (!("META" in loaded)) {
+        deletingInKPA = true;
+        deletingTime = (loaded as { chartTime: number }).chartTime;
+      }
+    } catch {
+      // 读不到就当没有时长信息，不影响删除
+    }
+  }
 
   /**
    * 当前选中的谱面。
@@ -51,11 +83,28 @@
 
     if (!info) return;
 
-    await disposeChart(info.identifier);
+    try {
+      await disposeChart(info.identifier);
+    } catch (error) {
+      // 失败就留在确认态，别装成已经删掉了
+      console.error("[chart] 删除失败", error);
+
+      return;
+    }
+
     confirmingDelete = false;
 
-    // 重新取一遍，顺便刷新曲绘的 objectURL
-    chartInfos = await queryCharts();
+    try {
+      chartInfos = await queryCharts();
+    } catch {
+      chartInfos = [];
+    }
+
+    // 旧的 objectURL 全部释放，否则每删一次泄漏一批
+    for (const src of coverSrcs) {
+      if (src) URL.revokeObjectURL(src);
+    }
+
     coverSrcs = chartInfos.map((chart) =>
       chart.image ? URL.createObjectURL(chart.image) : ""
     );
@@ -66,10 +115,13 @@
       return;
     }
 
-    // 删掉的是最后一张时下标会越界，夹一下
-    const next = Math.min(selectedIndex, chartInfos.length - 1);
+    // 删掉的很可能就是当前选中那张，`selectedIndex` 这时是 -1，夹到 0
+    const next = Math.max(
+      0,
+      Math.min(selectedIndex < 0 ? 0 : selectedIndex, chartInfos.length - 1)
+    );
 
-    selectChart(chartInfos[Math.max(0, next)]);
+    selectChart(chartInfos[next]);
   }
 
   /** 列表元素，切换时要量项高、算位置 */
@@ -504,16 +556,26 @@
                   {_("chartIndex.charts.deleteConfirm", {
                     values: { name: selectedChartInfo.title }
                   })}
+                  {#if deletingInKPA}
+                    <span class="confirm-sub">
+                      {_("chartIndex.charts.deleteTime", {
+                        values: { mins: Math.round(deletingTime / 60) }
+                      })}
+                    </span>
+                  {/if}
                 </span>
-                <Button
-                  variant="plain"
+                <button
+                  class="plain"
                   onclick={() => {
                     confirmingDelete = false;
                   }}
-                >{_("chartIndex.charts.cancel")}</Button>
-                <Button variant="danger" onclick={removeChart}>
-                  {_("chartIndex.charts.delete")}
-                </Button>
+                >{_("chartIndex.charts.cancel")}</button>
+                <button
+                  class="danger"
+                  onclick={() => {
+                    void removeChart();
+                  }}
+                >{_("chartIndex.charts.delete")}</button>
               </div>
             {:else}
               <div class="actions">
@@ -529,7 +591,7 @@
                 <button
                   class="danger"
                   onclick={() => {
-                    confirmingDelete = true;
+                    void askDelete();
                   }}
                 >{_("chartIndex.charts.delete")}</button>
               </div>
@@ -917,14 +979,20 @@
     gap: 12px;
   }
 
+  /* 允许两行：第一行问句，第二行「已写 xx 分钟」 */
   .confirm-text {
     flex: 1;
     min-width: 0;
     font-size: 14px;
     color: #ff8b8f;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.4;
+  }
+
+  .confirm-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: #a0a0a0;
   }
 
   /* ===== 骨架屏 ===== */

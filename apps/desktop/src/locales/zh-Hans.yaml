@@ -11,6 +11,7 @@ chartIndex:
     deleteConfirm: 确定删除谱面{name}？
     deleteSuccess: 谱面{name}已删除。
     cancel: 取消
+    deleteTime: 已写 {mins} 分钟
     export: 导出谱面
     history: 历史
   licenseDeclaration: 虽然本软件使用MIT许可证，但作者不鼓励、支持其付费再分发，请知悉。
