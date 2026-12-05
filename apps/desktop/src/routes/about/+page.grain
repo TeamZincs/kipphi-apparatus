@@ -20,6 +20,26 @@
         last: boolean;
     }
 
+    /**
+     * 删掉正文里**和卡片底部重复**的版权行。
+     *
+     * 每个包的版权声明已经单独列了，正文里那份是重复的。但只能删「确实重复」
+     * 的那些 —— GPL 正文里有 FSF 自己的
+     * `Copyright (C) 2007 Free Software Foundation, Inc.`，那是许可证文本的
+     * 组成部分，删掉正文就不完整了。
+     *
+     * 所以按「本组所有包的版权行集合」来筛，而不是按正则猜。
+     */
+    function stripDuplicateCopyright(text: string, known: Set<string>): string {
+        return text
+            .split(/\r?\n/)
+            .filter((raw) => !known.has(raw.trim()))
+            .join("\n")
+            // 删行之后可能留下连续空行，收敛成一个
+            .replace(/\n{3,}/g, "\n\n")
+            .trim();
+    }
+
     /** 把 `MIT OR Apache-2.0` 拆成单个 SPDX（和 `vite.config.mts` 里那套一致） */
     function splitLicenseIds(license: string): string[] {
         return license
@@ -81,7 +101,7 @@
                 let group = map.get(id);
 
                 if (!group) {
-                    group = { id, deps: [], text: __LICENSE_TEXTS[id] ?? "" };
+                    group = { id, deps: [], text: "" };
                     map.set(id, group);
                 }
 
@@ -91,6 +111,21 @@
                     copyright: dep.copyright ?? [],
                 });
             }
+        }
+
+        /*
+         * 两阶段：先把每个组涉及哪些版权行收齐，再拿它去筛正文 ——
+         * 顺序反过来的话（边分组边算正文）后面的包还没进组，筛不干净。
+         */
+        for (const group of map.values()) {
+            const known = new Set(
+                group.deps.flatMap((dep) => dep.copyright.map((line) => line.trim()))
+            );
+
+            group.text = stripDuplicateCopyright(
+                __LICENSE_TEXTS[group.id] ?? "",
+                known
+            );
         }
 
         return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
@@ -202,7 +237,8 @@
 .content {
   max-width: 860px;
   margin: 0 auto;
-  padding: 36px 24px 80px;
+  /* 顶部补出顶栏高度（nav 是 `position: fixed`，不占文档流） */
+  padding: calc(var(--nav-height) + 16px) 24px 56px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;

@@ -120,7 +120,13 @@ function extractCopyright(text: string): string[] {
 
     const declaration = /^(?:\(c\)\s*)?Copyright\s+(?:\(c\)|\(C\)|©|\d{4}|[A-Z])/;
 
-    for (const raw of text.split(/\r?\n/)) {
+    /*
+     * 只看开头几行。
+     *
+     * 许可证正文里也有版权行（GPL 的 FSF 声明），那是**许可证本身**的版权，
+     * 不是这个包的。整篇扫会把它们一起收进 `copyright`。
+     */
+    for (const raw of text.split(/\r?\n/).slice(0, 10)) {
         const line = raw.trim();
 
         if (!declaration.test(line)) continue;

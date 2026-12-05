@@ -357,7 +357,17 @@ const extractCopyright = (text: string): string[] => {
     // `Copyright (c) 2020 X` / `Copyright 2019 Google LLC` / `(c) Copyright 2018`
     const declaration = /^(?:\(c\)\s*)?Copyright\s+(?:\(c\)|\(C\)|©|\d{4}|[A-Z])/;
 
-    for (const raw of text.split(/\r?\n/)) {
+    /*
+     * 只看开头几行。
+     *
+     * 许可证正文里也有版权行，典型的是 GPL 的
+     * `Copyright (C) 2007 Free Software Foundation, Inc.` —— 那是**许可证
+     * 本身**的版权，不是这个包的。整篇扫会把它们一起收进 `copyright`，
+     * 关于页就会把 FSF 列成 jszip 的版权人。
+     *
+     * 包自己的声明基本都在文件头部（`jszip` 的合并文件里是第 7 行）。
+     */
+    for (const raw of text.split(/\r?\n/).slice(0, 10)) {
         const line = raw.trim();
 
         if (!declaration.test(line)) continue;

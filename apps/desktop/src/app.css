@@ -20,6 +20,16 @@ html {
 
 :root {
     --color-foreground: black;
+
+    /*
+     * 顶栏高度（`Navigator.grain` 里是 `position: fixed`，不占文档流）。
+     *
+     * 页面容器必须自己补这么多 `padding-top`，否则第一屏内容被压在顶栏底下，
+     * 滚动区域的高度也不会把顶栏算进去，看起来就是「拉不到底」。
+     *
+     * 顶栏实际是 `0.5em padding * 2 + 3em logo = 4em`。
+     */
+    --nav-height: 4em;
 }
 
 /*

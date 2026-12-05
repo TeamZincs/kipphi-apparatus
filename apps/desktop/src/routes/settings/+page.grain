@@ -248,9 +248,10 @@
     /* 资源包卡片里四张 160px 的贴图要放得下：664 + 两侧 padding ≈ 716 */
     max-width: 860px;
     margin: 0 auto;
-    padding: 32px 24px 80px;
+    /* 顶部补出顶栏高度，否则第一屏被压在 `position: fixed` 的 nav 底下 */
+    padding: calc(var(--nav-height) + 16px) 24px 56px;
     box-sizing: border-box;
-}
+    }
 
 h1 {
     margin: 0 0 24px;
