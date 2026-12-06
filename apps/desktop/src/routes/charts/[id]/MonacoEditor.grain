@@ -45,19 +45,10 @@
     
     import { Note, EventNode, EventStartNode, type EventValueESType, Chart, JudgeLine, Op } from "kipphi"; 
     import * as KP from "kipphi";
-    import { eventsType, notesEditor, operationList, selectedLineNumber, selectedNode, selectedNodes, selectedNote, selectedNotes } from "./store";
+    import { activeSecondarySidebar, eventsType, notesEditor, operationList, SecondarySidebar, selectedLineNumber, selectedNode, selectedNodes, selectedNote, selectedNotes } from "./store";
     // 新按钮（`@kpa/ui`）：圆角 + 主题色，不再是 `.kpa-button` 那套白底
     import Button from "@kpa/ui/Button.grain";
     import { _ } from "#/i18n";
-
-    /**
-     * 侧栏现在是不是停在这一页。
-     *
-     * 编辑器本身常驻（Monaco 的 model 是单例，卸载重建会撞 "model already
-     * exists"），但**类型声明按需刷新** —— 切过来时重新注入一遍，保证
-     * `selectedNode` 的类型跟着当前事件类型走。
-     */
-    let { active = false } = $props<{ active?: boolean }>();
 
     interface ScriptingContext {
         selectedNote: Note;
@@ -338,18 +329,43 @@ ctx.op(o => {
     /*
      * 切到脚本页时刷新一次类型。
      *
-     * `get` 里读 `active`（prop），它一变这里就跑一次。`applyTypes` 是普通
-     * 函数调用，里面的 `eventsType.get()` **不算依赖** —— 编译器只静态收集
-     * `get` 函数体里直接出现的标识符。
+     * **不能用 props 传「当前是不是脚本页」** —— 这个组件有顶层 `await`
+     * （`await import("monaco-runtime")`），grain 会把 `create.async` 标成
+     * true，异步创建的组件父组件拿不到实例，`setProps` 根本不会生成。
+     * 父组件一传 props 就报 `setProps is not a function`。
      *
-     * 于是行为就是「切过来同步一次，切走后在别处改事件类型不实时刷新」。
-     * 这正是想要的：实时刷新会让 Monaco 的诊断在用户打字时反复重算。
+     * 改成订阅 store：`activeSecondarySidebar` 就是侧栏当前停在哪个页。
+     *
+     * `get` 里出现的是 `applyTypes` 这个函数名，不是它的函数体，所以
+     * `eventsType.get()` 不会被收集成依赖 —— 行为正好是「切过来同步一次，
+     * 切走后在别处改事件类型不实时刷新」。实时刷新会让 Monaco 的诊断在
+     * 用户打字时反复重算。
      */
+    const typeSyncHandlers: (() => void)[] = [];
+
     const _typesSync = $node({
         get: () => {
-            if (active) applyTypes();
+            if (activeSecondarySidebar.get() === SecondarySidebar.SCRIPT) {
+                applyTypes();
+            }
 
-            return active;
+            return 0;
+        },
+        listen: (update: () => void) => {
+            const handler = () => update();
+
+            typeSyncHandlers.push(handler);
+            activeSecondarySidebar.subscribe(handler);
+
+            // 挂载时可能已经停在这一页，先算一次
+            update();
+        },
+        unlisten: () => {
+            for (const handler of typeSyncHandlers) {
+                activeSecondarySidebar.unsubscribe(handler);
+            }
+
+            typeSyncHandlers.length = 0;
         },
     });
     /*

@@ -1401,12 +1401,11 @@ updateTip();
                     style="display: {activeSecondarySidebarValue === SecondarySidebar.SCRIPT ? 'flex' : 'none'}"
                 >
                     <!--
-                        `active`：切到脚本页时刷新一遍类型声明。编辑器本身常驻，
-                        只有这个标志变化时才会重新 `addExtraLib`。
+                        不传 props：这个组件有顶层 `await`，grain 会把它标成
+                        `create.async`，异步组件拿不到实例，`setProps` 不生成。
+                        它自己订阅 `activeSecondarySidebar` 来刷新类型声明。
                     -->
-                    <MonacoEditor
-                        active={activeSecondarySidebarValue === SecondarySidebar.SCRIPT}
-                    ></MonacoEditor>
+                    <MonacoEditor></MonacoEditor>
                 </div>
             {/if}
             </div>
