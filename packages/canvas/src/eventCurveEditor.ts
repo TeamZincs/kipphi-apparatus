@@ -3597,15 +3597,15 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 const startY = (segStart + base - beats) * timeRatio - yZero;
                 const endY = (segEnd + base - beats) * timeRatio - yZero;
 
-                /*
-                 * 节点被夹到窗口边界时，值要**朝段内**画。
+                /* 两端的值都贴着各自的端画在条带内侧（基线见下面的 fillText 处）。
                  *
-                 * 原来两端都固定用「起点上方 / 终点下方」：起点夹到窗口顶端后，
-                 * 基线 `bottom` 会把开始值整个画到画布外（被裁掉），看起来就是
-                 * "只有结束值、没有开始值"。夹取方向反过来，文字就落在条带里。
+                 * 这里曾经按「被夹到窗口边界就翻转基线」处理过（114d0b0），但方向
+                 * 判断反了：时间轴是**向上递增**的（见 `matrix` 里那个 `-timeRatio`），
+                 * 所以窗口起点在**下边**、终点在上边。起点被夹住时文字本该向上长，
+                 * 改成 `top` 反而朝画布外画，结果就是「只有结束值、没有开始值」。
+                 *
+                 * 不翻转其实两种情况都对：没夹住时文字落在条带内，夹住时落在边沿内侧。
                  */
-                const startClamped = nodeBeats < from;
-                const endClamped = rawEnd > to;
 
                 if (endNode.type === NodeType.TAIL) {
                     context.fillStyle = "#3467";
@@ -3616,7 +3616,8 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                         Math.max(endY - startY, 0),
                     );
                     context.fillStyle = "#DDD";
-                    context.textBaseline = startClamped ? "top" : "bottom";
+                    // 开始值向上长（贴着段的下端内侧）
+                    context.textBaseline = "bottom";
                     context.fillText(display(startNode.value), offset, -startY);
                     break;
                 }
@@ -3642,9 +3643,10 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 );
 
                 context.fillStyle = "#DDD";
-                context.textBaseline = startClamped ? "top" : "bottom";
+                // 开始值贴着段下端（向上长），结束值贴着段上端（向下长）
+                context.textBaseline = "bottom";
                 context.fillText(display(startNode.value), offset, -startY);
-                context.textBaseline = endClamped ? "bottom" : "top";
+                context.textBaseline = "top";
                 context.fillText(display(endNode.value), offset, -endY);
                 startNode = endNode.next;
             }
