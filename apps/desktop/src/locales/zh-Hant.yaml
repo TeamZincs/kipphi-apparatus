@@ -137,6 +137,7 @@ main:
     script: 使用者指令碼
     macro: 宏
     objects: 對象
+    function: 功能
   macro:
     noMacro: 沒有選中的宏
     id: 宏ID

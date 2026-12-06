@@ -149,6 +149,7 @@ main:
     script: 用户脚本
     macro: 宏
     objects: 对象
+    function: 功能
   macro:
     noMacro: 没有选中的宏
     id: 宏ID

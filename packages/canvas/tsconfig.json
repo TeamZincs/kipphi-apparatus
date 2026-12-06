@@ -3,5 +3,7 @@
     "compilerOptions": {
         "types": []
     },
-    "include": ["src"]
+    "include": ["src"],
+    // `bun:test` 的类型不在 `types: []` 里；测试文件归 `bun test` 跑
+    "exclude": ["src/**/*.test.ts"]
 }

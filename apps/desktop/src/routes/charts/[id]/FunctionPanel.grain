@@ -1,0 +1,315 @@
+<script>
+    /*
+     * 「功能」面板 —— 目前只有「曲线填充音符」一项。
+     *
+     * 字段按追加10 的答复：
+     *
+     * - 起止 X 坐标 + 起止时间（beat），两组都要
+     * - 步长按 beat
+     * - 数值求值器和事件编辑器一致：缓动 / 表达式
+     * - 生成完自动选中那批音符
+     * - 生成时给音符挂一个已有的宏（可撤销）
+     *
+     * 采样与 Operation 的构造在 `@kpa/canvas/curveFill`（带单测），这里只负责
+     * 收集输入、提交、选中。
+     */
+    import * as KP from "kipphi";
+    import { Op, NoteType } from "kipphi";
+    import {
+        sampleCurve,
+        buildCurveFill,
+        type CurveFillEvaluator,
+    } from "@kpa/canvas/curveFill";
+    import Button from "@kpa/ui/Button.grain";
+    import NumField from "@kpa/ui/NumField.grain";
+    import Segmented from "@kpa/ui/Segmented.grain";
+    import { notify } from "#/notify";
+    import {
+        notesEditor,
+        operationList,
+        selectedLineNumber,
+    } from "./store";
+
+    const NOTE_TYPES: [number, string][] = [
+        [NoteType.tap, "Tap"],
+        [NoteType.drag, "Drag"],
+        [NoteType.flick, "Flick"],
+        [NoteType.hold, "Hold"],
+    ];
+
+    const EVAL_KINDS: [number, string][] = [
+        [0, "缓动"],
+        [1, "表达式"],
+    ];
+
+    /** `easingFns` 的键，给原生 select 用 */
+    const EASING_NAMES = Object.keys(KP.easingFns);
+
+    let noteType = $state<number>(NoteType.tap);
+    let startXRaw = $state("0");
+    let endXRaw = $state("1");
+    let startBeatRaw = $state("0");
+    let endBeatRaw = $state("4");
+    let stepRaw = $state("1");
+    let evalKind = $state(0);
+    let easingName = $state(EASING_NAMES[0] ?? "linear");
+    let expression = $state("startX + fillCurve(val) * (endX - startX)");
+    let macroId = $state("");
+
+    /*
+     * 当前谱面里已有的音符宏（原生 select 的数据源）。
+     *
+     * grain 没有 `$derived` —— 一律用 `$node`。`get` 里直接出现的 `$state`
+     * 会被编译期收集成依赖，所以输入框一变这里就重算。
+     */
+    const macros = $node({
+        get: () => {
+            const chart = operationList?.chart;
+
+            return chart
+                ? [...chart.macroLib.noteMacros.entries()].map(([id, macro]) => ({
+                      id,
+                      macro,
+                  }))
+                : [];
+        },
+    });
+
+    const num = (raw: string, fallback: number): number => {
+        const value = Number(raw);
+
+        return Number.isFinite(value) ? value : fallback;
+    };
+
+    /** 预览用：只跑采样，不建音符 */
+    const preview = $node({
+        get: () => {
+            try {
+            const evaluator: CurveFillEvaluator =
+                evalKind === 0
+                    ? {
+                          kind: "eased",
+                          easing: {
+                              getValue:
+                                  KP.easingFns[
+                                      easingName as keyof typeof KP.easingFns
+                                  ] ?? KP.easingFns.linear,
+                          },
+                      }
+                    : { kind: "expression", expression };
+
+            return {
+                ok: true as const,
+                samples: sampleCurve({
+                    startBeat: num(startBeatRaw, 0),
+                    endBeat: num(endBeatRaw, 4),
+                    stepBeats: num(stepRaw, 1),
+                    startX: num(startXRaw, 0),
+                    endX: num(endXRaw, 1),
+                    evaluator,
+                }),
+            };
+            } catch (error) {
+                return { ok: false as const, message: String(error) };
+            }
+        },
+    });
+
+    /** 执行：整批提交为一条 ComplexOperation，然后自动选中 */
+    function run(): void {
+        if (!operationList?.chart || !notesEditor?.target) {
+            notify("谱面还没加载好", "error");
+
+            return;
+        }
+
+        const evaluator: CurveFillEvaluator =
+            evalKind === 0
+                ? {
+                      kind: "eased",
+                      easing: {
+                          getValue:
+                              KP.easingFns[
+                                  easingName as keyof typeof KP.easingFns
+                              ] ?? KP.easingFns.linear,
+                      },
+                  }
+                : { kind: "expression", expression };
+
+        try {
+            const outcome = buildCurveFill(
+                {
+                    startBeat: num(startBeatRaw, 0),
+                    endBeat: num(endBeatRaw, 4),
+                    stepBeats: num(stepRaw, 1),
+                    startX: num(startXRaw, 0),
+                    endX: num(endXRaw, 1),
+                    evaluator,
+                },
+                {
+                    chart: operationList.chart,
+                    line: notesEditor.target,
+                    noteType: noteType as NoteType,
+                    macro: macroId
+                        ? operationList.chart.macroLib.noteMacros.get(macroId)
+                        : undefined,
+                    defaults: {
+                        above: notesEditor.noteAbove ? 1 : 0,
+                        speed: notesEditor.targetNNList?.speed,
+                    },
+                },
+            );
+
+            const all = new Op.ComplexOperation(...outcome.operations);
+
+            all.updatesEditor = true;
+            all.comboDelta = NaN;
+            operationList.do(all);
+
+            // 自动选中新生成的那批（和 notesEditor 粘贴后一致）
+            const selected = new Set(outcome.notes);
+
+            notesEditor.notesSelection = selected;
+            notesEditor.dispatchEvent(
+                Object.assign(new Event("notescopeselected"), {
+                    notes: selected,
+                }),
+            );
+
+            notify(`已生成 ${outcome.notes.length} 个音符`, "info");
+        } catch (error) {
+            notify(String(error), "error");
+        }
+    }
+</script>
+
+<div class="panel">
+    <h3 class="title">曲线填充音符</h3>
+
+    <div class="field">
+        <span>音符类型</span>
+        <Segmented options={NOTE_TYPES} bind:value={noteType} />
+    </div>
+
+    <div class="grid">
+        <label class="field">
+            <span>起点 X</span>
+            <NumField bind:value={startXRaw} step="0.01" />
+        </label>
+        <label class="field">
+            <span>起点时间（拍）</span>
+            <NumField bind:value={startBeatRaw} step="0.25" />
+        </label>
+        <label class="field">
+            <span>终点 X</span>
+            <NumField bind:value={endXRaw} step="0.01" />
+        </label>
+        <label class="field">
+            <span>终点时间（拍）</span>
+            <NumField bind:value={endBeatRaw} step="0.25" />
+        </label>
+        <label class="field">
+            <span>步长（拍）</span>
+            <NumField bind:value={stepRaw} step="0.25" />
+        </label>
+    </div>
+
+    <div class="field">
+        <span>数值求值器</span>
+        <Segmented options={EVAL_KINDS} bind:value={evalKind} />
+    </div>
+
+    {#if evalKind === 0}
+        <label class="field">
+            <span>缓动</span>
+            <select bind:value={easingName}>
+                {#for name of EASING_NAMES with key = name}
+                    <option value={name}>{name}</option>
+                {/for}
+            </select>
+        </label>
+    {:else}
+        <label class="field">
+            <span>表达式</span>
+            <input type="text" bind:value={expression} />
+        </label>
+        <p class="hint">可用 val / startX / endX / fillCurve / easingFns</p>
+    {/if}
+
+    <label class="field">
+        <span>宏（可选）</span>
+        <select bind:value={macroId}>
+            <option value="">不挂宏</option>
+            {#for item of macros with key = item.id}
+                <option value={item.id}>{item.id}</option>
+            {/for}
+        </select>
+    </label>
+
+    <div class="preview">
+        {#if preview.ok}
+            将生成 {preview.samples.length} 个音符
+        {:else}
+            <span class="error">{preview.message}</span>
+        {/if}
+    </div>
+
+    <Button onclick={run} disabled={!preview.ok || preview.samples.length === 0}>
+        执行
+    </Button>
+</div>
+
+<style>
+    .panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 0;
+        font-size: 12px;
+    }
+
+    .title {
+        margin: 0 0 4px;
+        font-size: 13px;
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px 10px;
+    }
+
+    .field {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+    }
+
+    .field > span {
+        color: var(--text-dim, #888);
+    }
+
+    select,
+    input[type="text"] {
+        min-width: 0;
+        padding: 3px 5px;
+        border: 1px solid var(--border-strong, #4a4a4a);
+        border-radius: 4px;
+        background: var(--surface, #303030);
+        color: var(--text, #ddd);
+        font: inherit;
+        font-size: 12px;
+    }
+
+    .hint,
+    .preview {
+        margin: 0;
+        color: var(--text-dim, #888);
+        font-size: 11px;
+    }
+
+    .error {
+        color: #e5484d;
+    }
+</style>

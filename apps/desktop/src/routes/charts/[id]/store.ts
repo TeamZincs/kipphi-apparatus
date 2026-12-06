@@ -25,7 +25,9 @@ export const SecondarySidebar = {
     SCRIPT: 9,
     MACRO: 10,
     /** 只读操作栈（对齐移动端的 Tabs 操作栈） */
-    OPSTACK: 11
+    OPSTACK: 11,
+    /** 功能面板（曲线填充等） */
+    FUNCTION: 12
 }
 
 /** 谱面中可能出现的宏的类型 */

@@ -15,6 +15,7 @@
         "./selectionManager": "./src/selectionManager.ts",
         "./coordinate": "./src/coordinate.ts",
         "./keybindings": "./src/keybindings.ts",
+        "./curveFill": "./src/curveFill.ts",
         "./util": "./src/util.ts"
     },
     "dependencies": {

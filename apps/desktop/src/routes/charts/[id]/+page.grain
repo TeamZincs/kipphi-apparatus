@@ -22,6 +22,7 @@ import NumField from "@kpa/ui/NumField.grain";
 import Segmented from "@kpa/ui/Segmented.grain";
 import Switch from "@kpa/ui/Switch.grain";
 import HotkeySettings from "#/components/HotkeySettings.grain";
+import FunctionPanel from "./FunctionPanel.grain";
 
 import { Sidebar, init as EditorGlobalInit, SecondarySidebar, restoreStates,
     eventsType, eventsLayer,
@@ -974,6 +975,7 @@ function updateTip() {
         { id: 4, label: "main.secondary.script" },
         { id: 5, label: "main.secondary.chart" },
         { id: 6, label: "main.secondary.ops" },
+        { id: 7, label: "main.secondary.function" },
     ];
 
     function tabOfPanel(panel: unknown): number {
@@ -983,6 +985,7 @@ function updateTip() {
         if (panel === SecondarySidebar.SCRIPT) return 4;
         if (panel === SecondarySidebar.CHART) return 5;
         if (panel === SecondarySidebar.OPSTACK) return 6;
+        if (panel === SecondarySidebar.FUNCTION) return 7;
 
         // 音符 / 事件 / 多选 / 判定线属性 / 宏 都归到「对象」
         return 1;
@@ -1118,6 +1121,7 @@ function updateTip() {
         else if (id === 4) activeSecondarySidebar.set(SecondarySidebar.SCRIPT);
         else if (id === 5) activeSecondarySidebar.set(SecondarySidebar.CHART);
         else if (id === 6) activeSecondarySidebar.set(SecondarySidebar.OPSTACK);
+        else if (id === 7) activeSecondarySidebar.set(SecondarySidebar.FUNCTION);
         else activeSecondarySidebar.set(SecondarySidebar.NOTE);
     }
 </script>
@@ -1447,6 +1451,10 @@ function updateTip() {
                             </div>
                         {/if}
                     {/for}
+                </div>
+            {:else if activeSecondarySidebarValue === SecondarySidebar.FUNCTION}
+                <div class="padded">
+                    <FunctionPanel></FunctionPanel>
                 </div>
             {/if}
             {#if scriptMountedValue}
