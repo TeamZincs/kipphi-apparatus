@@ -298,6 +298,37 @@
 - **保留现有操作模式**：粘贴时才决定删不删源，**不**改成传统「剪切时先删」
 - 产出是**提议**（结论 + 建议怎么改），这一条先不动代码
 
+**研究结论（`notesEditor.ts:539` / `eventCurveEditor.ts:4000`，两端同一套）：**
+
+| 键 | 实际调用 | 语义 |
+|---|---|---|
+| `C` / `Ctrl+C` | `copy()` | 复制到内部剪贴板，**顺带清空选择** |
+| `V` | `paste(false, false)` | 粘贴（不删源），落到当前指针 |
+| `Ctrl+V` | `paste(false, true)` | 粘贴，**保持原 NNList / 原序列** |
+| `X` | `paste(true, false)` | 剪切（粘完删源），落到当前指针 |
+| `Ctrl+X` | `paste(true, true)` | 剪切 + 保持原序列 |
+
+`paste(deletesOriginal, keepOriginalList)` 的两个参数被拆给了两个维度用，于是
+`Ctrl` 在这个编辑器里**不是**「标准复制粘贴修饰键」，而是「保持原序列」的开关。
+没有被重复绑定的键位 —— 问题是**同一个修饰键承载了非标准语义，且没有任何提示**。
+
+**提议（三选一）：**
+
+- **A 只加提示**：行为不动，工具栏 tooltip 里写明 `Ctrl` = 保持原序列。改动最小，
+  但 `Ctrl+V` 仍然和用户肌肉记忆不一致
+- **B `Ctrl` 回归标准，`Alt` 承载「保持原序列」**（推荐）：
+  `V`/`Ctrl+V` → `paste(false,false)`；`Alt+V` → `paste(false,true)`；
+  `X`/`Ctrl+X` → `paste(true,false)`；`Alt+X` → `paste(true,true)`。
+  用 `Alt` 是因为 `Shift` 已被「框选」占用（`keydown Shift` 进 `selectScope`），
+  `Alt`/`Meta` 在 canvas 里完全空闲。剪切的「粘贴时才删源」语义不变
+- **C 去掉快捷键**：`V`/`X` 只做不保持原序列的那版，「保持原序列」只留 API
+  不给键位。最干净，但丢一个能力
+
+另有两件顺手可做的：
+- `copy()` 会清空选择 —— 连续复制第二次就什么也没有了，建议保留选择
+- `keydown` 里统一 `preventDefault()`，浏览器原生 `Ctrl+C/V/X` 全被吞，
+  外部文本粘不进来（当前没需求，记一笔）
+
 ### 曲线音符填充（追加10，双端）
 
 - 入口：新增 Tab「功能」。里面列功能入口，目前只有「曲线填充音符」一项
