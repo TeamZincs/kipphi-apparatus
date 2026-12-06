@@ -5,6 +5,7 @@
   import ImportChartDialog from "#/components/dialogs/ImportChartDialog.grain";
   import ExportChartDialog from "#/components/dialogs/ExportChartDialog.grain";
   import { disposeChart, openPath, queryCharts, readChart } from "#/background";
+  import { runPageCleanup } from "#/page-cleanup";
 
   /** 当前打开的弹窗。创建 / 导入 / 导出都不再跳独立页面 */
   let activeDialog = $state<DialogKind>(null);
@@ -529,6 +530,15 @@
 </script>
 
 <script onmount>
+  /*
+   * 从谱面退回首页时，把上一页的资源收掉。
+   *
+   * grain 的路由只拆组件树，页面自己持有的播放器 / `<audio>` / canvas 编辑器
+   * 它管不到，页面也没有卸载钩子 —— 不在这里触发的话，这些东西要等到**下次
+   * 打开谱面**才会被顶掉。
+   */
+  runPageCleanup();
+
   // onmount 里不能直接 await（产物是同步的 create 函数），套一层自执行 async
   void (async () => {
     try {

@@ -3,7 +3,7 @@ import { Player, AudioProcessor, Images, VideoFrameSource, setWasmPath } from "k
 import { EventSequenceEditors, NotesEditor, NotesEditorState } from "@kpa/canvas";
 import { route } from "@graints/runtime";
 import { getChartProject } from "#/background";
-import { setID, setOperationList, registerPageCleanup } from "./store";
+import { setID, setOperationList, registerPageCleanup, releaseChartRefs } from "./store";
 import { Chart, EventEndNode, EventStartNode, EventType, KPAError, Op as O, TC, type ExtendedEventTypeName } from "kipphi";
 
 import { _i18n } from "#/i18n";
@@ -83,6 +83,8 @@ const ASSETS = {
 let chart: Chart = null;
 let illustration: ImageBitmap = null;
 let audio: HTMLAudioElement;
+/** 音乐的 objectURL —— 不 revoke 的话整个 Blob 会被一直持有 */
+let audioUrl: string | null = null;
 let audioProcessor: AudioProcessor;
 
 /**
@@ -99,7 +101,13 @@ async function loadProject() {
     chart = project.chart;
     illustration = await createImageBitmap(project.illustration);
 
-    audio = new Audio(URL.createObjectURL(project.music));
+    /*
+     * 音乐走 objectURL。**必须记下 URL 并在 teardown 里 revoke** ——
+     * 只把 `audio.src` 置空不释放：objectURL 会一直持有整个 Blob（一首曲子几 MB），
+     * 每开一张谱面漏一份，直到刷新页面。
+     */
+    audioUrl = URL.createObjectURL(project.music);
+    audio = new Audio(audioUrl);
     audio.addEventListener('timeupdate', () => {
         if (!player?.playing) return;
 
@@ -820,14 +828,25 @@ function teardown() {
         audio.pause();
         audio.src = "";
         audio.load();
+        audio = null as unknown as HTMLAudioElement;
     }
+
+    // objectURL 必须显式 revoke —— 只把 src 置空不会释放背后的 Blob
+    if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+        audioUrl = null;
+    }
+
     // 停止播放器
     if (player) {
         player.pause();
         player.destroy();
+        player = null as unknown as Player;
     }
 
-    
+    // 提示条的定时器：不管就一直在跑（HMR 时还会叠加）
+    window.clearTimeout(tipTimeout);
+
     document.removeEventListener("wheel", globalHandleWheel);
     document.removeEventListener("keydown", handleKeydown);
     document.removeEventListener("keyup", handleKeyup);
@@ -837,13 +856,14 @@ function teardown() {
     if (KPASettings.autosaveEnabled) {
         AutoSaveRunner.stop();
     }
-    // 清理编辑器
-    if (notesEditor) {
-        // 如果有清理方法，调用它
-    }
-    if (eventSequenceEditors) {
-        // 如果有清理方法，调用它
-    }
+
+    /*
+     * 编辑器本身没有 `destroy()`（canvas 里没实现），能做的就是断开引用 ——
+     * 模块级的 `operationList` / `notesEditor` / `eventSequenceEditors` 不清空的话，
+     * 旧谱面的 `Chart`、贴图、canvas 会被一直攥着，直到下次打开谱面才被覆盖。
+     */
+    releaseChartRefs();
+
     // 移除全局引用
     // @ts-expect-error 仅供调试
     if (window.player === player) window.player = null;
@@ -856,14 +876,21 @@ function teardown() {
 
 
 let tipIndex: number = $state(0);
-let timeout: number;
+let tipTimeout: number | undefined;
+
+/**
+ * 换一条提示，然后排下一次。
+ *
+ * **不要在模块顶层调用** —— 那会在脚本求值时就起一条永不停的自调度链，
+ * 页面退出去也不停；dev 下 HMR 每改一次模块就再起一条，越攒越多。
+ * 统一由 `onmount` 启动、`teardown` 里 `clearTimeout`。
+ */
 function updateTip() {
     tipIndex = Math.floor(Constants.tips.length * Math.random());
-    timeout = window.setTimeout(() => {
+    tipTimeout = window.setTimeout(() => {
         updateTip();
     }, Constants.TIP_INTERVAL);
 }
-updateTip();
 
 
 
@@ -1073,8 +1100,9 @@ updateTip();
 </script>
 
 <script onmount>
-    // grain 没有卸载钩子：下一个谱面页建起来时先把上一个收拾掉
+    // grain 没有卸载钩子：注册时先收拾上一个；退回首页时由首页触发（见 `#/page-cleanup`）
     registerPageCleanup(teardown);
+    updateTip();
     boot();
 </script>
 
@@ -1449,7 +1477,7 @@ updateTip();
         <TextSwitchButton onText="Y" offText="N" bgText={_("general.preservesPitch")} bind:checked={ get: () => preservesPitch, set: applyPreservesPitch } />
     </div>
     <div id="secondary-footer">
-        <span id="tips" onclick={() => {clearTimeout(timeout);updateTip()}}>Tips: {Constants.tips[tipIndex]}</span>
+        <span id="tips" onclick={() => {clearTimeout(tipTimeout);updateTip()}}>Tips: {Constants.tips[tipIndex]}</span>
         <span class="history-button" style="opacity: {undoAvailable ? 1 : 0.2}" role="button" onclick={() => operationList.undo()}>↶</span>
         <span class="history-button" style="opacity: {redoAvailable ? 1 : 0.2}" role="button" onclick={() => operationList.redo()}>↷</span>
     </div>

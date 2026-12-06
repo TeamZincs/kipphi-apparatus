@@ -436,18 +436,25 @@ export function reflowAll() {
 /**
  * 谱面页的清理回调。
  *
- * grain 没有卸载钩子，所以由"下一个实例建起来时先把上一个收拾掉"来替代 onDestroy。
+ * 实现挪到了 `#/page-cleanup` —— 首页也要能触发它（从谱面退回首页时立刻释放），
+ * 而首页不该为了这个来 import 谱面 store。这里只做转发，保持原有 import 路径可用。
  */
-let pageCleanup: (() => void) | null = null;
+export { registerPageCleanup, runPageCleanup } from '#/page-cleanup';
 
-export function registerPageCleanup(cleanup: () => void) {
-    try {
-        pageCleanup?.();
-    } catch (e) {
-        console.error('previous page cleanup failed', e);
-    }
-
-    pageCleanup = cleanup;
+/**
+ * 断开模块级引用。
+ *
+ * 这几个变量是模块级的，`teardown` 不清的话旧谱面（连同贴图、`Chart` 模型、
+ * 编辑器里的 canvas 引用）会一直被这个模块攥着，直到下次打开谱面才被覆盖。
+ *
+ * 类型声明是 `T`（不是 `T | undefined`），因为模板里到处直接取用；这里用断言
+ * 置空，同时把注释写清楚：解除引用后不该再访问，直到 `init()` 重新赋值。
+ */
+export function releaseChartRefs(): void {
+    operationList = undefined as unknown as OperationList;
+    notesEditor = undefined as unknown as NotesEditor;
+    eventSequenceEditors = undefined as unknown as EventSequenceEditors;
+    player = undefined as unknown as Player;
 }
 
 export function restoreStates() {
