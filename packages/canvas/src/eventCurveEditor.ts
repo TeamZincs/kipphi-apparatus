@@ -43,6 +43,11 @@ import {
 } from "kipphi";
 import { SelectionManager } from "./selectionManager";
 import {
+    resolveHotkey,
+    type HotkeyAction,
+    type HotkeyOverrides,
+} from "./keybindings";
+import {
     drawBezierCurve,
     getCanvasCoordFromEvent,
     getPercentile,
@@ -3969,6 +3974,9 @@ export abstract class EventSequenceEditor<
     protected focusMagnifier(): void {}
     nodesSelection: Set<EventStartNode<VT>> = new Set();
 
+    /** 用户在设置里改过的键位（只放覆盖项，其余走 `DEFAULT_HOTKEYS`） */
+    hotkeyOverrides: HotkeyOverrides = {};
+
     /**
      * 拖动开始时的值快照（多选联动用）。
      *
@@ -4043,16 +4051,23 @@ export abstract class EventSequenceEditor<
                 return;
             }
 
+            /*
+             * 复制粘贴走键位表（`keybindings.ts`）：`Ctrl+C` 复制，
+             * `Ctrl+V` 粘贴、`Ctrl+X` 粘贴后删源，加 `Alt` = 强制保持原序列、
+             * 加 `Shift` = 强制聚合到当前序列。裸 `V`/`X`/`C` 不再响应。
+             */
+            const hotkey = resolveHotkey(e, this.hotkeyOverrides);
+
+            if (hotkey) {
+                if (hotkey === "copy") this.copy();
+                else this.pasteByHotkey(hotkey);
+
+                this.draw();
+
+                return;
+            }
+
             switch (e.key.toLowerCase()) {
-                case "v":
-                    this.paste(false, e.ctrlKey);
-                    break;
-                case "c":
-                    this.copy();
-                    break;
-                case "x":
-                    this.paste(true, e.ctrlKey);
-                    break;
                 case "r":
                     if (e.ctrlKey) {
                         return;
@@ -4949,6 +4964,76 @@ export abstract class EventSequenceEditor<
         this.nodesSelection = new Set<EventStartNode<VT>>(newNodes);
         this.dispatchEvent(new KPANodeScopeselectedEvent(this.nodesSelection));
     }
+    /**
+     * 按热键动作粘贴。
+     *
+     * 智能模式（没按 `Alt` / `Shift`）：剪贴板里的节点**全部来自当前这条
+     * 序列**时直接粘 —— 此时两种落点等价。其他情况先按聚合处理并提示。
+     *
+     * 和音符那边同一套判断，只是「当前序列」从 `targetNNList` 换成 `target`。
+     */
+    private pasteByHotkey(action: HotkeyAction): void {
+        const clipboard = this.clipboard;
+
+        if (!clipboard || clipboard.size === 0) {
+            // `Ctrl+X` 不是剪切，而是「粘贴后删源」；没东西可粘要讲清楚
+            this.notifyHotkey(
+                action.endsWith("cut") ? "paste.explainCut" : "paste.empty",
+                "info",
+            );
+
+            return;
+        }
+
+        const nodes = [...clipboard];
+
+        // 复制 → 删掉源 → 再粘：`paste()` 会因为 `!parentSeq` 静默返回
+        if (nodes.some((node) => !node.parentSeq)) {
+            this.notifyHotkey("paste.sourceGone", "error");
+
+            return;
+        }
+
+        const deletesOriginal = action.endsWith("cut");
+        const origin = nodes[0]!.parentSeq;
+        const sameOrigin = nodes.every((node) => node.parentSeq === origin);
+        const atCurrent = sameOrigin && origin === this.target;
+
+        let keepOriginal: boolean;
+
+        if (action.startsWith("paste.origin")) {
+            keepOriginal = true;
+        } else if (action.startsWith("paste.current")) {
+            keepOriginal = false;
+        } else if (atCurrent) {
+            keepOriginal = false;
+        } else {
+            /*
+             * 智能模式遇到跨序列：先按「聚合到当前」落地，再把两个强制键告诉
+             * 用户。等 canvas 弹窗做好之后，这里换成询问。
+             */
+            keepOriginal = false;
+            this.notifyHotkey("paste.smartFallback", "info");
+        }
+
+        this.paste(deletesOriginal, keepOriginal);
+    }
+
+    /**
+     * 往页面派一条提示。
+     *
+     * 名字带 `Hotkey` 是因为基类已经有一个 `notify(message: string)`（走
+     * `parentEditorSet` 的文本通道）—— 那是给开发者看的英文串。
+     *
+     * 这里只发**消息 id**：文案归 i18n，canvas 包里不放中文字面量。派在
+     * `parentEditorSet` 上，因为页面监听的是那个聚合对象，不是每个子编辑器。
+     */
+    private notifyHotkey(messageId: string, level: "info" | "error"): void {
+        this.parentEditorSet.dispatchEvent(
+            Object.assign(new Event("notify"), { messageId, level }),
+        );
+    }
+
     copy(): void {
         if (!this.active) {
             return;

@@ -29,6 +29,11 @@ import {
 } from "kipphi-player";
 import { SelectionManager } from "./selectionManager";
 import {
+    resolveHotkey,
+    type HotkeyAction,
+    type HotkeyOverrides,
+} from "./keybindings";
+import {
     computeAttach,
     getCanvasCoordFromEvent,
     getOffsetCoordFromEvent,
@@ -128,6 +133,13 @@ export class NotesEditor extends EventTarget {
     context: CanvasRenderingContext2D;
     target: JudgeLine;
     targetNNList?: NNList;
+
+    /**
+     * 用户在设置里改过的键位（`HotkeyAction` → 绑定）。
+     *
+     * 只放覆盖项，没改的仍走 `DEFAULT_HOTKEYS`。
+     */
+    hotkeyOverrides: HotkeyOverrides = {};
 
     // begin 网格参数，可配置
     /** PosX=0的实际横坐标 */
@@ -536,16 +548,29 @@ export class NotesEditor extends EventTarget {
             return;
         }
 
+        /*
+         * 复制粘贴走键位表（`keybindings.ts`）：
+         *
+         * - `Ctrl+C` 复制
+         * - `Ctrl+V` 粘贴（保留源） / `Ctrl+X` 粘贴后删源
+         * - 加 `Alt` = 强制保持原序列，加 `Shift` = 强制聚合到当前序列
+         * - 都不加 = 智能：剪贴板全来自当前 NNList 就直接粘，否则先按聚合处理
+         *
+         * 裸 `V` / `X` / `C` **不再响应** —— 单键太容易误触，且这里本来就有
+         * `q`/`w`/`e`/`r` 一堆无修饰键。
+         */
+        const hotkey = resolveHotkey(e, this.hotkeyOverrides);
+
+        if (hotkey) {
+            if (hotkey === "copy") this.copy();
+            else this.pasteByHotkey(hotkey);
+
+            this.draw();
+
+            return;
+        }
+
         switch (e.key.toLowerCase()) {
-            case "v":
-                this.paste(false, e.ctrlKey);
-                break;
-            case "x":
-                this.paste(true, e.ctrlKey);
-                break;
-            case "c":
-                this.copy();
-                break;
             case "q":
             case "w":
             case "e":
@@ -2990,6 +3015,84 @@ export class NotesEditor extends EventTarget {
         this.notesSelection = new Set<Note>(newNotes);
         this.dispatchEvent(new KPANoteScopselectedEvent(this.notesSelection));
     }
+
+    /**
+     * 按热键动作粘贴。
+     *
+     * 智能模式（没按 `Alt` / `Shift`）：剪贴板里的音符**全部来自当前这条
+     * NNList** 时直接粘 —— 此时「保持原序列」和「聚合到当前」本来就是同一件
+     * 事。其他情况先按聚合处理，并提示还有强制选项。
+     *
+     * 不一律弹窗是因为：复制同一行里的音符、原地微调是最常见的用法，每次都
+     * 问会烦。跨行才值得让用户决策。
+     */
+    private pasteByHotkey(action: HotkeyAction): void {
+        const clipboard = this.clipboard;
+
+        if (!clipboard || clipboard.size === 0) {
+            /*
+             * `Ctrl+X` 空剪贴板时多说一句：这个键不是「剪切」，而是「粘贴后
+             * 删源」，没有东西可粘就什么也做不了。用户按 X 的预期是剪切，
+             * 不讲清楚会以为坏了。
+             */
+            this.notify(
+                action.endsWith("cut") ? "paste.explainCut" : "paste.empty",
+                "info",
+            );
+
+            return;
+        }
+
+        const notes = [...clipboard];
+
+        // 复制 → 删掉源 → 再粘：`paste()` 会因为 `!parentNode` 静默返回
+        if (notes.some((note) => !note.parentNode)) {
+            this.notify("paste.sourceGone", "error");
+
+            return;
+        }
+
+        const deletesOriginal = action.endsWith("cut");
+        const origin = notes[0]!.parentNode.parentSeq;
+        const sameOrigin = notes.every(
+            (note) => note.parentNode.parentSeq === origin,
+        );
+        /** 剪贴板全来自当前正在看的这条 NNList */
+        const atCurrent = sameOrigin && origin === this.targetNNList;
+
+        let keepOriginal: boolean;
+
+        if (action.startsWith("paste.origin")) {
+            keepOriginal = true;
+        } else if (action.startsWith("paste.current")) {
+            keepOriginal = false;
+        } else if (atCurrent) {
+            // 同源同列表：两种落点等价，随便挑一种
+            keepOriginal = false;
+        } else {
+            /*
+             * 智能模式遇到跨列表：先按「聚合到当前」落地，再把两个强制键告诉
+             * 用户。等 canvas 弹窗做好之后，这里换成询问。
+             */
+            keepOriginal = false;
+            this.notify("paste.smartFallback", "info");
+        }
+
+        this.paste(deletesOriginal, keepOriginal);
+    }
+
+    /**
+     * 往页面派一条提示。
+     *
+     * 画布自己弹不了 toast（那是 app 层的事），只发**消息 id** —— 文案归
+     * i18n，canvas 包里不放中文字面量。
+     */
+    private notify(messageId: string, level: "info" | "error"): void {
+        this.dispatchEvent(
+            Object.assign(new Event("notify"), { messageId, level }),
+        );
+    }
+
     copy(): void {
         this.clipboard = this.notesSelection;
         this.notesSelection = new Set<Note>();
