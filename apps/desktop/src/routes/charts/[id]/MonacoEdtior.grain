@@ -13,7 +13,17 @@
      */
     const MNC = await import("monaco-runtime");
     const M = (((MNC as { default?: unknown }).default ?? MNC)) as typeof import("monaco-editor");
-    import tsWorker from 'https://esm.sh/monaco-editor@0.55.1/esm/vs/language/typescript/ts.worker?worker';
+
+    /*
+     * TS worker 也按 mode 分流（`vite.config.mts` 里 `monaco-ts-worker` 那个
+     * alias）：dev 走本地 `?worker`，prod 走 CDN。
+     *
+     * 原来这里写的是 `import x from "https://esm.sh/...?worker"` —— 静态外链
+     * 加上构建期后缀，prod 构建出来拿到的是普通模块而不是 Worker 构造器，
+     * `new tsWorker()` 会直接抛。
+     */
+    const TsWorker = (await import("monaco-ts-worker")).default;
+
     import TYPES from "./defs.d.ts?raw";
     import KIPPHI_TYPES from "kipphi/index.d.ts?raw";
     
@@ -53,11 +63,21 @@
 
     let messages = $state([] as { text: string; type: "error" | "info" }[]);
 
+    /*
+     * 必须整数组替换，不能 `messages.push(...)`。
+     *
+     * `$state` 是**引用比较**：push 改的是同一个数组，引用没变，编译器不会
+     * 生成刷新调用 —— 表现就是「点了运行，错误信息一条都不显示」。
+     */
     function logError(error: Error) {
-        messages.push({ text: error.name + ": " + error.message, type: "error" });
+        messages = [
+            ...messages,
+            { text: error.name + ": " + error.message, type: "error" },
+        ];
     }
+
     function logInfo(info: string) {
-        messages.push({ text: info, type: "info" });
+        messages = [...messages, { text: info, type: "info" }];
     }
 
     function execute(code: string) {
@@ -111,10 +131,125 @@ return ${code}
 
     let editorContainer: HTMLElement;
     const defaultVal = 'ctx.op(o => {\n    \n})';
+    let scriptSelect: HTMLSelectElement;
+
+    /*
+     * ===== 用户脚本的保存 =====
+     *
+     * 脚本**跟着制谱器走**（存在 localStorage 里，全局），不跟谱面 ——
+     * 换一张谱面，下拉框里的脚本还在。
+     *
+     * 下拉框第一项是「未保存的脚本」：即用即走，不强迫起名字；要留下来就
+     * 填个名字点保存。
+     */
+    const SCRIPT_LIST_KEY = "kpa.userScripts";
+    const SCRIPT_ACTIVE_KEY = "kpa.userScriptActive";
+    /** 下拉框里表示「还没保存」的那一项 */
+    const UNSAVED_SCRIPT = "__unsaved__";
+
+    interface UserScript {
+        id: string;
+        name: string;
+        code: string;
+    }
+
+    function readUserScripts(): UserScript[] {
+        try {
+            const raw = localStorage.getItem(SCRIPT_LIST_KEY);
+            const parsed: unknown = raw ? JSON.parse(raw) : [];
+
+            if (!Array.isArray(parsed)) return [];
+
+            return parsed.filter(
+                (item): item is UserScript =>
+                    !!item &&
+                    typeof item === "object" &&
+                    typeof (item as UserScript).id === "string" &&
+                    typeof (item as UserScript).name === "string" &&
+                    typeof (item as UserScript).code === "string"
+            );
+        } catch {
+            // 存坏了就当没有，别让整个脚本面板挂掉
+            return [];
+        }
+    }
+
+    let userScripts = $state<UserScript[]>(readUserScripts());
+    let activeScriptId = $state<string>(UNSAVED_SCRIPT);
+    let scriptName = $state<string>("");
+    /** 「未保存」那一项的草稿：切走再切回来不丢内容 */
+    let unsavedDraft = defaultVal;
+
+    function persistUserScripts(): void {
+        localStorage.setItem(SCRIPT_LIST_KEY, JSON.stringify(userScripts));
+        localStorage.setItem(SCRIPT_ACTIVE_KEY, activeScriptId);
+    }
+
+    function newScriptId(): string {
+        return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    }
+
+    /** 下拉框换项：把那条脚本的内容读进编辑器 */
+    function chooseScript(id: string): void {
+        // 离开「未保存」时把内容收进草稿，免得切一下就把临时脚本冲掉
+        if (activeScriptId === UNSAVED_SCRIPT && id !== UNSAVED_SCRIPT) {
+            unsavedDraft = model.getValue();
+        }
+
+        activeScriptId = id;
+        localStorage.setItem(SCRIPT_ACTIVE_KEY, id);
+
+        if (id === UNSAVED_SCRIPT) {
+            scriptName = "";
+            model.setValue(unsavedDraft);
+            return;
+        }
+
+        const script = userScripts.find((item) => item.id === id);
+
+        if (!script) return;
+
+        scriptName = script.name;
+        model.setValue(script.code);
+    }
+
+    /** 保存：当前是「未保存」就新建一条，否则覆盖当前这条 */
+    function saveScript(): void {
+        const name = scriptName.trim();
+
+        if (!name) return;
+
+        const code = model.getValue();
+
+        if (activeScriptId === UNSAVED_SCRIPT) {
+            const id = newScriptId();
+
+            userScripts = [...userScripts, { id, name, code }];
+            activeScriptId = id;
+        } else {
+            userScripts = userScripts.map((item) =>
+                item.id === activeScriptId ? { ...item, name, code } : item
+            );
+        }
+
+        persistUserScripts();
+    }
+
+    function removeScript(): void {
+        if (activeScriptId === UNSAVED_SCRIPT) return;
+
+        userScripts = userScripts.filter((item) => item.id !== activeScriptId);
+        // 内容留在编辑器里（转成草稿），只是不再挂在任何保存项上
+        unsavedDraft = model.getValue();
+        activeScriptId = UNSAVED_SCRIPT;
+        scriptName = "";
+
+        persistUserScripts();
+    }
 
     self.MonacoEnvironment = {
         getWorker: () => {
-            return new tsWorker();
+            return new TsWorker();
         }
     };
 
@@ -139,6 +274,26 @@ return ${code}
     const MODEL_URI = M.Uri.parse("file:///tmp.js");
     const model =
         M.editor.getModel(MODEL_URI) ?? M.editor.createModel(defaultVal, "javascript", MODEL_URI);
+
+    /*
+     * 恢复上次用的那条脚本。
+     *
+     * 只在模块求值时跑一次 —— 模块在会话内是缓存住的，换谱面不会把正在写的
+     * 临时脚本冲掉。
+     */
+    {
+        unsavedDraft = model.getValue();
+
+        const remembered = userScripts.find(
+            (item) => item.id === localStorage.getItem(SCRIPT_ACTIVE_KEY)
+        );
+
+        if (remembered) {
+            activeScriptId = remembered.id;
+            scriptName = remembered.name;
+            model.setValue(remembered.code);
+        }
+    }
 
     /*
      * 原来这里有 `open()` / `close()` 控制浮层显隐，打开时顺手补一遍类型声明。
@@ -180,11 +335,50 @@ return ${code}
             strict: true,
             lib: ["es2020", "dom"]
             });
+
+        /*
+         * 补一次下拉框的值。
+         *
+         * `bind:value` 的属性在建树时先于 `{#for}` 的选项写入 —— 那时 `select`
+         * 里还只有「未保存」一项，设成某个已保存脚本的 id 会被浏览器丢掉，
+         * 恢复上次脚本时下拉框就停在第一项。选项都建好之后在这里补一次。
+         */
+        scriptSelect.value = activeScriptId;
             </script>
 
 <!-- 侧栏内容：容器撑满，编辑器吃掉剩余高度 -->
 <div class="script-panel">
 <div class="editor" bind:this={editorContainer}></div>
+<!--
+    脚本管理：下拉框调出已保存的脚本，右边是名字输入 + 保存 / 删除。
+
+    第一项「未保存的脚本」就是即用即走 —— 不起名字、不点保存也能直接跑；
+    想留下来就填个名字点保存。
+-->
+<div class="script-manager">
+    <select
+        class="script-select"
+        bind:this={scriptSelect}
+        bind:value={
+            get: () => activeScriptId,
+            set: (value: string) => chooseScript(value)
+        }
+    >
+        <option value={UNSAVED_SCRIPT}>{_("main.script.unsaved")}</option>
+        {#for script of userScripts with key = script.id}
+            <option value={script.id}>{script.name}</option>
+        {/for}
+    </select>
+    <input
+        class="script-name"
+        type="text"
+        placeholder={_("main.script.namePlaceholder")}
+        value={scriptName}
+        oninput={(event) => scriptName = (event.currentTarget as HTMLInputElement).value}
+    />
+    <Button size="sm" variant="plain" disabled={!scriptName.trim()} onclick={saveScript}>{_("main.script.save")}</Button>
+    <Button size="sm" variant="plain" disabled={activeScriptId === UNSAVED_SCRIPT} onclick={removeScript}>{_("main.script.delete")}</Button>
+</div>
 <div class="messages">
     {#for [i, message] of messages.entries()}
         <div class="message {message.type}">
@@ -216,6 +410,33 @@ return ${code}
   flex: 1;
   /* 侧栏被压扁时也别缩没 */
   min-height: 240px;
+}
+/*
+ * 脚本管理行：下拉框 + 名字 + 保存 / 删除。
+ *
+ * 下拉框和输入框按 1:1 分剩下的宽度；按钮自带 `white-space: nowrap`，
+ * flex 不会把它们压到文字换行。
+ */
+.script-manager {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.script-manager :is(.script-select, .script-name) {
+  min-width: 0;
+  flex: 1 1 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border, #666);
+  border-radius: 8px;
+  background: var(--bg, #3c3c3c);
+  color: var(--text, #eee);
+  font: inherit;
+  font-size: 13px;
+}
+.script-select {
+  cursor: pointer;
 }
 .button-container {
   display: flex;

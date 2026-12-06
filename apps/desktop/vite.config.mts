@@ -538,7 +538,21 @@ export default defineConfig(({ mode }) => {
                  */
                 'monaco-runtime': isDev
                     ? 'monaco-editor'
-                    : resolve(__dirname, 'src/monaco-cdn.ts')
+                    : resolve(__dirname, 'src/monaco-cdn.ts'),
+
+                /*
+                 * Monaco 的 TypeScript worker 同理按 mode 分流。
+                 *
+                 * dev 那边用 Vite 的 `?worker` 打包本地文件；prod 那边不能用
+                 * `?worker`（那是构建期后缀，挂在外链 URL 上不生效），改成
+                 * `extends Worker` 直接指向 esm.sh。
+                 */
+                'monaco-ts-worker': resolve(
+                    __dirname,
+                    isDev
+                        ? 'src/monaco-ts-worker.ts'
+                        : 'src/monaco-ts-worker-cdn.ts'
+                )
             }
         },
         // 静态目录在仓库根（桌面/移动端共用），不在 apps/desktop 里
