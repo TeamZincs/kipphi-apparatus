@@ -494,18 +494,22 @@
 <Button onclick={() => execute(model.getValue())}>{_("main.script.run")}</Button>
 </div>
 <!--
-    日志区放在执行按钮下面。
+    日志区放在执行按钮下面，高度由内容决定：
 
-    每条高度跟着内容走（自动换行），但**整块高度是固定的** —— 不让它参与
-    flex 分配，否则日志一多编辑器就被挤扁，日志一清空编辑器又跳一下。
+    - 没有日志时整块不渲染，不白占空间
+    - 有日志就按内容长，超过 `max-height` 才开始滚动
+
+    「不让它无上限长」靠的是 CSS 的 `max-height`，不是写死高度。
 -->
-<div class="messages">
-    {#for [i, message] of messages.entries()}
-        <div class="message {message.type}">
-            {message.text}
-        </div>
-    {/for}
-</div>
+{#if messages.length > 0}
+    <div class="messages">
+        {#for [i, message] of messages.entries()}
+            <div class="message {message.type}">
+                {message.text}
+            </div>
+        {/for}
+    </div>
+{/if}
 </div>
 <style>
 /*
@@ -569,13 +573,16 @@
   color: #1a1b1c;
 
   /*
-   * 固定高度，不参与 flex 分配。
+   * 高度跟着内容走，`max-height` 兜底。
    *
-   * 用 `flex: none` + 固定 `height` 而不是 `flex: 1` / `max-height`：日志一多
-   * 把编辑器挤扁、清空后又弹回去，看起来很跳。高度锁死，多出来的滚动。
+   * - `flex: 0 1 auto`：不主动抢空间，但挤不下时可以被压缩（压缩后靠
+   *   `overflow-y` 滚动），所以不会把编辑器顶出面板
+   * - `max-height: 40vh`：日志再多也最多占四成高度，编辑器留得住
+   * - 空的时候模板根本不渲染这一块，所以不需要 `min-height`
    */
-  flex: none;
-  height: 84px;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40vh;
   box-sizing: border-box;
   overflow-y: auto;
   scrollbar-width: thin;
