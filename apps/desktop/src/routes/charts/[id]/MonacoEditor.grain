@@ -49,7 +49,11 @@
     // 新按钮（`@kpa/ui`）：圆角 + 主题色，不再是 `.kpa-button` 那套白底
     import Button from "@kpa/ui/Button.grain";
     import { _ } from "#/i18n";
-    import { buildScriptTypes } from "./script-types";
+    import {
+        buildScriptBody,
+        buildScriptTypes,
+        DEFAULT_SCRIPT,
+    } from "./script-types";
 
     interface ScriptingContext {
         selectedNote: Note;
@@ -120,16 +124,14 @@
     function execute(code: string) {
         let result;
         try {
-            
-            const fn = new Function( "KP", "context",
-`
-const Op = KP.Op;
-const { useToOperable, operate, op } = Op.ez;
-const { Operation, ComplexOperation } = Op;
-const ctx = context;
-return ${code}
-`
-            )
+            /*
+             * 函数体由 `buildScriptBody` 拼（带单测）。
+             *
+             * 关键是**用户代码前面没有 `return`** —— 有的话，脚本首行是注释时
+             * 会触发 ASI 变成 `return;`，后面全是死代码，「点运行没反应」。
+             */
+            const fn = new Function("KP", "context", buildScriptBody(code));
+
             result = fn(KP, {
                 selectedLine: operationList.chart.judgeLines[selectedLineNumber.get()],
                 selectedNode: selectedNode.get(),
@@ -170,16 +172,10 @@ return ${code}
 
     let editorContainer: HTMLElement;
     /*
-     * 默认脚本：把最常用的两件事各演示一遍 —— `ctx.log` 输出、
-     * `ctx.op` 提交一批可撤销的改动。
+     * 默认脚本在 `script-types.ts` 里（`DEFAULT_SCRIPT`）——
+     * 单测会把它真跑一遍，防止它自己被 ASI 之类的坑弄坏。
      */
-    const defaultVal = `// Ctrl+Enter 或点下方「运行」
-ctx.log("判定线", ctx.selectedLine.name, "共", ctx.chart.judgeLines.length, "条");
-
-ctx.op(o => {
-    
-});
-`;
+    const defaultVal = DEFAULT_SCRIPT;
     let scriptSelect: HTMLSelectElement;
 
     /*

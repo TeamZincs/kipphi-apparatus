@@ -64,3 +64,53 @@ export function buildScriptTypes({
 export function findLeftoverPlaceholders(text: string): string[] {
     return [...new Set(text.match(/__[A-Z][A-Z0-9_]*__/g) ?? [])];
 }
+
+/**
+ * 拼出 `new Function("KP", "context", ...)` 的函数体。
+ *
+ * **用户代码前面不能加 `return`。**
+ *
+ * 之前的写法是 `return ${code}`，本意是让脚本能「返回一个函数」当入口。
+ * 但只要脚本第一行是注释（默认脚本就是），就会变成：
+ *
+ * ```js
+ * return // 我的注释
+ * ctx.log("hi");      // ← 永远不执行
+ * ```
+ *
+ * `return` 后面换行触发 ASI，实际等价于 `return;`，后面全成了死代码 ——
+ * 表现就是「点运行没反应，连 console.log 都不打」。
+ *
+ * 改成语句模式：用户**显式**写 `return` 依然有效（`new Function` 的函数体
+ * 允许顶层 `return`），但不会再因为一行注释把整个脚本吞掉。
+ */
+export function buildScriptBody(code: string): string {
+    return [
+        "const Op = KP.Op;",
+        "const { useToOperable, operate, op } = Op.ez;",
+        "const { Operation, ComplexOperation } = Op;",
+        "const ctx = context;",
+        // 空行隔开，用户代码从新的一行开始
+        "",
+        code,
+        "",
+    ].join("\n");
+}
+
+/**
+ * 新建脚本时的默认内容。
+ *
+ * 放在这里而不是组件里，是为了让单测能**真跑一遍** —— 它自己就踩过一次坑：
+ * 首行是注释，配上旧的 `return ${code}` 直接变成死代码。
+ */
+export const DEFAULT_SCRIPT = `// Ctrl+Enter 或点下方「运行」
+// 输出在下方消息区；改动通过 ctx.op 提交，算一条可撤销的操作
+
+ctx.log("共", ctx.chart.judgeLines.length, "条判定线");
+
+ctx.op(o => {
+
+});
+`;
+
+

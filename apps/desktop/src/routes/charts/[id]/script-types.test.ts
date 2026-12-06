@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
+    buildScriptBody,
     buildScriptTypes,
+    DEFAULT_SCRIPT,
     findLeftoverPlaceholders,
     stripFirstLine,
 } from "./script-types.ts";
@@ -126,5 +128,75 @@ describe("buildScriptTypes", () => {
 
         // `ctx.log` 是面板日志出口
         expect(result).toContain("log(...values: unknown[])");
+    });
+});
+
+describe("buildScriptBody", () => {
+    /** 够用的桩：`Op.ez` 解构得到一堆 undefined，不影响执行 */
+    const KP_STUB = { Op: { ez: {} } };
+
+    test("用户代码前面不能有 return —— 首行注释会被 ASI 吞掉", () => {
+        const body = buildScriptBody("// 注释\nctx.log('x')");
+
+        // `return //…` 等价于 `return;`，后面全是死代码
+        expect(body).not.toMatch(/return\s*\/\//);
+        expect(body).not.toMatch(/return\s*$/m);
+    });
+
+    test("以注释开头的脚本真的会执行", () => {
+        const logs: unknown[] = [];
+
+        const body = buildScriptBody(`// Ctrl+Enter 或点下方「运行」
+ctx.log("hello");
+ctx.log("world");`);
+
+        const fn = new Function("KP", "context", body);
+
+        fn(KP_STUB, { log: (value: unknown) => logs.push(value) });
+
+        expect(logs).toEqual(["hello", "world"]);
+    });
+
+    test("显式 return 仍然有效", () => {
+        const fn = new Function("KP", "context", buildScriptBody("return 42;"));
+
+        expect(fn(KP_STUB, {})).toBe(42);
+    });
+
+    test("注入的名字都可解构（KP / Op / ez / ctx）", () => {
+        const fn = new Function("KP", "context", buildScriptBody(""));
+
+        // 只要不抛就说明前导代码的解构都成立
+        expect(() => fn(KP_STUB, {})).not.toThrow();
+    });
+
+    test("对照：旧写法（return + 首行注释）确实一行都不执行", () => {
+        const logs: unknown[] = [];
+
+        // 上一版的拼法
+        const legacy = new Function(
+            "KP",
+            "context",
+            `const ctx = context;\nreturn ${DEFAULT_SCRIPT}`
+        );
+
+        legacy(KP_STUB, { log: (value: unknown) => logs.push(value) });
+
+        // ASI 把 `return` 变成 `return;`，后面全是死代码
+        expect(logs).toEqual([]);
+    });
+
+    test("默认脚本能跑，而且真的会输出", () => {
+        const logs: unknown[] = [];
+
+        const fn = new Function("KP", "context", buildScriptBody(DEFAULT_SCRIPT));
+
+        fn(KP_STUB, {
+            chart: { judgeLines: [] },
+            log: (value: unknown) => logs.push(value),
+            op: () => {},
+        });
+
+        expect(logs.length).toBeGreaterThan(0);
     });
 });
