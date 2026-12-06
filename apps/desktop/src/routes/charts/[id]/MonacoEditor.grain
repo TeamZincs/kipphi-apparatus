@@ -490,15 +490,21 @@
     <Button size="sm" variant="plain" disabled={!scriptName.trim()} onclick={saveScript}>{_("main.script.save")}</Button>
     <Button size="sm" variant="plain" disabled={activeScriptId === UNSAVED_SCRIPT} onclick={removeScript}>{_("main.script.delete")}</Button>
 </div>
+<div class="button-container">
+<Button onclick={() => execute(model.getValue())}>{_("main.script.run")}</Button>
+</div>
+<!--
+    日志区放在执行按钮下面。
+
+    每条高度跟着内容走（自动换行），但**整块高度是固定的** —— 不让它参与
+    flex 分配，否则日志一多编辑器就被挤扁，日志一清空编辑器又跳一下。
+-->
 <div class="messages">
     {#for [i, message] of messages.entries()}
         <div class="message {message.type}">
             {message.text}
         </div>
     {/for}
-</div>
-<div class="button-container">
-<Button onclick={() => execute(model.getValue())}>{_("main.script.run")}</Button>
 </div>
 </div>
 <style>
@@ -558,17 +564,29 @@
   display: flex;
   width: 100%;
   flex-direction: column;
-  row-gap: 0.2vh;
+  row-gap: 1px;
   background-color: #ddd;
   color: #1a1b1c;
-  /* 脚本可能一口气打几十行，不能让它把编辑器挤没 */
-  max-height: 28vh;
+
+  /*
+   * 固定高度，不参与 flex 分配。
+   *
+   * 用 `flex: none` + 固定 `height` 而不是 `flex: 1` / `max-height`：日志一多
+   * 把编辑器挤扁、清空后又弹回去，看起来很跳。高度锁死，多出来的滚动。
+   */
+  flex: none;
+  height: 84px;
+  box-sizing: border-box;
   overflow-y: auto;
   scrollbar-width: thin;
 }
 .messages .message {
   white-space: pre-wrap;
-  padding: 0.3vh;
+  word-break: break-word;
+  /* 高度跟着内容走（自动换行），但行高和上下留白收小 */
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 1px 6px;
   border-left: 2px solid;
 }
 .messages .message.error {
