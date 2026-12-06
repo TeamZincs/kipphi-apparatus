@@ -3716,8 +3716,17 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             this.elementMatrixInverted,
             this.canvasMatrixInverted,
         ));
+        /*
+         * 先判浮层按钮，再判序列条带。
+         *
+         * 条带登记给 `selectionManager` 的命中区是**整个高度**，而层名 / line /
+         * 翻页 / 「+」都画在条带上面。顺序反过来时点「‹」会先命中右边那条序列
+         * —— 想左翻页，结果进了最右边的动画变量。
+         */
         const selectionManager = this.selectionManager;
-        const selection = selectionManager.click(canvasCoord.x, canvasCoord.y);
+        const selection = this.hitsOverlayButton(canvasCoord)
+            ? null
+            : selectionManager.click(canvasCoord.x, canvasCoord.y);
         if (selection) {
             // eff 层登记的是回调，别的层登记的是类型名
             if (typeof selection.target === "function") selection.target();
@@ -3843,6 +3852,43 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         }
         context.restore();
     }
+
+    /**
+     * 这一下点在**画在顶层的按钮**上了吗？
+     *
+     * 层名、line、变量列翻页、视频那两个「+ / ⓘ」，都画在序列条带上面，而且
+     * 都是 `resetTransform` 后的屏幕坐标。序列条带的命中区是整个高度，所以
+     * 点按钮时如果先去问 `selectionManager`，就会被告知"你点进了那条序列"。
+     *
+     * 只做判定、不执行 —— 真正的处理在 `downHandler` 下面那段，两条路都还要
+     * 走一遍（按钮自己也要响应）。
+     */
+    private hitsOverlayButton(canvasCoord: Coordinate): boolean {
+        const context = this.context;
+        const paths: (Path2D | null)[] = [
+            ...this.layerButtons,
+            ...this.effectLineButtons,
+            ...this.effectVarPageButtons,
+            ...this.videoButtons,
+            this.effectAddButton,
+            this.videoAddButton,
+            this.videoInfoButton,
+        ];
+
+        context.save();
+        context.resetTransform();
+
+        const hit = paths.some(
+            (path) =>
+                path !== null &&
+                context.isPointInPath(path, canvasCoord.x, canvasCoord.y),
+        );
+
+        context.restore();
+
+        return hit;
+    }
+
     override updateMatrix(): void {
         super.updateMatrix();
         this.timeRatio = this.innerHeight / this.timeSpan;
