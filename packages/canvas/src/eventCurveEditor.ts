@@ -3597,15 +3597,20 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 const startY = (segStart + base - beats) * timeRatio - yZero;
                 const endY = (segEnd + base - beats) * timeRatio - yZero;
 
-                /* 两端的值都贴着各自的端画在条带内侧（基线见下面的 fillText 处）。
+                /*
+                 * 开始值画在哪。
                  *
-                 * 这里曾经按「被夹到窗口边界就翻转基线」处理过（114d0b0），但方向
-                 * 判断反了：时间轴是**向上递增**的（见 `matrix` 里那个 `-timeRatio`），
-                 * 所以窗口起点在**下边**、终点在上边。起点被夹住时文字本该向上长，
-                 * 改成 `top` 反而朝画布外画，结果就是「只有结束值、没有开始值」。
+                 * 段头**本来就可能画在画布外**（时间轴向上递增，早于窗口起点的部分
+                 * 显示不出来），这时 `-startY` 已经落在画布下方，贴着它画等于看不见。
                  *
-                 * 不翻转其实两种情况都对：没夹住时文字落在条带内，夹住时落在边沿内侧。
+                 * 所以头被夹住时把文字**钉在画布底边**，不跟着段头跑；没夹住才贴着
+                 * 段头画。基线统一 `bottom`，文字向上长、落在条带内侧。
+                 *
+                 * （`114d0b0` 曾经在这里按「夹到窗口顶端」翻转基线，方向反了 ——
+                 * 时间轴向上递增，起点在下边，`top` 会把文字朝画布外画。）
                  */
+                const startLabelY =
+                    nodeBeats < from ? this.innerHeight / 2 : -startY;
 
                 if (endNode.type === NodeType.TAIL) {
                     context.fillStyle = "#3467";
@@ -3616,9 +3621,8 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                         Math.max(endY - startY, 0),
                     );
                     context.fillStyle = "#DDD";
-                    // 开始值向上长（贴着段的下端内侧）
                     context.textBaseline = "bottom";
-                    context.fillText(display(startNode.value), offset, -startY);
+                    context.fillText(display(startNode.value), offset, startLabelY);
                     break;
                 }
 
@@ -3643,9 +3647,9 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 );
 
                 context.fillStyle = "#DDD";
-                // 开始值贴着段下端（向上长），结束值贴着段上端（向下长）
+                // 开始值向上长、结束值向下长，各自贴在自己的端上
                 context.textBaseline = "bottom";
-                context.fillText(display(startNode.value), offset, -startY);
+                context.fillText(display(startNode.value), offset, startLabelY);
                 context.textBaseline = "top";
                 context.fillText(display(endNode.value), offset, -endY);
                 startNode = endNode.next;
