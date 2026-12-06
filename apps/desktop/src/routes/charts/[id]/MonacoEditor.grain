@@ -301,16 +301,35 @@ ctx.op(o => {
         }
     };
 
-    const TYPES_TEMPLATE = TYPES.slice(1).replace("__GLOBAL__", "global");
+    /*
+     * 去掉 `defs.d.ts` 的第一行（占位注释），再替换全局占位符。
+     *
+     * **不能写 `TYPES.slice(1)`** —— 那是去掉一个**字符**，不是一行，文件就
+     * 成了 `/ 占位注释…` 开头，TS 会当成未闭合的正则字面量（TS1161），
+     * 后面所有声明全部失效，脚本里 `ctx` / `Op` 全报红。
+     */
+    const TYPES_TEMPLATE = TYPES.split("\n")
+        .slice(1)
+        .join("\n")
+        // `replaceAll` 而不是 `replace`：占位符可能在注释里也出现，
+        // 只换第一个的话代码里那份会留在产物里
+        .replaceAll("__GLOBAL__", "global");
     const getTypes = (eventsType: keyof typeof KP.EventType) => {
-        return TYPES_TEMPLATE.replace(
-            "__ENS_T__",
-            eventsType === "text"
-                ? "string"
-            : eventsType === "color"
-                ? "RGB"
-            : "number"
-        ).replace("__NNLIST_SPECIFIED__", notesEditor?.targetNNList ? "true" : "false")
+        return TYPES_TEMPLATE
+            // `replaceAll`：`__ENS_T__` 在 `selectedNode` 和 `selectedNodes` 各出现一次，
+            // 只 `replace` 会剩一处没替换，TS 直接报「找不到 __ENS_T__」
+            .replaceAll(
+                "__ENS_T__",
+                eventsType === "text"
+                    ? "string"
+                : eventsType === "color"
+                    ? "RGB"
+                : "number"
+            )
+            .replaceAll(
+                "__NNLIST_SPECIFIED__",
+                notesEditor?.targetNNList ? "true" : "false"
+            )
     }
 
     /**

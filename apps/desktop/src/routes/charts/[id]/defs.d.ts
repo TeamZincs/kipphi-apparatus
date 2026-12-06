@@ -2,7 +2,7 @@
 /*
  * 用户脚本的类型声明模板（喂给 Monaco 的 TS 服务）。
  *
- * 运行时脚本作用域里有什么，以 `MonacoEdtior.grain` 的 `execute()` 为准 ——
+ * 运行时脚本作用域里有什么，以 `MonacoEditor.grain` 的 `execute()` 为准 ——
  * 它用 `new Function("KP", "context", ...)` 拼了一段前导代码：
  *
  *     const Op = KP.Op;
@@ -12,13 +12,21 @@
  *
  * 所以这里要声明的就是这几样，多一个少一个都会让补全和类型检查对不上。
  *
- * 三个占位符由 `getTypes()` 在挂载时替换：
+ * 占位符由 `getTypes()` 在挂载时替换：全局作用域关键字与下面的
+ * `declare global` 配合；事件值类型按当前事件类型换成 string / RGB / number。
  *
- *   __GLOBAL__             → global（配合下面的 `declare global`）
- *   __ENS_T__              → 当前事件类型对应的值类型：string / RGB / number
+ * **注释里不要写出占位符的字面量** —— 替换是全文的，注释里出现一次就会
+ * 消耗掉 `replace` 的那一次机会，代码里那份反而留在产物里。
  */
-import type * as KPNS from "kipphi";
-import type { RGB } from "kipphi";
+/*
+ * 模块名是 `"index"`，不是 `"kipphi"`。
+ *
+ * `kipphi/index.d.ts` 里声明的是 `declare module "index" { export * from ... }`
+ * —— 那是环境模块（ambient module），名字就叫 `index`。写 `from "kipphi"`
+ * 会报 TS2307，`KPNS` 变成 any，整份声明都白给。
+ */
+import type * as KPNS from "index";
+import type { RGB } from "index";
 
 declare __GLOBAL__ {
     /** kipphi 的完整命名空间 */
