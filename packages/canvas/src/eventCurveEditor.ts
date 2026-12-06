@@ -3598,19 +3598,20 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 const endY = (segEnd + base - beats) * timeRatio - yZero;
 
                 /*
-                 * 开始值画在哪。
+                 * 两个值标签都**夹在画布可见范围内**。
                  *
-                 * 段头**本来就可能画在画布外**（时间轴向上递增，早于窗口起点的部分
-                 * 显示不出来），这时 `-startY` 已经落在画布下方，贴着它画等于看不见。
+                 * 不能用 `nodeBeats < from` 判断：`from` / `to` 是按
+                 * `timeSpan * (0.5 + timeBasis)` 算出来的**数据窗口**，比真正可见的
+                 * 范围（`timeSpan * (0.5 - timeBasis)`）两边各多出
+                 * `timeSpan * timeBasis`。`timeBasis` 非 0 时，段头要滚出可见区一整个
+                 * span 左右 `nodeBeats < from` 才成立 —— 表现就是「超出去了好多之后
+                 * 才开始显示」。
                  *
-                 * 所以头被夹住时把文字**钉在画布底边**，不跟着段头跑；没夹住才贴着
-                 * 段头画。基线统一 `bottom`，文字向上长、落在条带内侧。
-                 *
-                 * （`114d0b0` 曾经在这里按「夹到窗口顶端」翻转基线，方向反了 ——
-                 * 时间轴向上递增，起点在下边，`top` 会把文字朝画布外画。）
+                 * 直接拿算好的 y 和画布上下沿取 min / max，和 `timeBasis` 无关：
+                 * 端在可见区内就贴着端画，跑出去就停在边沿。
                  */
-                const startLabelY =
-                    nodeBeats < from ? this.innerHeight / 2 : -startY;
+                const startLabelY = Math.min(-startY, this.innerHeight / 2);
+                const endLabelY = Math.max(-endY, -this.innerHeight / 2);
 
                 if (endNode.type === NodeType.TAIL) {
                     context.fillStyle = "#3467";
@@ -3647,11 +3648,11 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 );
 
                 context.fillStyle = "#DDD";
-                // 开始值向上长、结束值向下长，各自贴在自己的端上
+                // 开始值向上长、结束值向下长，各自贴在自己的端上（跑出去就停在边沿）
                 context.textBaseline = "bottom";
                 context.fillText(display(startNode.value), offset, startLabelY);
                 context.textBaseline = "top";
-                context.fillText(display(endNode.value), offset, -endY);
+                context.fillText(display(endNode.value), offset, endLabelY);
                 startNode = endNode.next;
             }
         }
