@@ -347,6 +347,10 @@ main:
     run: Run
     close: Close Editor
     open: Open Editor
+    save: Save
+    delete: Delete
+    unsaved: Unsaved script
+    namePlaceholder: Script name
   loadFailed: "Failed to open chart: "
 history:
   title: History

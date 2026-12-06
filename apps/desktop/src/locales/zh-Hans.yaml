@@ -367,6 +367,10 @@ main:
     run: 运行
     close: 关闭编辑器
     open: 打开编辑器
+    save: 保存
+    delete: 删除
+    unsaved: 未保存的脚本
+    namePlaceholder: 脚本名称
   loadFailed: 打开谱面失败：
 history:
   title: 历史版本
