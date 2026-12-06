@@ -131,6 +131,7 @@ export interface I18nMapping {
 "main.secondary.script": never;
 "main.secondary.macro": never;
 "main.secondary.objects": never;
+"main.secondary.function": never;
 "main.macro.noMacro": never;
 "main.macro.id": never;
 "main.macro.kind.note": never;
