@@ -115,6 +115,33 @@
         },
     });
 
+    /*
+     * 参数一变就把 ghost 写进音符画布。
+     *
+     * `get` 里直接出现 `preview` 和 `noteType`，任一变化都会重跑；
+     * `setCurveFillPreview` 内部会 `draw()`，所以画布上立即可见。
+     *
+     * 这是 $node 的副作用用法（和 MonacoEditor 的 `_typesSync` 一样）——
+     * grain 的编译期依赖只收集 `get` 里直接出现的名字，函数调用里面的
+     * 读取不算依赖，正好符合「只在参数变化时同步」。
+     */
+    const _ghostSync = $node({
+        get: () => {
+            if (!notesEditor) return 0;
+
+            if (preview.ok && preview.samples.length > 0) {
+                notesEditor.setCurveFillPreview(
+                    preview.samples,
+                    noteType as NoteType,
+                );
+            } else {
+                notesEditor.clearCurveFillPreview();
+            }
+
+            return 0;
+        },
+    });
+
     /** 执行：整批提交为一条 ComplexOperation，然后自动选中 */
     function run(): void {
         if (!operationList?.chart || !notesEditor?.target) {
@@ -176,11 +203,19 @@
                 }),
             );
 
+            // 已经落成真音符了，清掉 ghost，免得半透明副本和实体叠在一起
+            notesEditor.clearCurveFillPreview();
+
             notify(`已生成 ${outcome.notes.length} 个音符`, "info");
         } catch (error) {
             notify(String(error), "error");
         }
     }
+</script>
+
+<script onmount>
+    // 切走「功能」页时把 ghost 收掉，别留在画布上
+    return () => notesEditor?.clearCurveFillPreview();
 </script>
 
 <div class="panel">

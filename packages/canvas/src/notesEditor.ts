@@ -1625,6 +1625,44 @@ export class NotesEditor extends EventTarget {
         positionX: number;
     }[] = [];
 
+    /**
+     * 曲线填充的预览落点。
+     *
+     * 和 `pasteGhosts` 同形状，由「功能」面板通过 `setCurveFillPreview()` 写进来。
+     * 不复用 `pasteGhosts` 是因为两者可能同时存在（用户开着面板又按了粘贴），
+     * 分开存、粘贴优先 —— 粘贴是正在进行的即时交互，不该被面板预览盖掉。
+     */
+    curveFillGhosts: {
+        type: NoteType;
+        time: TimeT;
+        positionX: number;
+    }[] = [];
+
+    /**
+     * 设置曲线填充的 ghost 预览，并重画一帧。
+     *
+     * 时间用拍直接构造 `TimeT`（`[beat, 0, 1]` 即整拍），X 已经是编辑器坐标。
+     */
+    setCurveFillPreview(
+        samples: { beat: number; x: number }[],
+        type: NoteType,
+    ): void {
+        this.curveFillGhosts = samples.map((sample) => ({
+            type,
+            time: [sample.beat, 0, 1] as TimeT,
+            positionX: sample.x,
+        }));
+        this.draw(this.lastBeats);
+    }
+
+    /** 清掉曲线填充预览（切走面板 / 执行完都要清） */
+    clearCurveFillPreview(): void {
+        if (this.curveFillGhosts.length === 0) return;
+
+        this.curveFillGhosts = [];
+        this.draw(this.lastBeats);
+    }
+
     /** 按当前指针位置重算所有预览落点 */
     private syncPasteGhosts(): void {
         const clipboard = this.clipboard;
@@ -1804,15 +1842,24 @@ export class NotesEditor extends EventTarget {
     }
 
     private drawPreview(beats: number): void {
-        // 粘贴：整串一起画（只画第一个看不到排列）
-        if (this.pasteGhosts.length > 0) {
+        /*
+         * 粘贴优先：那是正在进行的拖拽交互，不能被「功能」面板的静态预览盖掉。
+         * 没有粘贴预览时才画曲线填充的 ghost。
+         */
+        const ghosts =
+            this.pasteGhosts.length > 0
+                ? this.pasteGhosts
+                : this.curveFillGhosts;
+
+        // 粘贴 / 曲线填充：整串一起画（只画第一个看不到排列）
+        if (ghosts.length > 0) {
             const width = this.noteWidth;
             const height = this.noteHeight;
 
             this.context.save();
             this.context.globalAlpha = 0.55;
 
-            for (const ghost of this.pasteGhosts) {
+            for (const ghost of ghosts) {
                 const start = TC.toBeats(ghost.time) - this.matrixBeats;
                 const { x, y } = new Coordinate(ghost.positionX, start).mul(
                     this.matrix,
