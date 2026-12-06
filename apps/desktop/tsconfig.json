@@ -10,6 +10,11 @@
     // 主 typecheck 不含 `.grain-shadow`：影子里的类型问题归 `tsconfig.grain.json`
     "include": ["src", "vite.config.mts", "dependency.ts"],
     // `defs.d.ts` 是喂给 monaco 的脚本文本（用 `?raw` 读进来），里面是自定义的
-    // `declare __GLOBAL__ {}` 语法，不是合法的 TS，别让 tsc 去解析它
-    "exclude": ["node_modules", "src/routes/charts/[id]/defs.d.ts"]
+    // `declare __GLOBAL__ {}` 语法，不是合法的 TS，别让 tsc 去解析它；
+    // `*.test.ts` 归 `bun test` 跑（`bun:test` 的类型不在主 typecheck 里）
+    "exclude": [
+        "node_modules",
+        "src/routes/charts/[id]/defs.d.ts",
+        "**/*.test.ts"
+    ]
 }

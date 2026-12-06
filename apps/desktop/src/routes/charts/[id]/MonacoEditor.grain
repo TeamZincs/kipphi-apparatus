@@ -49,6 +49,7 @@
     // 新按钮（`@kpa/ui`）：圆角 + 主题色，不再是 `.kpa-button` 那套白底
     import Button from "@kpa/ui/Button.grain";
     import { _ } from "#/i18n";
+    import { buildScriptTypes } from "./script-types";
 
     interface ScriptingContext {
         selectedNote: Note;
@@ -301,36 +302,19 @@ ctx.op(o => {
         }
     };
 
-    /*
-     * 去掉 `defs.d.ts` 的第一行（占位注释），再替换全局占位符。
+    /**
+     * 拼出当前事件类型对应的类型声明。
      *
-     * **不能写 `TYPES.slice(1)`** —— 那是去掉一个**字符**，不是一行，文件就
-     * 成了 `/ 占位注释…` 开头，TS 会当成未闭合的正则字面量（TS1161），
-     * 后面所有声明全部失效，脚本里 `ctx` / `Op` 全报红。
+     * 替换逻辑在 `script-types.ts` 里（带单测）—— 那段非常容易静默失效：
+     * `slice(1)` 去的是字符不是行、`replace` 只换第一个、模块名写错，
+     * 任何一个出错都不报构建错，只在用户打开编辑器时满屏红线。
      */
-    const TYPES_TEMPLATE = TYPES.split("\n")
-        .slice(1)
-        .join("\n")
-        // `replaceAll` 而不是 `replace`：占位符可能在注释里也出现，
-        // 只换第一个的话代码里那份会留在产物里
-        .replaceAll("__GLOBAL__", "global");
-    const getTypes = (eventsType: keyof typeof KP.EventType) => {
-        return TYPES_TEMPLATE
-            // `replaceAll`：`__ENS_T__` 在 `selectedNode` 和 `selectedNodes` 各出现一次，
-            // 只 `replace` 会剩一处没替换，TS 直接报「找不到 __ENS_T__」
-            .replaceAll(
-                "__ENS_T__",
-                eventsType === "text"
-                    ? "string"
-                : eventsType === "color"
-                    ? "RGB"
-                : "number"
-            )
-            .replaceAll(
-                "__NNLIST_SPECIFIED__",
-                notesEditor?.targetNNList ? "true" : "false"
-            )
-    }
+    const getTypes = (type: keyof typeof KP.EventType) =>
+        buildScriptTypes({
+            template: TYPES,
+            eventsType: type,
+            hasNNList: !!notesEditor?.targetNNList,
+        })
 
     /**
      * 把类型声明重新注入 Monaco。
