@@ -3,7 +3,7 @@ import { Player, AudioProcessor, Images, VideoFrameSource, setWasmPath } from "k
 import { EventSequenceEditors, NotesEditor, NotesEditorState } from "@kpa/canvas";
 import { route } from "@graints/runtime";
 import { getChartProject } from "#/background";
-import { setID, setOperationList, registerPageCleanup, releaseChartRefs } from "./store";
+import { setID, setOperationList, releaseChartRefs } from "./store";
 import { Chart, EventEndNode, EventStartNode, EventType, KPAError, Op as O, TC, type ExtendedEventTypeName } from "kipphi";
 
 import { _i18n } from "#/i18n";
@@ -1100,10 +1100,17 @@ function updateTip() {
 </script>
 
 <script onmount>
-    // grain 没有卸载钩子：注册时先收拾上一个；退回首页时由首页触发（见 `#/page-cleanup`）
-    registerPageCleanup(teardown);
     updateTip();
     boot();
+
+    /*
+     * 返回清理函数 —— `{#if}` / 路由卸载组件时跑。
+     *
+     * 之前是绕道 `registerPageCleanup`（只在"打开下一张谱面"时才触发，退回首页
+     * 什么都不释放）。grain 现在把 `<script onmount>` 的返回值当卸载钩子，
+     * 路由的 `dispose()` 会调它。
+     */
+    return teardown;
 </script>
 
 <main class="container">

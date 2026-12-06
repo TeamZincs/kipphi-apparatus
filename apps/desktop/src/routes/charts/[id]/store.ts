@@ -433,13 +433,7 @@ export function reflowAll() {
     }
 }
 
-/**
- * 谱面页的清理回调。
- *
- * 实现挪到了 `#/page-cleanup` —— 首页也要能触发它（从谱面退回首页时立刻释放），
- * 而首页不该为了这个来 import 谱面 store。这里只做转发，保持原有 import 路径可用。
- */
-export { registerPageCleanup, runPageCleanup } from '#/page-cleanup';
+
 
 /**
  * 断开模块级引用。
