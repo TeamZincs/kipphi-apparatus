@@ -173,6 +173,20 @@ export function describeBinding(binding: KeyBinding): string {
     return parts.join("+");
 }
 
+/**
+ * 三个主键的展示名（复制 / 粘贴 / 移动）。
+ *
+ * 提示文案要说出具体键名，而 mac 上是 Cmd + Option —— 不能在文案里写死
+ * `Ctrl`，所以由这里拼好再传进去。
+ */
+export function mainPasteKeys(): { copy: string; paste: string; cut: string } {
+    return {
+        copy: describeBinding(DEFAULT_HOTKEYS.copy),
+        paste: describeBinding(DEFAULT_HOTKEYS["paste.smart.keep"]),
+        cut: describeBinding(DEFAULT_HOTKEYS["paste.smart.cut"]),
+    };
+}
+
 /** 两个绑定是不是同一个（冲突检测用） */
 export function sameBinding(a: KeyBinding, b: KeyBinding): boolean {
     return (

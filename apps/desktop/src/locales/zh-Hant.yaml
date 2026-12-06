@@ -15,6 +15,19 @@ chartIndex:
   licenseDeclaration: 雖然本軟件使用 MIT 許可證，但作者不鼓勵、支持其付費再分發，請知悉。
   subscribe: 請收藏我們的網址：https://pgrfm.miraheze.org/！
 settings:
+  groupShortcuts: 快速鍵
+  hotkey_copy: 複製
+  hotkey_paste_smart_keep: 貼上（智慧）
+  hotkey_paste_smart_cut: 移動（智慧）
+  hotkey_paste_origin_keep: 貼上（保持原序列）
+  hotkey_paste_origin_cut: 移動（保持原序列）
+  hotkey_paste_current_keep: 貼上（聚合到當前序列）
+  hotkey_paste_current_cut: 移動（聚合到當前序列）
+  hotkeyPress: 按下新快速鍵…
+  hotkeyReset: 恢復預設
+  hotkeyResetAll: 全部恢復預設
+  hotkeyNeedModifier: 必須包含 Ctrl / Cmd / Alt —— 裸鍵會和畫布裡的單鍵操作搶
+  hotkeyConflict: 和「{action}」衝突
   playerSection: 播放器
   canvasSection: 畫布與時間
   language: 語言

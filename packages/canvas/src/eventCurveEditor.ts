@@ -43,6 +43,9 @@ import {
 } from "kipphi";
 import { SelectionManager } from "./selectionManager";
 import {
+    describeBinding,
+    DEFAULT_HOTKEYS,
+    mainPasteKeys,
     resolveHotkey,
     type HotkeyAction,
     type HotkeyOverrides,
@@ -1791,6 +1794,18 @@ export class EventSequenceEditors extends EventTarget {
         this.buffer.push(str);
     }
 
+    /**
+     * 把用户改过的键位下发给**所有子编辑器**。
+     *
+     * 键盘是每个子编辑器各自监听的（只有激活的那个会响应），所以覆盖项得
+     * 逐个写进它们的 `hotkeyOverrides`。
+     */
+    set hotkeyOverrides(overrides: HotkeyOverrides) {
+        for (const editor of this.editors) {
+            editor.hotkeyOverrides = overrides;
+        }
+    }
+
     /** 所有子编辑器（`addEventListenerForAll` 和重置 `timeOffset` 共用） */
     private get editors(): EventSequenceEditorBase[] {
         return [
@@ -2103,6 +2118,14 @@ export function pickValueGridSpan(
 
 export abstract class EventSequenceEditorBase extends EventTarget {
     targetLine: JudgeLine;
+
+    /**
+     * 用户在设置里改过的键位（只放覆盖项，其余走 `DEFAULT_HOTKEYS`）。
+     *
+     * 放在基类是因为 `EventSequenceEditors` 要把它下发给**所有**子编辑器，
+     * 而那个集合的类型是基类。
+     */
+    hotkeyOverrides: HotkeyOverrides = {};
 
     innerHeight: number;
     innerWidth: number;
@@ -3974,9 +3997,6 @@ export abstract class EventSequenceEditor<
     protected focusMagnifier(): void {}
     nodesSelection: Set<EventStartNode<VT>> = new Set();
 
-    /** 用户在设置里改过的键位（只放覆盖项，其余走 `DEFAULT_HOTKEYS`） */
-    hotkeyOverrides: HotkeyOverrides = {};
-
     /**
      * 拖动开始时的值快照（多选联动用）。
      *
@@ -4977,10 +4997,16 @@ export abstract class EventSequenceEditor<
 
         if (!clipboard || clipboard.size === 0) {
             // `Ctrl+X` 不是剪切，而是「粘贴后删源」；没东西可粘要讲清楚
-            this.notifyHotkey(
-                action.endsWith("cut") ? "paste.explainCut" : "paste.empty",
-                "info",
-            );
+            if (action.endsWith("cut")) {
+                const keys = mainPasteKeys();
+
+                this.notifyHotkey(
+                    messages.PASTE_EXPLAIN_CUT(keys.copy, keys.paste, keys.cut),
+                    "info",
+                );
+            } else {
+                this.notifyHotkey(messages.PASTE_EMPTY(), "info");
+            }
 
             return;
         }
@@ -4989,7 +5015,7 @@ export abstract class EventSequenceEditor<
 
         // 复制 → 删掉源 → 再粘：`paste()` 会因为 `!parentSeq` 静默返回
         if (nodes.some((node) => !node.parentSeq)) {
-            this.notifyHotkey("paste.sourceGone", "error");
+            this.notifyHotkey(messages.PASTE_SOURCE_GONE(), "error");
 
             return;
         }
@@ -5013,7 +5039,13 @@ export abstract class EventSequenceEditor<
              * 用户。等 canvas 弹窗做好之后，这里换成询问。
              */
             keepOriginal = false;
-            this.notifyHotkey("paste.smartFallback", "info");
+            this.notifyHotkey(
+                messages.PASTE_SMART_FALLBACK(
+                    describeBinding(DEFAULT_HOTKEYS["paste.origin.keep"]),
+                    describeBinding(DEFAULT_HOTKEYS["paste.current.keep"]),
+                ),
+                "info",
+            );
         }
 
         this.paste(deletesOriginal, keepOriginal);
@@ -5028,9 +5060,9 @@ export abstract class EventSequenceEditor<
      * 这里只发**消息 id**：文案归 i18n，canvas 包里不放中文字面量。派在
      * `parentEditorSet` 上，因为页面监听的是那个聚合对象，不是每个子编辑器。
      */
-    private notifyHotkey(messageId: string, level: "info" | "error"): void {
+    private notifyHotkey(message: string, level: "info" | "error"): void {
         this.parentEditorSet.dispatchEvent(
-            Object.assign(new Event("notify"), { messageId, level }),
+            Object.assign(new Event("notify"), { message, level }),
         );
     }
 

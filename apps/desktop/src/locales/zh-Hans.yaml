@@ -22,6 +22,18 @@ settings:
   groupEditor: 编辑器
   groupCanvas: 画布
   groupShortcuts: 快捷键
+  hotkey_copy: 复制
+  hotkey_paste_smart_keep: 粘贴（智能）
+  hotkey_paste_smart_cut: 移动（智能）
+  hotkey_paste_origin_keep: 粘贴（保持原序列）
+  hotkey_paste_origin_cut: 移动（保持原序列）
+  hotkey_paste_current_keep: 粘贴（聚合到当前序列）
+  hotkey_paste_current_cut: 移动（聚合到当前序列）
+  hotkeyPress: 按下新快捷键…
+  hotkeyReset: 恢复默认
+  hotkeyResetAll: 全部恢复默认
+  hotkeyNeedModifier: 必须包含 Ctrl / Cmd / Alt —— 裸键会和画布里的单键操作抢
+  hotkeyConflict: 和「{action}」冲突
   playerHeightHint: 控制渲染分辨率（画布高度，宽度按宽高比自动算）
   pickFile: 选择文件
   openFolder: 打开文件夹

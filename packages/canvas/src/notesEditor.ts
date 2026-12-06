@@ -29,10 +29,14 @@ import {
 } from "kipphi-player";
 import { SelectionManager } from "./selectionManager";
 import {
+    describeBinding,
+    DEFAULT_HOTKEYS,
+    mainPasteKeys,
     resolveHotkey,
     type HotkeyAction,
     type HotkeyOverrides,
 } from "./keybindings";
+import { messages } from "./messages";
 import {
     computeAttach,
     getCanvasCoordFromEvent,
@@ -3035,10 +3039,16 @@ export class NotesEditor extends EventTarget {
              * 删源」，没有东西可粘就什么也做不了。用户按 X 的预期是剪切，
              * 不讲清楚会以为坏了。
              */
-            this.notify(
-                action.endsWith("cut") ? "paste.explainCut" : "paste.empty",
-                "info",
-            );
+            if (action.endsWith("cut")) {
+                const keys = mainPasteKeys();
+
+                this.notify(
+                    messages.PASTE_EXPLAIN_CUT(keys.copy, keys.paste, keys.cut),
+                    "info",
+                );
+            } else {
+                this.notify(messages.PASTE_EMPTY(), "info");
+            }
 
             return;
         }
@@ -3047,7 +3057,7 @@ export class NotesEditor extends EventTarget {
 
         // 复制 → 删掉源 → 再粘：`paste()` 会因为 `!parentNode` 静默返回
         if (notes.some((note) => !note.parentNode)) {
-            this.notify("paste.sourceGone", "error");
+            this.notify(messages.PASTE_SOURCE_GONE(), "error");
 
             return;
         }
@@ -3075,7 +3085,13 @@ export class NotesEditor extends EventTarget {
              * 用户。等 canvas 弹窗做好之后，这里换成询问。
              */
             keepOriginal = false;
-            this.notify("paste.smartFallback", "info");
+            this.notify(
+                messages.PASTE_SMART_FALLBACK(
+                    describeBinding(DEFAULT_HOTKEYS["paste.origin.keep"]),
+                    describeBinding(DEFAULT_HOTKEYS["paste.current.keep"]),
+                ),
+                "info",
+            );
         }
 
         this.paste(deletesOriginal, keepOriginal);
@@ -3084,12 +3100,12 @@ export class NotesEditor extends EventTarget {
     /**
      * 往页面派一条提示。
      *
-     * 画布自己弹不了 toast（那是 app 层的事），只发**消息 id** —— 文案归
-     * i18n，canvas 包里不放中文字面量。
+     * 画布自己弹不了 toast（那是 app 层的事）。文本已经在 `messages` 里按
+     * 当前语言取好了，页面拿到直接显示。
      */
-    private notify(messageId: string, level: "info" | "error"): void {
+    private notify(message: string, level: "info" | "error"): void {
         this.dispatchEvent(
-            Object.assign(new Event("notify"), { messageId, level }),
+            Object.assign(new Event("notify"), { message, level }),
         );
     }
 

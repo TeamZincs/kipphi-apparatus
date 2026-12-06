@@ -6,6 +6,8 @@
  * 所以直接落成普通对象 + localStorage 即可。
  */
 
+import type { KeyBinding } from '@kpa/canvas/keybindings';
+
 function readFlag(key: string) {
     return !!localStorage.getItem(key);
 }
@@ -95,5 +97,32 @@ export const KPASettings = {
     },
     set renderingOffset(value: number) {
         localStorage.setItem('renderingOffset', value.toString());
+    },
+
+    /**
+     * 用户改过的键位（只存**和默认值不同**的项）。
+     *
+     * 存增量而不是整份：以后新增动作、或者调整某个默认键位，老用户的配置
+     * 不会被冻结在旧默认值上。
+     *
+     * 解析失败就当没改过 —— 一条坏记录不该让编辑器起不来。
+     */
+    get keybindings(): Partial<Record<string, KeyBinding>> {
+        try {
+            const raw = localStorage.getItem('keybindings');
+
+            if (!raw) return {};
+
+            const parsed: unknown = JSON.parse(raw);
+
+            return parsed && typeof parsed === 'object'
+                ? (parsed as Partial<Record<string, KeyBinding>>)
+                : {};
+        } catch {
+            return {};
+        }
+    },
+    set keybindings(value: Partial<Record<string, KeyBinding>>) {
+        localStorage.setItem('keybindings', JSON.stringify(value));
     }
 };

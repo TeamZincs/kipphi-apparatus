@@ -14,6 +14,7 @@
         "./bezierEditor": "./src/bezierEditor.ts",
         "./selectionManager": "./src/selectionManager.ts",
         "./coordinate": "./src/coordinate.ts",
+        "./keybindings": "./src/keybindings.ts",
         "./util": "./src/util.ts"
     },
     "dependencies": {

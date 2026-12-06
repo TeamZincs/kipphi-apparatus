@@ -667,6 +667,28 @@ async function boot() {
     );
     eventSequenceEditors.changeTarget({ judgeLine: chart.judgeLines[0] });
     eventSequenceEditors.wheelReversed = KPASettings.useRpeWheel;
+
+    /*
+     * 画布派来的提示（复制粘贴的键位反馈）。
+     *
+     * 文本已经在 canvas 的 `messages` 表里按当前语言取好了，这里只负责显示 ——
+     * 画布自己弹不了 toast。
+     */
+    const onEditorNotify = (event: Event) => {
+        const detail = event as Event & {
+            message?: string;
+            level?: "info" | "error";
+        };
+
+        if (detail.message) notify(detail.message, detail.level ?? "info");
+    };
+
+    notesEditor.addEventListener("notify", onEditorNotify);
+    eventSequenceEditors.addEventListener("notify", onEditorNotify);
+
+    // 用户在设置页改过的键位（只放覆盖项，没改的走默认表）
+    notesEditor.hotkeyOverrides = KPASettings.keybindings;
+    eventSequenceEditors.hotkeyOverrides = KPASettings.keybindings;
     // 编辑器滑时间 → 播放器 seek（和移动端同一套）
     const onTimeScroll = (event: Event) => {
         const delta = (event as Event & { deltaBeats?: number }).deltaBeats ?? 0;
