@@ -50,6 +50,15 @@
     import Button from "@kpa/ui/Button.grain";
     import { _ } from "#/i18n";
 
+    /**
+     * 侧栏现在是不是停在这一页。
+     *
+     * 编辑器本身常驻（Monaco 的 model 是单例，卸载重建会撞 "model already
+     * exists"），但**类型声明按需刷新** —— 切过来时重新注入一遍，保证
+     * `selectedNode` 的类型跟着当前事件类型走。
+     */
+    let { active = false } = $props<{ active?: boolean }>();
+
     interface ScriptingContext {
         selectedNote: Note;
         selectedNotes: Set<Note>;
@@ -59,6 +68,17 @@
         chart: Chart;
         operationList: Op.OperationList;
         op(fn: (o: Op.ez.ToOperable) => void): void;
+
+        /**
+         * 往面板下方输出一行日志。
+         *
+         * 参数按「能看懂」优先处理：字符串原样，其它 `JSON.stringify`（对象 /
+         * 数组），`undefined` / 循环引用这类 stringify 会抛的就退回 `String()`。
+         *
+         * 加这个是因为脚本里没法用 `console.log` —— 那个输出在 DevTools，
+         * 用户在自己的制谱器里根本看不到。
+         */
+        log(...values: unknown[]): void;
     }
 
     let messages = $state([] as { text: string; type: "error" | "info" }[]);
@@ -78,6 +98,31 @@
 
     function logInfo(info: string) {
         messages = [...messages, { text: info, type: "info" }];
+    }
+
+    /**
+     * 把一个值转成日志里显示的一行。
+     *
+     * 字符串原样，其它尽力 `JSON.stringify`；抛错（循环引用）或者结果是
+     * `undefined`（`undefined` / 函数 / Symbol）就退回 `String()`。
+     */
+    function formatLogValue(value: unknown): string {
+        if (typeof value === "string") return value;
+
+        try {
+            const json = JSON.stringify(value);
+
+            if (json !== undefined) return json;
+        } catch {
+            // 循环引用之类，交给 String()
+        }
+
+        return String(value);
+    }
+
+    /** `ctx.log(...)` 的实现：多个参数用空格连起来，和 `console.log` 一致 */
+    function pushLog(...values: unknown[]): void {
+        logInfo(values.map(formatLogValue).join(" "));
     }
 
     function execute(code: string) {
@@ -106,7 +151,9 @@ return ${code}
                     operation.updatesEditor = true;
                     operation.comboDelta = NaN;
                     operationList.do(operation);
-                }
+                },
+                // 脚本里直接 `ctx.log(...)`，输出到面板下方的消息区
+                log: pushLog
             } satisfies ScriptingContext);
         } catch (e) {
             logError(e as Error);
@@ -130,7 +177,17 @@ return ${code}
 
 
     let editorContainer: HTMLElement;
-    const defaultVal = 'ctx.op(o => {\n    \n})';
+    /*
+     * 默认脚本：把最常用的两件事各演示一遍 —— `ctx.log` 输出、
+     * `ctx.op` 提交一批可撤销的改动。
+     */
+    const defaultVal = `// Ctrl+Enter 或点下方「运行」
+ctx.log("判定线", ctx.selectedLine.name, "共", ctx.chart.judgeLines.length, "条");
+
+ctx.op(o => {
+    
+});
+`;
     let scriptSelect: HTMLSelectElement;
 
     /*
@@ -264,6 +321,37 @@ return ${code}
             : "number"
         ).replace("__NNLIST_SPECIFIED__", notesEditor?.targetNNList ? "true" : "false")
     }
+
+    /**
+     * 把类型声明重新注入 Monaco。
+     *
+     * 同一个 URI 重复 `addExtraLib` 是**覆盖**而不是追加，所以切多少次都不会
+     * 堆积，只会换掉上一份。
+     */
+    function applyTypes(): void {
+        M.typescript.javascriptDefaults.addExtraLib(
+            getTypes(eventsType.get()),
+            "file:///index.d.ts"
+        );
+    }
+
+    /*
+     * 切到脚本页时刷新一次类型。
+     *
+     * `get` 里读 `active`（prop），它一变这里就跑一次。`applyTypes` 是普通
+     * 函数调用，里面的 `eventsType.get()` **不算依赖** —— 编译器只静态收集
+     * `get` 函数体里直接出现的标识符。
+     *
+     * 于是行为就是「切过来同步一次，切走后在别处改事件类型不实时刷新」。
+     * 这正是想要的：实时刷新会让 Monaco 的诊断在用户打字时反复重算。
+     */
+    const _typesSync = $node({
+        get: () => {
+            if (active) applyTypes();
+
+            return active;
+        },
+    });
     /*
      * 幂等：先查再建。
      *
@@ -322,7 +410,15 @@ return ${code}
         
         
         M.typescript.javascriptDefaults.addExtraLib(KIPPHI_TYPES, "file:///kipphi.d.ts");
-        M.typescript.javascriptDefaults.addExtraLib(getTypes(eventsType.get()), "file:///index.d.ts");
+
+        // 首次注入类型；之后切到这一页时由 `_typesSync` 再补一遍
+        applyTypes();
+
+        // Ctrl/Cmd + Enter 直接跑，不用去点下面的按钮
+        editor.addCommand(
+            M.KeyMod.CtrlCmd | M.KeyCode.Enter,
+            () => execute(model.getValue())
+        );
         
         (M as typeof import("monaco-editor")).typescript.javascriptDefaults.setCompilerOptions({
             target: M.typescript.ScriptTarget.ES2020,
@@ -450,6 +546,10 @@ return ${code}
   row-gap: 0.2vh;
   background-color: #ddd;
   color: #1a1b1c;
+  /* 脚本可能一口气打几十行，不能让它把编辑器挤没 */
+  max-height: 28vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .messages .message {
   white-space: pre-wrap;

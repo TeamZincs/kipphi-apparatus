@@ -65,5 +65,17 @@ declare __GLOBAL__ {
         operationList: KPNS.Op.OperationList;
 
         op(fn: (operable: KPNS.Op.ez.ToOperable) => void): void;
+
+        /**
+         * 往面板下方输出一行日志。
+         *
+         * 脚本里没法用 `console.log` —— 那个输出在 DevTools 里，用户看不见。
+         * 多个参数用空格连起来，字符串原样、其它走 `JSON.stringify`。
+         *
+         * ```js
+         * ctx.log("当前判定线", ctx.selectedLine.name, ctx.chart.judgeLines.length);
+         * ```
+         */
+        log(...values: unknown[]): void;
     }
 }

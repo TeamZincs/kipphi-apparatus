@@ -39,7 +39,7 @@ import NoteSheet from "./NoteSheet.grain";
 import EventSheet from "./EventSheet.grain";
 import MultiNoteSheet from "./MultiNoteSheet.grain";
 import MultiNodeSheet from "./MultiNodeSheet.grain";
-import MonacoEdtior from "./MonacoEdtior.grain";
+import MonacoEditor from "./MonacoEditor.grain";
 
 import { KPASettings } from "#/settings";
 import { notify } from "#/notify";
@@ -1400,7 +1400,13 @@ updateTip();
                     class="padded script-pane"
                     style="display: {activeSecondarySidebarValue === SecondarySidebar.SCRIPT ? 'flex' : 'none'}"
                 >
-                    <MonacoEdtior></MonacoEdtior>
+                    <!--
+                        `active`：切到脚本页时刷新一遍类型声明。编辑器本身常驻，
+                        只有这个标志变化时才会重新 `addExtraLib`。
+                    -->
+                    <MonacoEditor
+                        active={activeSecondarySidebarValue === SecondarySidebar.SCRIPT}
+                    ></MonacoEditor>
                 </div>
             {/if}
             </div>

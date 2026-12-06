@@ -266,7 +266,9 @@
 - 侧栏「脚本」页；编辑器下方一行：下拉框（已保存的脚本）+ 名称输入 + 保存 / 删除
 - **即用即走**：下拉框第一项「未保存的脚本」，不起名字也能直接写、直接跑
 - 持久化：`localStorage`（`kpa.userScripts` / `kpa.userScriptActive`），**跟着整个制谱器走**（不跟谱面）
-- 执行：**直接 `new Function`**（不做沙箱限制）
+- 执行：**直接 `new Function`**（不做沙箱限制）；Ctrl/Cmd + Enter 也能跑
+- `ctx.log(...)` 输出到面板下方消息区（脚本里没法用 `console.log`，那在 DevTools 里）
+- 类型声明只在**切到脚本页时**重新注入（`active` prop + `$node`），避免打字时反复重算诊断
 - Monaco **从 `esm.sh` 当场拉取**，**不进构建产物** —— 太重，且不是所有人都用
 - dev 走本地 `monaco-editor`（`vite.config.mts` 的 `monaco-runtime` alias）
 - 缓存：先交给 esm.sh 的 Cache-Control，自己不做 ServiceWorker / IndexedDB
