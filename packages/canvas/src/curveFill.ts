@@ -48,6 +48,8 @@ export interface CurveFillInput {
     startX: number;
     endX: number;
     evaluator: CurveFillEvaluator;
+    /** hold 的长度（拍）。非 hold 类型忽略；默认 1 拍 */
+    holdBeats?: number;
 }
 
 export interface CurveSample {
@@ -203,12 +205,22 @@ export function buildCurveFill(
     const samples = sampleCurve(input);
     const notes: Note[] = [];
     const operations: Op.Operation[] = [];
+    /*
+     * hold 必须有长度，而且不能塞进普通 NNList —— kipphi 的
+     * `JudgeLine.getNode()` 会按 `note.type === NoteType.hold` 自动选 HNList
+     * （`src/judgeline.ts:769`），`MultiNoteAddOperation` 内部走的就是那条路。
+     * 所以这里只要保证 `type` 正确、`endTime` 非空即可。
+     */
+    const holdBeats =
+        input.holdBeats !== undefined && input.holdBeats > 0
+            ? input.holdBeats
+            : 1;
 
     for (const sample of samples) {
         const startTime: KP.TimeT = [sample.beat, 0, 1];
         const endTime: KP.TimeT =
             context.noteType === NoteType.hold
-                ? [sample.beat + 1, 0, 1]
+                ? [sample.beat + holdBeats, 0, 1]
                 : [...startTime];
 
         const note = Note.fromKPAJSON(

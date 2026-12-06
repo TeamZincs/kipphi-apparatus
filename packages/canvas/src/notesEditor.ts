@@ -1622,6 +1622,8 @@ export class NotesEditor extends EventTarget {
     private pasteGhosts: {
         type: NoteType;
         time: TimeT;
+        /** hold 才有：结束时间，用来画那条 HOLD_BODY */
+        endTime?: TimeT;
         positionX: number;
     }[] = [];
 
@@ -1635,6 +1637,8 @@ export class NotesEditor extends EventTarget {
     curveFillGhosts: {
         type: NoteType;
         time: TimeT;
+        /** hold 才有：结束时间 */
+        endTime?: TimeT;
         positionX: number;
     }[] = [];
 
@@ -1642,14 +1646,21 @@ export class NotesEditor extends EventTarget {
      * 设置曲线填充的 ghost 预览，并重画一帧。
      *
      * 时间用拍直接构造 `TimeT`（`[beat, 0, 1]` 即整拍），X 已经是编辑器坐标。
+     *
+     * hold 必须有长度（`holdBeats`），否则 HOLD_BODY 画不出来 —— 和真正
+     * 放置时 `buildCurveFill()` 用同一个长度，预览和结果才一致。
      */
     setCurveFillPreview(
         samples: { beat: number; x: number }[],
         type: NoteType,
+        holdBeats = 1,
     ): void {
         this.curveFillGhosts = samples.map((sample) => ({
             type,
             time: [sample.beat, 0, 1] as TimeT,
+            ...(type === NoteType.hold
+                ? { endTime: [sample.beat + holdBeats, 0, 1] as TimeT }
+                : {}),
             positionX: sample.x,
         }));
         this.draw(this.lastBeats);
@@ -1681,6 +1692,10 @@ export class NotesEditor extends EventTarget {
         this.pasteGhosts = notes.map((note) => ({
             type: note.type,
             time: TC.add(note.startTime, offset),
+            // hold 要带上结束时间，预览才有那条 HOLD_BODY
+            ...(note.type === NoteType.hold
+                ? { endTime: TC.add(note.endTime, offset) }
+                : {}),
             positionX: note.positionX,
         }));
     }
@@ -1864,6 +1879,30 @@ export class NotesEditor extends EventTarget {
                 const { x, y } = new Coordinate(ghost.positionX, start).mul(
                     this.matrix,
                 );
+
+                /*
+                 * hold 要先画 HOLD_BODY（算法和 `drawGhosts` 一致）：
+                 * 它是从**头**延伸到**尾**的一整条，画在贴图后面当背景。
+                 * ghost 没带 endTime 就退化成零长度，不会画。
+                 */
+                if (
+                    ghost.type === NoteType.hold &&
+                    ghost.endTime !== undefined
+                ) {
+                    const end =
+                        TC.toBeats(ghost.endTime) - this.matrixBeats;
+
+                    this.context.drawImage(
+                        this.respack.HOLD_BODY,
+                        x - width / 2,
+                        -end * this.timeRatio,
+                        width,
+                        Math.max(
+                            (end - start) * this.timeRatio - height / 2,
+                            0,
+                        ),
+                    );
+                }
 
                 this.context.drawImage(
                     this.respack.getNoteFromType(ghost.type),

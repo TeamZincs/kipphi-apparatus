@@ -51,6 +51,7 @@
     let startBeatRaw = $state("0");
     let endBeatRaw = $state("4");
     let stepRaw = $state("1");
+    let holdBeatsRaw = $state("1");
     let evalKind = $state(0);
     let easingName = $state(EASING_NAMES[0] ?? "linear");
     let expression = $state("startX + fillCurve(val) * (endX - startX)");
@@ -107,6 +108,7 @@
                     startX: num(startXRaw, 0),
                     endX: num(endXRaw, 1),
                     evaluator,
+                    holdBeats: num(holdBeatsRaw, 1),
                 }),
             };
             } catch (error) {
@@ -133,6 +135,7 @@
                 notesEditor.setCurveFillPreview(
                     preview.samples,
                     noteType as NoteType,
+                    num(holdBeatsRaw, 1),
                 );
             } else {
                 notesEditor.clearCurveFillPreview();
@@ -172,6 +175,7 @@
                     startX: num(startXRaw, 0),
                     endX: num(endXRaw, 1),
                     evaluator,
+                    holdBeats: num(holdBeatsRaw, 1),
                 },
                 {
                     chart: operationList.chart,
@@ -247,6 +251,12 @@
             <span>步长（拍）</span>
             <NumField bind:value={stepRaw} step="0.25" />
         </label>
+        {#if noteType === NoteType.hold}
+            <label class="field">
+                <span>Hold 长度（拍）</span>
+                <NumField bind:value={holdBeatsRaw} step="0.25" />
+            </label>
+        {/if}
     </div>
 
     <div class="field">
