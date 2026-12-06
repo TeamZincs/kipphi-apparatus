@@ -3598,61 +3598,77 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 const endY = (segEnd + base - beats) * timeRatio - yZero;
 
                 /*
-                 * 两个值标签都**夹在画布可见范围内**。
+                 * 两个值标签都**夹在画布可见范围内**，但只对**和可见区相交**的段生效。
                  *
-                 * 不能用 `nodeBeats < from` 判断：`from` / `to` 是按
-                 * `timeSpan * (0.5 + timeBasis)` 算出来的**数据窗口**，比真正可见的
-                 * 范围（`timeSpan * (0.5 - timeBasis)`）两边各多出
-                 * `timeSpan * timeBasis`。`timeBasis` 非 0 时，段头要滚出可见区一整个
-                 * span 左右 `nodeBeats < from` 才成立 —— 表现就是「超出去了好多之后
-                 * 才开始显示」。
+                 * 1) 为什么不用 `nodeBeats < from`：`from` / `to` 是按
+                 *    `timeSpan * (0.5 + timeBasis)` 算出来的**数据窗口**，比真正可见的
+                 *    范围（`timeSpan * (0.5 - timeBasis)`）两边各多出
+                 *    `timeSpan * timeBasis`。`timeBasis` 非 0 时段头要滚出可见区一整个
+                 *    span 左右条件才成立 —— 表现是「超出去了好多之后才开始显示」。
                  *
-                 * 直接拿算好的 y 和画布上下沿取 min / max，和 `timeBasis` 无关：
-                 * 端在可见区内就贴着端画，跑出去就停在边沿。
+                 * 2) 为什么还要判相交：同一序列里可能有好几段**整体在画布下方**，
+                 *    如果都做夹取，它们的开始值会全部停在底边同一个位置叠成一坨。
+                 *    一条都看不见的段，本来就不该画标签。
                  */
-                const startLabelY = Math.min(-startY, this.innerHeight / 2);
-                const endLabelY = Math.max(-endY, -this.innerHeight / 2);
+                const viewTop = -this.innerHeight / 2;
+                const viewBottom = this.innerHeight / 2;
+                // 段占据 y ∈ [-endY, -startY]（时间向上递增，end 在上）
+                const segAboveView = -startY < viewTop;
+                const segBelowView = -endY > viewBottom;
+                const segInView = !segAboveView && !segBelowView;
+
+                const startLabelY = Math.min(-startY, viewBottom);
+                const endLabelY = Math.max(-endY, viewTop);
 
                 if (endNode.type === NodeType.TAIL) {
-                    context.fillStyle = "#3467";
+                    if (segInView) {
+                        context.fillStyle = "#3467";
+                        context.fillRect(
+                            offset - sequenceWidth / 2,
+                            -endY,
+                            sequenceWidth,
+                            Math.max(endY - startY, 0),
+                        );
+                        context.fillStyle = "#DDD";
+                        context.textBaseline = "bottom";
+                        context.fillText(
+                            display(startNode.value),
+                            offset,
+                            startLabelY,
+                        );
+                    }
+                    break;
+                }
+
+                if (segInView) {
+                    if (eq(startNode.value, endNode.value)) {
+                        context.fillStyle = "#34A7";
+                    } else {
+                        const gradient = context.createLinearGradient(
+                            0,
+                            -startY,
+                            0,
+                            -endY,
+                        );
+                        gradient.addColorStop(1, "#F427");
+                        gradient.addColorStop(0, "#6CF7");
+                        context.fillStyle = gradient;
+                    }
                     context.fillRect(
                         offset - sequenceWidth / 2,
                         -endY,
                         sequenceWidth,
-                        Math.max(endY - startY, 0),
+                        endY - startY,
                     );
+
                     context.fillStyle = "#DDD";
+                    // 开始值向上长、结束值向下长，各自贴在自己的端上（跑出去就停在边沿）
                     context.textBaseline = "bottom";
                     context.fillText(display(startNode.value), offset, startLabelY);
-                    break;
+                    context.textBaseline = "top";
+                    context.fillText(display(endNode.value), offset, endLabelY);
                 }
 
-                if (eq(startNode.value, endNode.value)) {
-                    context.fillStyle = "#34A7";
-                } else {
-                    const gradient = context.createLinearGradient(
-                        0,
-                        -startY,
-                        0,
-                        -endY,
-                    );
-                    gradient.addColorStop(1, "#F427");
-                    gradient.addColorStop(0, "#6CF7");
-                    context.fillStyle = gradient;
-                }
-                context.fillRect(
-                    offset - sequenceWidth / 2,
-                    -endY,
-                    sequenceWidth,
-                    endY - startY,
-                );
-
-                context.fillStyle = "#DDD";
-                // 开始值向上长、结束值向下长，各自贴在自己的端上（跑出去就停在边沿）
-                context.textBaseline = "bottom";
-                context.fillText(display(startNode.value), offset, startLabelY);
-                context.textBaseline = "top";
-                context.fillText(display(endNode.value), offset, endLabelY);
                 startNode = endNode.next;
             }
         }
