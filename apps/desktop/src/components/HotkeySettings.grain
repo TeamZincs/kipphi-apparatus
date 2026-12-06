@@ -1,0 +1,320 @@
+<script>
+    /*
+     * 快捷键配置。
+     *
+     * 抽成组件是因为有两处入口：全局设置页、以及谱面侧栏的「常规」面板底部。
+     * 两边渲染同一份数据（`KPASettings.keybindings`），改哪边都一样。
+     */
+    import {
+        bindingFromEvent,
+        DEFAULT_HOTKEYS,
+        describeBinding,
+        sameBinding,
+        type HotkeyAction,
+        type KeyBinding,
+    } from "@kpa/canvas/keybindings";
+    import { _ } from "#/i18n";
+    import { KPASettings } from "#/settings";
+
+    /** 可改的动作，按「源 × 落点」的矩阵排，比字母序好读 */
+    const HOTKEY_ORDER: HotkeyAction[] = [
+        "copy",
+        "paste.smart.keep",
+        "paste.smart.cut",
+        "paste.origin.keep",
+        "paste.origin.cut",
+        "paste.current.keep",
+        "paste.current.cut",
+    ];
+
+    /**
+     * 固定键位（只展示，不可改）。
+     *
+     * 它们都是**裸键**或**鼠标动作**：
+     *
+     * - `Space` / `Tab` / `R` / `Q` `W` `E`：画布里的单键，做成可绑定就得允许
+     *   裸键，而裸键正是这次要消灭的东西（`V` 被误触的那个问题会回来）
+     * - `Ctrl`：按住型修饰，不是一次按键
+     * - 滚轮 / `Ctrl`+滚轮：鼠标动作，和键盘绑定不是一个维度
+     */
+    const FIXED_HOTKEYS: [string, string][] = [
+        ["Space", "settings.hotkeys.playpause"],
+        ["Q / W / E", "settings.hotkeys.placeNote"],
+        ["R", "settings.hotkeys.placeNode"],
+        ["Tab / Shift + Tab", "settings.hotkeys.switchSeq"],
+        ["Ctrl", "settings.hotkeys.toLines"],
+        [_("general.wheel"), "settings.hotkeys.scrollTime"],
+        ["Ctrl + " + _("general.wheel"), "settings.hotkeys.switchLine"],
+    ];
+
+    /** 正在等用户按键的动作；`null` = 没在捕获 */
+    let capturing = $state<HotkeyAction | null>(null);
+    /** 捕获过程的提示（必须带修饰键 / 和谁冲突） */
+    let hotkeyError = $state("");
+    /** 当前覆盖项，和 `KPASettings.keybindings` 同步 */
+    let hotkeyOverrides = $state<Partial<Record<HotkeyAction, KeyBinding>>>(
+        KPASettings.keybindings as Partial<Record<HotkeyAction, KeyBinding>>,
+    );
+
+    /*
+     * `$state` 的赋值一律包成同步函数。
+     *
+     * 它们都在 `window.addEventListener` 的回调里跑 —— 那是传给**外部** API 的
+     * 箭头函数，编译器不保证把赋值改写成带刷新的形式（CodeField 栽过）。
+     */
+    function setCapturing(value: HotkeyAction | null): void {
+        capturing = value;
+    }
+
+    function setHotkeyError(value: string): void {
+        hotkeyError = value;
+    }
+
+    function setHotkeyOverrides(
+        value: Partial<Record<HotkeyAction, KeyBinding>>,
+    ): void {
+        hotkeyOverrides = value;
+        KPASettings.keybindings = value;
+    }
+
+    /** 某个动作当前生效的绑定 */
+    function bindingOf(action: HotkeyAction): KeyBinding {
+        return hotkeyOverrides[action] ?? DEFAULT_HOTKEYS[action];
+    }
+
+    function labelOf(action: HotkeyAction): string {
+        return _(`settings.hotkey_${action.replace(/\./g, "_")}`);
+    }
+
+    function startCapture(action: HotkeyAction): void {
+        setHotkeyError("");
+        setCapturing(action);
+    }
+
+    /** 恢复单个动作的默认值 */
+    function resetBinding(action: HotkeyAction): void {
+        const next = { ...hotkeyOverrides };
+
+        delete next[action];
+        setHotkeyOverrides(next);
+    }
+
+    function resetAll(): void {
+        setHotkeyOverrides({});
+    }
+
+    /** 捕获阶段的键盘处理 */
+    function onCaptureKeydown(event: KeyboardEvent): void {
+        if (!capturing) return;
+
+        // 画布也监听 window keydown，别让它同时吃掉这一下
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (event.key === "Escape") {
+            setCapturing(null);
+            setHotkeyError("");
+
+            return;
+        }
+
+        const binding = bindingFromEvent(event);
+
+        // 只按了修饰键，继续等
+        if (!binding) return;
+
+        /*
+         * 必须带修饰键。裸键在画布里遍地都是（`q`/`w`/`e`/`r`/`d`/`a`/`Tab`），
+         * 允许裸键就会互相抢 —— 那正是这次重构要消灭的问题。
+         */
+        if (!binding.mod && !binding.alt && !binding.shift) {
+            setHotkeyError(_("settings.hotkeyNeedModifier"));
+
+            return;
+        }
+
+        const action = capturing;
+        const clash = HOTKEY_ORDER.find(
+            (other) =>
+                other !== action && sameBinding(bindingOf(other), binding),
+        );
+
+        if (clash) {
+            setHotkeyError(
+                _("settings.hotkeyConflict", {
+                    values: { action: labelOf(clash) },
+                }),
+            );
+
+            return;
+        }
+
+        setHotkeyOverrides({ ...hotkeyOverrides, [action]: binding });
+        setCapturing(null);
+        setHotkeyError("");
+    }
+</script>
+
+<script onmount>
+    /*
+     * `capture: true`：抢在画布的 window 监听之前。
+     *
+     * 用 `onmount` 的返回值注销 —— grain 的清理原语，HMR 时不会叠监听。
+     */
+    window.addEventListener("keydown", onCaptureKeydown, true);
+
+    return () => window.removeEventListener("keydown", onCaptureKeydown, true);
+</script>
+
+<div class="hotkeys">
+    {#for action of HOTKEY_ORDER with key = action}
+        <div class="row">
+            <span>{labelOf(action)}</span>
+            <span class="cell">
+                <button
+                    class="key {capturing === action ? 'capturing' : ''}"
+                    onclick={() => startCapture(action)}
+                >{capturing === action
+                        ? _("settings.hotkeyPress")
+                        : describeBinding(bindingOf(action))}</button>
+                {#if hotkeyOverrides[action]}
+                    <button class="reset" onclick={() => resetBinding(action)}
+                        >{_("settings.hotkeyReset")}</button
+                    >
+                {/if}
+            </span>
+        </div>
+    {/for}
+
+    {#if hotkeyError}
+        <p class="error">{hotkeyError}</p>
+    {/if}
+
+    <div class="row">
+        <span></span>
+        <button class="reset all" onclick={resetAll}
+            >{_("settings.hotkeyResetAll")}</button
+        >
+    </div>
+
+    <!-- 固定键位：只展示，不能改（原因见 script 里的注释） -->
+    <div class="fixed">
+        <span class="fixed-title">{_("settings.hotkeyFixed")}</span>
+        <dl class="fixed-list">
+            {#for [keys, description] of FIXED_HOTKEYS with key = keys}
+                <dt>{keys}</dt>
+                <dd>{_(description)}</dd>
+            {/for}
+        </dl>
+    </div>
+</div>
+
+<style>
+    .hotkeys {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 16px;
+        min-height: 46px;
+        padding: 4px 0;
+        font-size: 13px;
+    }
+
+    .row + .row {
+        border-top: 1px solid var(--border, #3e3e3e);
+    }
+
+    .cell {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    /* 键位本身就是一个按钮：点一下进入「按下新快捷键」 */
+    .key {
+        min-width: 12em;
+        padding: 5px 12px;
+        border: 1px solid var(--border-strong, #4a4a4a);
+        border-radius: 7px;
+        background: var(--surface, #2f2f2f);
+        color: var(--text, #dcdcdc);
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 12px;
+        text-align: center;
+        cursor: pointer;
+    }
+
+    .key:hover {
+        border-color: #6a6a6a;
+    }
+
+    /* 捕获中：高亮，提示「正在听你按键」 */
+    .key.capturing {
+        border-color: var(--accent, #4c8dff);
+        color: var(--accent, #4c8dff);
+    }
+
+    .reset {
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--text-dim, #7a7a7a);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+    }
+
+    .reset:hover {
+        color: var(--accent, #4c8dff);
+        text-decoration: underline;
+    }
+
+    .reset.all {
+        justify-self: end;
+        font-size: 12px;
+    }
+
+    .error {
+        margin: 6px 0 0;
+        color: #e5484d;
+        font-size: 12px;
+    }
+
+    /* ===== 固定键位 ===== */
+
+    .fixed {
+        margin-top: 18px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border, #3e3e3e);
+    }
+
+    .fixed-title {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--text-dim, #8e8e8e);
+        font-size: 12px;
+    }
+
+    .fixed-list {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 4px 16px;
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-dim, #9a9a9a);
+    }
+
+    .fixed-list dt {
+        font-family: ui-monospace, Consolas, monospace;
+        color: var(--text, #dcdcdc);
+    }
+
+    .fixed-list dd {
+        margin: 0;
+    }
+</style>

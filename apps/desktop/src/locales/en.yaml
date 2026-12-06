@@ -28,6 +28,7 @@ settings:
   hotkeyResetAll: Reset all
   hotkeyNeedModifier: Must include Ctrl / Cmd / Alt — bare keys collide with the canvas singles
   hotkeyConflict: Conflicts with "{action}"
+  hotkeyFixed: Fixed shortcuts (not remappable)
   playerSection: Player
   canvasSection: Canvas & Timing
   language: Language

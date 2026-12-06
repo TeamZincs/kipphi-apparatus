@@ -35,6 +35,7 @@ export interface I18nMapping {
 "settings.hotkeyResetAll": never;
 "settings.hotkeyNeedModifier": never;
 "settings.hotkeyConflict": "action";
+"settings.hotkeyFixed": never;
 "settings.playerHeightHint": never;
 "settings.pickFile": never;
 "settings.openFolder": never;

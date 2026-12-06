@@ -21,6 +21,7 @@ import TextSwitchButton from "#/components/IconButtons/TextSwitchButton.grain";
 import NumField from "@kpa/ui/NumField.grain";
 import Segmented from "@kpa/ui/Segmented.grain";
 import Switch from "@kpa/ui/Switch.grain";
+import HotkeySettings from "#/components/HotkeySettings.grain";
 
 import { Sidebar, init as EditorGlobalInit, SecondarySidebar, restoreStates,
     eventsType, eventsLayer,
@@ -1422,6 +1423,13 @@ function updateTip() {
                         }}
                     />
                 </div>
+
+                <!--
+                    快捷键配置也放一份在这里（和全局设置页共用同一个组件、
+                    同一份 `KPASettings.keybindings`），不用跳出去改。
+                -->
+                <h3 class="group-title">{_("settings.groupShortcuts")}</h3>
+                <HotkeySettings></HotkeySettings>
                 </div>
             {:else if activeSecondarySidebarValue === SecondarySidebar.CHART}
                 <div class="padded">

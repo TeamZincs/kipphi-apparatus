@@ -28,6 +28,7 @@ settings:
   hotkeyResetAll: 全部恢復預設
   hotkeyNeedModifier: 必須包含 Ctrl / Cmd / Alt —— 裸鍵會和畫布裡的單鍵操作搶
   hotkeyConflict: 和「{action}」衝突
+  hotkeyFixed: 固定鍵位（不可改）
   playerSection: 播放器
   canvasSection: 畫布與時間
   language: 語言

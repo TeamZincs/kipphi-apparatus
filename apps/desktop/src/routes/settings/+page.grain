@@ -15,14 +15,7 @@
         type RespackEntry,
     } from "#/background";
     import { KPASettings } from "#/settings";
-    import {
-        bindingFromEvent,
-        DEFAULT_HOTKEYS,
-        describeBinding,
-        sameBinding,
-        type HotkeyAction,
-        type KeyBinding,
-    } from "@kpa/canvas/keybindings";
+    import HotkeySettings from "#/components/HotkeySettings.grain";
     import Respack from "./Respack.grain";
 
     let respackList = $state<RespackEntry[]>([]);
@@ -67,126 +60,6 @@
         }
     }
 
-    /* ==================== 快捷键 ==================== */
-
-    /** 正在等用户按键的动作；`null` = 没在捕获 */
-    let capturing = $state<HotkeyAction | null>(null);
-    /** 捕获过程的提示（必须带修饰键 / 和谁冲突） */
-    let hotkeyError = $state("");
-    /** 当前覆盖项，和 `KPASettings.keybindings` 同步 */
-    let hotkeyOverrides = $state<Partial<Record<HotkeyAction, KeyBinding>>>(
-        KPASettings.keybindings as Partial<Record<HotkeyAction, KeyBinding>>,
-    );
-
-    /** 展示顺序 —— 按「源 × 落点」的矩阵排，比字母序好读 */
-    const HOTKEY_ORDER: HotkeyAction[] = [
-        "copy",
-        "paste.smart.keep",
-        "paste.smart.cut",
-        "paste.origin.keep",
-        "paste.origin.cut",
-        "paste.current.keep",
-        "paste.current.cut",
-    ];
-
-    /*
-     * `$state` 的赋值一律包成同步函数。
-     *
-     * 下面这些都在 `window.addEventListener` 的回调里跑 —— 那是传给**外部**
-     * API 的箭头函数，编译器不保证把赋值改写成带刷新的形式（CodeField 就是
-     * 栽在这上面）。包一层最稳。
-     */
-    function setCapturing(value: HotkeyAction | null): void {
-        capturing = value;
-    }
-
-    function setHotkeyError(value: string): void {
-        hotkeyError = value;
-    }
-
-    function setHotkeyOverrides(
-        value: Partial<Record<HotkeyAction, KeyBinding>>,
-    ): void {
-        hotkeyOverrides = value;
-        KPASettings.keybindings = value;
-    }
-
-    /** 某个动作当前生效的绑定 */
-    function bindingOf(action: HotkeyAction): KeyBinding {
-        return hotkeyOverrides[action] ?? DEFAULT_HOTKEYS[action];
-    }
-
-    function labelOf(action: HotkeyAction): string {
-        return _(`settings.hotkey_${action.replace(/\./g, "_")}`);
-    }
-
-    function startCapture(action: HotkeyAction): void {
-        setHotkeyError("");
-        setCapturing(action);
-    }
-
-    /** 恢复单个动作的默认值 */
-    function resetBinding(action: HotkeyAction): void {
-        const next = { ...hotkeyOverrides };
-
-        delete next[action];
-        setHotkeyOverrides(next);
-    }
-
-    function resetAllBindings(): void {
-        setHotkeyOverrides({});
-    }
-
-    /** 捕获阶段的键盘处理 */
-    function onCaptureKeydown(event: KeyboardEvent): void {
-        if (!capturing) return;
-
-        // 画布也监听 window keydown，别让它同时吃掉这一下
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (event.key === "Escape") {
-            setCapturing(null);
-            setHotkeyError("");
-
-            return;
-        }
-
-        const binding = bindingFromEvent(event);
-
-        // 只按了修饰键，继续等
-        if (!binding) return;
-
-        /*
-         * 必须带修饰键。裸键在画布里遍地都是（`q`/`w`/`e`/`r`/`d`/`a`），
-         * 做成可绑定的就会互相抢。
-         */
-        if (!binding.mod && !binding.alt && !binding.shift) {
-            setHotkeyError(_("settings.hotkeyNeedModifier"));
-
-            return;
-        }
-
-        const action = capturing;
-        const clash = HOTKEY_ORDER.find(
-            (other) =>
-                other !== action && sameBinding(bindingOf(other), binding),
-        );
-
-        if (clash) {
-            setHotkeyError(
-                _("settings.hotkeyConflict", {
-                    values: { action: labelOf(clash) },
-                }),
-            );
-
-            return;
-        }
-
-        setHotkeyOverrides({ ...hotkeyOverrides, [action]: binding });
-        setCapturing(null);
-        setHotkeyError("");
-    }
 </script>
 
 <script onmount>
@@ -194,7 +67,6 @@
         respackList = await queryRespackList();
     })();
 
-    window.addEventListener("keydown", onCaptureKeydown, true);
 </script>
 
 <main class="container">
@@ -262,37 +134,7 @@
 
         <section>
             <h2>{_("settings.groupShortcuts")}</h2>
-
-            {#for action of HOTKEY_ORDER with key = action}
-                <div class="row">
-                    <span>{labelOf(action)}</span>
-                    <span class="hotkey-cell">
-                        <button
-                            class="hotkey-key {capturing === action ? 'capturing' : ''}"
-                            onclick={() => startCapture(action)}
-                        >{capturing === action
-                                ? _("settings.hotkeyPress")
-                                : describeBinding(bindingOf(action))}</button>
-                        {#if hotkeyOverrides[action]}
-                            <button
-                                class="hotkey-reset"
-                                onclick={() => resetBinding(action)}
-                            >{_("settings.hotkeyReset")}</button>
-                        {/if}
-                    </span>
-                </div>
-            {/for}
-
-            {#if hotkeyError}
-                <p class="hotkey-error">{hotkeyError}</p>
-            {/if}
-
-            <div class="row">
-                <span></span>
-                <Button size="sm" variant="plain" onclick={resetAllBindings}
-                    >{_("settings.hotkeyResetAll")}</Button
-                >
-            </div>
+            <HotkeySettings></HotkeySettings>
         </section>
 
         <section>
@@ -320,21 +162,6 @@
                     }}
                 />
             </div>
-        </section>
-
-        <section>
-            <h2>{_("settings.groupShortcuts")}</h2>
-            <dl class="keys">
-                <dt>Space</dt><dd>{_("settings.hotkeys.playpause")}</dd>
-                <dt>R</dt><dd>{_("settings.hotkeys.placeNode")}</dd>
-                <dt>Q / W / E / R</dt><dd>{_("settings.hotkeys.placeNote")}</dd>
-                <dt>Ctrl</dt><dd>{_("settings.hotkeys.toLines")}</dd>
-                <dt>{_("general.wheel")}</dt><dd>{_("settings.hotkeys.scrollTime")}</dd>
-                <dt>Ctrl + {_("general.wheel")}</dt><dd>{_("settings.hotkeys.switchLine")}</dd>
-                <dt>Ctrl + S</dt><dd>{_("settings.hotkeys.save")}</dd>
-                <dt>Tab</dt><dd>{_("settings.hotkeys.switchSeq")}</dd>
-                <dt>Shift + Tab</dt><dd>{_("settings.hotkeys.switchSeqPrev")}</dd>
-            </dl>
         </section>
 
         <section>
@@ -462,62 +289,6 @@ h2 {
     padding-bottom: 12px;
 }
 
-/* ===== 快捷键 ===== */
-
-.hotkey-cell {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-/* 键位本身就是一个按钮：点一下进入「按下新快捷键」 */
-.hotkey-key {
-    min-width: 12em;
-    padding: 5px 12px;
-    border: 1px solid #4a4a4a;
-    border-radius: 7px;
-    background: #2f2f2f;
-    color: #dcdcdc;
-    font: inherit;
-    font-size: 12px;
-    font-family: ui-monospace, Consolas, monospace;
-    cursor: pointer;
-    transition:
-        border-color 0.15s ease,
-        color 0.15s ease;
-}
-
-.hotkey-key:hover {
-    border-color: #6a6a6a;
-}
-
-/* 捕获中：高亮 + 呼吸感，提示「正在听你按键」 */
-.hotkey-key.capturing {
-    border-color: var(--accent, #4c8dff);
-    color: var(--accent, #4c8dff);
-}
-
-.hotkey-reset {
-    padding: 0;
-    border: none;
-    background: none;
-    color: #7a7a7a;
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-}
-
-.hotkey-reset:hover {
-    color: var(--accent, #4c8dff);
-    text-decoration: underline;
-}
-
-.hotkey-error {
-    margin: 6px 0 0;
-    color: #e5484d;
-    font-size: 12px;
-}
-
 .row > span {
     font-size: 14px;
     display: flex;
@@ -539,32 +310,6 @@ select.field {
 select.field:focus {
     outline: none;
     border-color: var(--accent, #4c8dff);
-}
-
-/* 快捷键：两列定义列表 */
-.keys {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 8px 20px;
-    margin: 0;
-    padding: 4px 0 16px;
-    align-items: baseline;
-}
-
-.keys dt {
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: #2d2d2d;
-    color: #b8b8b8;
-    font-family: Consolas, monospace;
-    font-size: 12px;
-    white-space: nowrap;
-}
-
-.keys dd {
-    margin: 0;
-    font-size: 13px;
-    color: #cfcfcf;
 }
 
 .respack-list {
