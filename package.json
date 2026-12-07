@@ -19,6 +19,7 @@
         "check:locale": "oxfmt --check \"apps/*/src/locales/*.yaml\"",
         "watchLocales": "cd apps/desktop && bun run watchLocales",
         "build:electron": "cd apps/desktop && bun run build:electron",
+        "ele": "cd apps/desktop && bun run ele",
         "test": "bun test",
         "fix:bom": "bun scripts/fix-bom.ts"
     },

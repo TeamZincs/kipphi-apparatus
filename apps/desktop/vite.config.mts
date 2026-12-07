@@ -202,7 +202,20 @@ const assertCompilerFresh = (root: string): void => {
 const TAURI_CONF_VERSION = TAURI_CONF.version;
 
 const noFrontend = process.argv.includes('--no-frontend');
-const isElectron = process.argv.includes('--electron');
+/*
+ * 用 Vite 的 `--mode electron` 判断，不要靠 `-- --electron`。
+ *
+ * `--` 后面的参数会被 Vite 当成「透传给脚本的参数」，`process.argv` 里可能
+ * 有也可能没有，取决于 bun / npm / vite 的版本。之前 `bun run build:electron`
+ * 打出来 `isElectronBuild: false` 就是这么来的。
+ *
+ * 这里在配置顶层，拿不到 `defineConfig(({ mode }) => ...)` 的参数，所以直接
+ * 读 `--mode` 后面的值。
+ */
+const modeArgIndex = process.argv.indexOf('--mode');
+const isElectron =
+    process.argv.includes('--electron') ||
+    (modeArgIndex >= 0 && process.argv[modeArgIndex + 1] === 'electron');
 
 /** 这个配置所在的目录（=`apps/desktop`）；monorepo 下不能再用 cwd 相对路径 */
 const CONFIG_DIR = dirname(fileURLToPath(import.meta.url));

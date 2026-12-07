@@ -8,7 +8,7 @@
     "scripts": {
         "dev": "vite",
         "build": "vite build",
-        "build:electron": "vite build -c vite.config.mts -- --electron",
+        "build:electron": "vite build -c vite.config.mts --mode electron",
         "preview": "vite preview",
         "typecheck": "tsc --noEmit",
         "typecheck:grain": "tsc -p tsconfig.grain.json --noEmit",
@@ -16,7 +16,7 @@
         "watchLocales": "bun scripts/type-i18n --watch",
         "locales": "bun scripts/type-i18n",
         "release": "py scripts/release.py",
-        "ele": "py scripts/build_local.py",
+        "ele": "bun run build:electron && py scripts/build_local.py",
         "build:tauri": "bun scripts/build-if-needed.mjs"
     },
     "build": {
