@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { sampleCurve, type CurveFillInput } from "./curveFill";
+import { NoteType, type Chart, type JudgeLine } from "kipphi";
+
+import {
+    buildCurveFill,
+    sampleCurve,
+    type CurveFillInput,
+} from "./curveFill";
 
 describe("sampleCurve", () => {
     const base: CurveFillInput = {
@@ -102,5 +108,70 @@ describe("sampleCurve", () => {
         expect(() => sampleCurve({ ...base, stepBeats: -1 })).toThrow("步长");
         expect(() => sampleCurve({ ...base, endBeat: -1 })).toThrow("终点");
         expect(() => sampleCurve({ ...base, startBeat: NaN })).toThrow("数字");
+    });
+});
+
+describe("buildCurveFill", () => {
+    /*
+     * `buildCurveFill` 只创建 Note，不执行 Operation，所以这里不需要完整
+     * Chart —— `Note.fromKPAJSON` 在 `visibleBeats` 缺省时只把它设成
+     * `Infinity`，不会碰 timeCalculator。
+     */
+    const chart = {
+        timeCalculator: { toSeconds: () => 0, secondsToBeats: () => 0 },
+    } as unknown as Chart;
+    // `MultiNoteAddOperation` 构造时就会调 `getNode`，给个占位即可（不执行）
+    const line = { getNode: () => ({}) } as unknown as JudgeLine;
+
+    const input: CurveFillInput = {
+        startBeat: 0,
+        endBeat: 4,
+        stepBeats: 1,
+        startX: 0,
+        endX: 1,
+        holdBeats: 0.5,
+        evaluator: { kind: "eased", easing: { getValue: (t) => t } },
+    };
+
+    test("yOffset 是有限数 —— 缺 absoluteYOffset 会算出 NaN", () => {
+        const { notes } = buildCurveFill(input, {
+            chart,
+            line,
+            noteType: NoteType.hold,
+        });
+
+        expect(notes).toHaveLength(5);
+
+        for (const note of notes) {
+            expect(Number.isFinite(note.yOffset)).toBe(true);
+            expect(note.yOffset).toBe(0);
+        }
+    });
+
+    test("每个 hold 的 startTime 不同，endTime 等于 start + holdBeats", () => {
+        const { notes } = buildCurveFill(input, {
+            chart,
+            line,
+            noteType: NoteType.hold,
+        });
+
+        const starts = notes.map((note) => note.startTime[0]);
+
+        expect(new Set(starts).size).toBe(notes.length);
+
+        for (const note of notes) {
+            expect(note.endTime[0] - note.startTime[0]).toBeCloseTo(0.5, 6);
+        }
+    });
+
+    test("非 hold 的 endTime 与 startTime 相同", () => {
+        const { notes } = buildCurveFill(
+            { ...input, holdBeats: 4 },
+            { chart, line, noteType: NoteType.tap },
+        );
+
+        for (const note of notes) {
+            expect(note.endTime).toEqual(note.startTime);
+        }
     });
 });

@@ -184,9 +184,14 @@
                     macro: macroId
                         ? operationList.chart.macroLib.noteMacros.get(macroId)
                         : undefined,
+                    /*
+                     * 用编辑器自己的默认配置做底：`absoluteYOffset: 0` 之类必须
+                     * 带上，否则 `Note` 构造函数会算出 `NaN`。
+                     */
                     defaults: {
+                        ...notesEditor.defaultNoteConfig,
                         above: notesEditor.noteAbove ? 1 : 0,
-                        speed: notesEditor.targetNNList?.speed,
+                        speed: notesEditor.targetNNList?.speed ?? 1,
                     },
                 },
             );

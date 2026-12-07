@@ -223,9 +223,23 @@ export function buildCurveFill(
                 ? [sample.beat + holdBeats, 0, 1]
                 : [...startTime];
 
+        const defaults = context.defaults ?? {};
+        const speed = defaults.speed ?? 1;
+
         const note = Note.fromKPAJSON(
             {
-                ...context.defaults,
+                alpha: 255,
+                size: 1,
+                ...defaults,
+                speed,
+                /*
+                 * **必须显式给 `absoluteYOffset`。**
+                 *
+                 * `Note` 构造函数是 `data.absoluteYOffset ?? data.yOffset * speed`
+                 * —— 两个都没给就是 `undefined * 1 = NaN`，列表 id 变成
+                 * `$1oNaN`，同一条线上所有 hold 会被当成同一个 yOffset。
+                 */
+                absoluteYOffset: defaults.absoluteYOffset ?? 0,
                 type: context.noteType,
                 startTime,
                 endTime,
