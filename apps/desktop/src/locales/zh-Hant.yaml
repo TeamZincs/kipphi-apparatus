@@ -21,7 +21,7 @@ settings:
   videoLookahead: 預解碼前瞻
   videoLookaheadHint: 提前解碼多少影格。要和「保留影格數」配合，超過解碼器輸出池會卡死。
   videoRetainFrames: 保留影格數
-  videoRetainFramesHint: 鏈結串列裡最多保留多少已解碼影格。每幀佔一張解碼器輸出紋理，WebView2 常見只有 6 張。
+  videoRetainFramesHint: 僅關閉「只丟過期影格」時按此長度裁剪；開啟後按播放位置裁剪，此值不參與上限。每幀佔一張解碼器輸出紋理，WebView2 常見只有 6 張。
   videoTrimByRequest: 只丟過期影格
   videoTrimByRequestHint: 只丟棄早於目前播放位置的影格，而不是鏈結一長就從頭丟。目標影格沒出來時回退上一幀，不會取未來影格。
   videoNextLoadHint: 修改後下次開啟譜面生效。

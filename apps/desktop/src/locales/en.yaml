@@ -21,7 +21,7 @@ settings:
   videoLookahead: Decode lookahead
   videoLookaheadHint: How many frames to decode ahead. Must fit with retained frames; exceeding the decoder output pool will stall.
   videoRetainFrames: Retained frames
-  videoRetainFramesHint: Maximum decoded frames kept in the list. Each occupies one decoder output texture; WebView2 often has only 6.
+  videoRetainFramesHint: Length cap only when "Drop expired only" is off. With it on, trimming follows the playback position and this value is not a cap. Each frame occupies one decoder output texture; WebView2 often has only 6.
   videoTrimByRequest: Drop expired only
   videoTrimByRequestHint: Drop only frames older than the current playback position instead of trimming from the head by length. Falls back to the previous frame, never a future frame.
   videoNextLoadHint: Changes take effect the next time a chart is opened.
