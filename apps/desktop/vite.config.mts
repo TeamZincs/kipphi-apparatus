@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
     existsSync,
     lstatSync,
@@ -461,18 +461,63 @@ export default defineConfig(({ mode }) => {
          * main / preload 两个构建都会回调，用 flag 保证只启动一次。
          */
         let electronStarted = false;
+        const mainEntry = resolve(CONFIG_DIR, 'dist-electron/main/main.cjs');
         const startElectron: NonNullable<
             import('vite-plugin-electron').ElectronOptions['onstart']
-        > = ({ startup }) => {
+        > = async () => {
             if (electronStarted) return;
+
+            /*
+             * `emptyOutDir: true` 会先删掉 main.cjs，而插件的 closeBundle
+             * 计数在 watch 重建时不会重置；冷启动/重建时可能在这个空窗里
+             * 拉起 Electron，报 “Cannot find module .../main.cjs”。
+             * 等文件真的写回来再启动。
+             */
+            const deadline = Date.now() + 8000;
+            let lastSize = -1;
+            let stable = 0;
+
+            while (Date.now() < deadline) {
+                if (existsSync(mainEntry)) {
+                    const size = statSync(mainEntry).size;
+                    const head = readFileSync(mainEntry, 'utf8').slice(0, 40);
+
+                    // 文件写完（大小稳定）并且已经是 CJS，才允许启动
+                    if (size === lastSize && !head.trimStart().startsWith('import ')) {
+                        if (++stable >= 2) break;
+                    } else {
+                        stable = 0;
+                    }
+
+                    lastSize = size;
+                }
+
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+
+            if (!existsSync(mainEntry) || stable < 2) {
+                console.error('[electron] main.cjs 没有就绪，取消启动:', mainEntry);
+                return;
+            }
 
             electronStarted = true;
 
-            return startup([
-                '.',
-                '--no-sandbox',
-                '--remote-debugging-port=9225'
-            ]);
+            /*
+             * 不走插件的 `startup()`：它会先 taskkill 上一次的 Electron PID，
+             * PID 已经退出时会直接抛错，把 Vite 进程带崩。这里自己 spawn。
+             */
+            const electronPath = (await import('electron')).default as unknown as string;
+            const child = spawn(
+                electronPath,
+                ['.', '--no-sandbox', '--remote-debugging-port=9225'],
+                { cwd: CONFIG_DIR, stdio: 'inherit' }
+            );
+
+            child.once('exit', (code) => {
+                if (code) console.error('[electron] exited with code', code);
+            });
+
+            process.once('exit', () => child.kill());
         };
 
         plugins.push(
