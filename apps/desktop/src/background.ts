@@ -108,13 +108,14 @@ export async function fetchVideo(chartId: string, name: string) {
          * 那等于自己抓帧、耗时 ≈ 视频时长（每次打开都卡一次）。
          */
         alphaMode: "auto",
-        bufferSize: 6,
         /*
-         * WebView2 的硬件 H.264 输出池只有 6 张左右，保留 6 帧会死锁
-         * （count=6 / queue=6 / configured）。Electron 的 Chromium 池子更大，
-         * 用默认值即可稳定 60fps。
+         * WebView2 的池子只有 6 张左右，增加喂块深度（12 → 前瞻 6）同时把
+         * retain 压到 3，让解码器有足够输入、又不会把输出纹理占满。
+         * 实测 Nap：6/4 约 33–40fps，12/3 约 43–48fps，继续加深反而下降。
+         * Electron 池子更大，保持原来的 6 / 默认 retain，避免连带变成 9。
          */
-        retainFrames: isElectronBuild ? undefined : 4
+        bufferSize: isElectronBuild ? 6 : 12,
+        retainFrames: isElectronBuild ? undefined : 3
     });
 }
 
