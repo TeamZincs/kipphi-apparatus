@@ -139,7 +139,13 @@ const createWindow = () => {
             console.log("first page loaded")
         });
     } else {
-        mainWindow.loadURL("http://localhost:1420");
+        /*
+         * dev 地址由 `vite-plugin-electron` 注入；Electron 用 1430，
+         * Tauri 仍然在 1420。不要再写死端口。
+         */
+        mainWindow.loadURL(
+            process.env.VITE_DEV_SERVER_URL || "http://localhost:1430"
+        );
     }
 };
 

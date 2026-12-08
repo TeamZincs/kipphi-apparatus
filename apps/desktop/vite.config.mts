@@ -455,10 +455,31 @@ export default defineConfig(({ mode }) => {
         plugins.push(grain() as unknown as PluginOption);
     }
     if (isElectron) {
+        /*
+         * `vite-plugin-electron` 默认自己起 Electron，但不会带调试端口。
+         * 用 onstart 接管，带上 remote-debugging-port，方便 MCP/CDP 调试。
+         * main / preload 两个构建都会回调，用 flag 保证只启动一次。
+         */
+        let electronStarted = false;
+        const startElectron: NonNullable<
+            import('vite-plugin-electron').ElectronOptions['onstart']
+        > = ({ startup }) => {
+            if (electronStarted) return;
+
+            electronStarted = true;
+
+            return startup([
+                '.',
+                '--no-sandbox',
+                '--remote-debugging-port=9225'
+            ]);
+        };
+
         plugins.push(
             electron([
                 {
                     entry: './electron/main.ts',
+                    onstart: startElectron,
                     vite: {
                         build: {
                             outDir: 'dist-electron/main',
@@ -502,6 +523,7 @@ export default defineConfig(({ mode }) => {
                 },
                 {
                     entry: './electron/preload.ts',
+                    onstart: startElectron,
                     vite: {
                         build: {
                             outDir: 'dist-electron/preload',
@@ -593,7 +615,11 @@ export default defineConfig(({ mode }) => {
         clearScreen: false,
         // 2. tauri expects a fixed port, fail if that port is not available
         server: {
-            port: 1420,
+            /*
+             * Electron dev 用独立端口，避免和 Tauri 的 1420 抢。
+             * 主进程通过 `VITE_DEV_SERVER_URL` 拿到实际地址。
+             */
+            port: isElectron ? 1430 : 1420,
             strictPort: true,
             host: host || false,
             hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,

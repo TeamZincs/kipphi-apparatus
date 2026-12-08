@@ -10,6 +10,7 @@
     ],
     "scripts": {
         "dev": "cd apps/desktop && bun run dev",
+    "dev:electron": "cd apps/desktop && bun run dev:electron",
         "dev:mobile": "cd apps/mobile && bun run dev:portrait",
         "build": "cd apps/desktop && bun run build",
         "typecheck": "cd apps/desktop && bun run typecheck",

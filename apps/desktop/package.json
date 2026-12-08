@@ -7,6 +7,7 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
+        "dev:electron": "vite --mode electron",
         "build": "vite build",
         "build:electron": "vite build -c vite.config.mts --mode electron",
         "preview": "vite preview",
