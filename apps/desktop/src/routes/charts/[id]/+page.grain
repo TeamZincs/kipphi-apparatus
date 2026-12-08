@@ -609,6 +609,18 @@ const handleDelete = () => {
 }
 
 const play = async () => {
+    /*
+     * 黑色遮罩（`#cover`）还在时不要开始播放。
+     *
+     * `boot()` 里要建播放器、解码器、编辑器，还要等资源；这之前点播放，
+     * 用户看到的是遮罩下面已经开始跑的时间轴，等遮罩消失时视频可能已经
+     * 错过开头。以 `initialized` 为准，而不是按钮状态。
+     */
+    if (!initialized || !player) {
+        isPlaying = false;
+        return;
+    }
+
     audio.currentTime -= KPASettings.replayCompensation;
     player.play();
 }
@@ -633,6 +645,7 @@ async function boot() {
         { renderer: "webgl1" }
     );
     player.hitEffectNoFollows = playerHitEffectNoFollows.get();
+    player.showsVideoStats = true;
     player.baseOffset = KPASettings.baseOffset
     //player.cameraRatio = 0.8;
     player.addEventListener("play", () => {
@@ -1491,7 +1504,14 @@ function updateTip() {
             一个普通布尔，`$bindable` 不会去订阅父级 —— 空格 / 自动暂停这类
             "不是点按钮"的暂停路径，图标不会跟着变。
         -->
-        <PlayButton bind:checked={isPlaying} onchange={(playing) => playing ? play() : player?.pause()}/>
+        <PlayButton bind:checked={isPlaying} onchange={(playing) => {
+            // 遮罩还在时忽略“播放”，并把按钮状态还原
+            if (playing && !initialized) {
+                isPlaying = false;
+                return;
+            }
+            playing ? play() : player?.pause();
+        }}/>
         <GridSwitch bind:checked={showingGrid} onchange={(checked) => {
             if (checked) {
                 notesEditorCanvas.style.display = "";
