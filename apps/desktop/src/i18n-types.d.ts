@@ -22,6 +22,16 @@ export interface I18nMapping {
 "settings.groupInterface": never;
 "settings.groupEditor": never;
 "settings.groupCanvas": never;
+"settings.groupVideo": never;
+"settings.videoBufferSize": never;
+"settings.videoBufferSizeHint": never;
+"settings.videoLookahead": never;
+"settings.videoLookaheadHint": never;
+"settings.videoRetainFrames": never;
+"settings.videoRetainFramesHint": never;
+"settings.videoTrimByRequest": never;
+"settings.videoTrimByRequestHint": never;
+"settings.videoNextLoadHint": never;
 "settings.groupShortcuts": never;
 "settings.hotkey_copy": never;
 "settings.hotkey_paste_smart_keep": never;

@@ -264,10 +264,15 @@ import Button from "@kpa/ui/Button.grain";
         const file = new File([blob], name, { type: blob.type, lastModified: Date.now() });
 
         /*
-         * 移动端 WebView 的硬件解码输出池也可能很小：保留 4 帧，
-         * 给解码器留出写下一帧的纹理。
+         * 移动端 WebView 的硬件解码输出池也可能很小。参数全部由调用方给，
+         * 不依赖 kipphi 里的默认值；这里按 6 张输出纹理的保守值配。
          */
-        return await VideoFrameSource.from(file, { bufferSize: 6, retainFrames: 4 });
+        return await VideoFrameSource.from(file, {
+            bufferSize: 6,
+            lookahead: 3,
+            retainFrames: 4,
+            trimByRequest: true
+        });
     }
 
     /** 着色器：读出源码，包成 `EffectShader` */

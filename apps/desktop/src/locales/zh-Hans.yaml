@@ -21,6 +21,16 @@ settings:
   groupInterface: 界面
   groupEditor: 编辑器
   groupCanvas: 画布
+  groupVideo: 视频
+  videoBufferSize: 解码队列深度
+  videoBufferSizeHint: 允许同时排队的压缩块数量。太小解码器会饿，太大只会占压缩块队列，不占输出纹理。
+  videoLookahead: 预解码前瞻
+  videoLookaheadHint: 提前解码多少帧。要和「保留帧数」配合，超过解码器输出池会卡死。
+  videoRetainFrames: 保留帧数
+  videoRetainFramesHint: 链表里最多保留多少已解码帧。每帧占一张解码器输出纹理，WebView2 常见只有 6 张。
+  videoTrimByRequest: 只丢过期帧
+  videoTrimByRequestHint: 只丢弃早于当前播放位置的帧，而不是链表一长就从头丢。目标帧没出来时回退上一帧，不会取未来帧。
+  videoNextLoadHint: 修改后下次打开谱面生效。
   groupShortcuts: 快捷键
   hotkey_copy: 复制
   hotkey_paste_smart_keep: 粘贴（智能）

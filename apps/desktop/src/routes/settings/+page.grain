@@ -165,6 +165,63 @@
         </section>
 
         <section>
+            <h2>{_("settings.groupVideo")}</h2>
+            <div class="row">
+                <span>
+                    {_("settings.videoBufferSize")}
+                    <Tooltip>{_("settings.videoBufferSizeHint")}</Tooltip>
+                </span>
+                <NumField
+                    step="1"
+                    bind:value={get: () => String(KPASettings.videoBufferSize), set: (raw: string) => {
+                        const next = Number(raw);
+                        if (Number.isFinite(next) && next > 0) KPASettings.videoBufferSize = next;
+                    }}
+                />
+            </div>
+            <div class="row">
+                <span>
+                    {_("settings.videoLookahead")}
+                    <Tooltip>{_("settings.videoLookaheadHint")}</Tooltip>
+                </span>
+                <NumField
+                    step="1"
+                    bind:value={get: () => String(KPASettings.videoLookahead), set: (raw: string) => {
+                        const next = Number(raw);
+                        if (Number.isFinite(next) && next > 0) KPASettings.videoLookahead = next;
+                    }}
+                />
+            </div>
+            <div class="row">
+                <span>
+                    {_("settings.videoRetainFrames")}
+                    <Tooltip>{_("settings.videoRetainFramesHint")}</Tooltip>
+                </span>
+                <NumField
+                    step="1"
+                    bind:value={get: () => String(KPASettings.videoRetainFrames), set: (raw: string) => {
+                        const next = Number(raw);
+                        if (Number.isFinite(next) && next > 0) KPASettings.videoRetainFrames = next;
+                    }}
+                />
+            </div>
+            <div class="row">
+                <span>
+                    {_("settings.videoTrimByRequest")}
+                    <Tooltip>{_("settings.videoTrimByRequestHint")}</Tooltip>
+                </span>
+                <Switch
+                    bind:checked={get: () => KPASettings.videoTrimByRequest, set: (value: boolean) => {
+                        KPASettings.videoTrimByRequest = value;
+                    }}
+                />
+            </div>
+            <div class="row">
+                <span class="hint">{_("settings.videoNextLoadHint")}</span>
+            </div>
+        </section>
+
+        <section>
             <h2>{_("settings.respack")}</h2>
             <div class="respack-list">
                 <Respack pathname={null} name={"KPA-Official"} shortPathname={"Default"}></Respack>

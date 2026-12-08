@@ -7,6 +7,7 @@
  */
 
 import { createVideoSource, VideoFrameSource, type EffectShader } from "kipphi-player";
+import { KPASettings } from "./settings";
 import { _ReturnType } from "./background-tauri";
 
 // 运行环境检测
@@ -109,13 +110,15 @@ export async function fetchVideo(chartId: string, name: string) {
          */
         alphaMode: "auto",
         /*
-         * WebView2 的池子只有 6 张左右，增加喂块深度（12 → 前瞻 6）同时把
-         * retain 压到 3，让解码器有足够输入、又不会把输出纹理占满。
-         * 实测 Nap：6/4 约 33–40fps，12/3 约 43–48fps，继续加深反而下降。
-         * Electron 池子更大，保持原来的 6 / 默认 retain，避免连带变成 9。
+         * 全部由用户设置决定，播放器（kpp）不再写死缓冲策略。
+         *
+         * 每个环境的解码器输出纹理池不同：WebView2 常见 6 张，Electron 更大。
+         * 设置页里可调喂块深度 / 前瞻 / 保留帧 / 是否按请求位置丢旧帧。
          */
-        bufferSize: isElectronBuild ? 6 : 12,
-        retainFrames: isElectronBuild ? undefined : 3
+        bufferSize: KPASettings.videoBufferSize,
+        lookahead: KPASettings.videoLookahead,
+        retainFrames: KPASettings.videoRetainFrames,
+        trimByRequest: KPASettings.videoTrimByRequest
     });
 }
 

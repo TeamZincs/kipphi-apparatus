@@ -15,6 +15,16 @@ chartIndex:
   licenseDeclaration: Although this software is licensed under MIT, the author does not encourage or support paid redistribution. Please be aware.
   subscribe: "Please bookmark our website: https://pgrfm.miraheze.org/!"
 settings:
+  groupVideo: Video
+  videoBufferSize: Decode queue depth
+  videoBufferSizeHint: Encoded chunks allowed to queue. Too small starves the decoder; too large only grows the chunk queue, not output textures.
+  videoLookahead: Decode lookahead
+  videoLookaheadHint: How many frames to decode ahead. Must fit with retained frames; exceeding the decoder output pool will stall.
+  videoRetainFrames: Retained frames
+  videoRetainFramesHint: Maximum decoded frames kept in the list. Each occupies one decoder output texture; WebView2 often has only 6.
+  videoTrimByRequest: Drop expired only
+  videoTrimByRequestHint: Drop only frames older than the current playback position instead of trimming from the head by length. Falls back to the previous frame, never a future frame.
+  videoNextLoadHint: Changes take effect the next time a chart is opened.
   groupShortcuts: Shortcuts
   hotkey_copy: Copy
   hotkey_paste_smart_keep: Paste (smart)

@@ -16,6 +16,29 @@ function writeFlag(key: string, value: boolean) {
     localStorage.setItem(key, value ? '1' : '');
 }
 
+function readNumber(key: string, fallback: number): number {
+    const raw = localStorage.getItem(key);
+
+    if (raw === null) return fallback;
+
+    const value = Number(raw);
+
+    return Number.isFinite(value) ? value : fallback;
+}
+
+function writeNumber(key: string, value: number) {
+    localStorage.setItem(key, String(value));
+}
+
+/** 只有显式存过才覆盖环境默认值；没存过按当前运行时给默认 */
+function readBoolDefault(key: string, fallback: boolean): boolean {
+    const raw = localStorage.getItem(key);
+
+    return raw === null ? fallback : raw === '1';
+}
+
+const IS_ELECTRON = import.meta.env.VITE_BACKEND === 'electron';
+
 let lang = localStorage.getItem('lang') || 'zh-Hans';
 
 export const KPASettings = {
@@ -97,6 +120,41 @@ export const KPASettings = {
     },
     set renderingOffset(value: number) {
         localStorage.setItem('renderingOffset', value.toString());
+    },
+
+    /*
+     * 视频解码调优。
+     *
+     * 每个环境的硬件解码输出纹理池大小不同：WebView2 常见只有 6 张，
+     * Electron 的 Chromium 池子更大。这些值不写死在播放器里，由用户在
+     * 设置里按自己的机器调；修改后下次打开谱面生效。
+     */
+    get videoBufferSize() {
+        return readNumber('videoBufferSize', IS_ELECTRON ? 6 : 12);
+    },
+    set videoBufferSize(value: number) {
+        writeNumber('videoBufferSize', Math.max(1, Math.round(value)));
+    },
+    get videoLookahead() {
+        return readNumber('videoLookahead', IS_ELECTRON ? 3 : 6);
+    },
+    set videoLookahead(value: number) {
+        writeNumber('videoLookahead', Math.max(1, Math.round(value)));
+    },
+    get videoRetainFrames() {
+        return readNumber('videoRetainFrames', IS_ELECTRON ? 6 : 3);
+    },
+    set videoRetainFrames(value: number) {
+        writeNumber('videoRetainFrames', Math.max(1, Math.round(value)));
+    },
+    /**
+     * 按请求位置丢旧帧（推荐）。关掉后退回“链表长度超过 retain 就从头丢”。
+     */
+    get videoTrimByRequest() {
+        return readBoolDefault('videoTrimByRequest', !IS_ELECTRON);
+    },
+    set videoTrimByRequest(value: boolean) {
+        writeFlag('videoTrimByRequest', value);
     },
 
     /**
