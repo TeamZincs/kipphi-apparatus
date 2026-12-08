@@ -3,7 +3,7 @@
  * 通过 preload.js 暴露的 API 调用后端进程
  */
 
-import { Chart, type ChartDataKPA, type ChartDataKPA2, type ChartDataRPE } from "kipphi";
+import { Chart, type ChartDataKPA, type ChartDataKPA2, type ChartDataRPE, type PhiraExtraJson } from "kipphi";
 import { getMimeTypeFromName } from "#/util";
 import { _ReturnType, type TypeMap } from "./background-tauri";
 
@@ -182,12 +182,18 @@ export async function getChartProject<RT extends NonImageReturnType = _ReturnTyp
         chartData: ChartDataRPE | ChartDataKPA | ChartDataKPA2;
         chartType: "KPA1" | "KPA2" | "RPE";
         durationSecs: number;
+        /** RPE 的视频 / 特效；Tauri 那边一直有，Electron 以前漏了 */
+        extraJson?: PhiraExtraJson | null;
         music: Uint8Array;
         illustration: Uint8Array;
     }>("getChartProjectData", chartId);
 
     const chart = data.chartType === "RPE"
-        ? Chart.fromRPEJSON(data.chartData as ChartDataRPE, data.durationSecs)
+        ? Chart.fromRPEJSON(
+            data.chartData as ChartDataRPE,
+            data.durationSecs,
+            data.extraJson ?? undefined,
+        )
         : Chart.fromKPAJSON(data.chartData as ChartDataKPA | ChartDataKPA2);
 
     const musicMimeType = getMimeTypeFromName("music");

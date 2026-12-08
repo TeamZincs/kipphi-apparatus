@@ -263,7 +263,11 @@ import Button from "@kpa/ui/Button.grain";
          */
         const file = new File([blob], name, { type: blob.type, lastModified: Date.now() });
 
-        return await VideoFrameSource.from(file, { bufferSize: 6 });
+        /*
+         * 移动端 WebView 的硬件解码输出池也可能很小：保留 4 帧，
+         * 给解码器留出写下一帧的纹理。
+         */
+        return await VideoFrameSource.from(file, { bufferSize: 6, retainFrames: 4 });
     }
 
     /** 着色器：读出源码，包成 `EffectShader` */

@@ -535,6 +535,14 @@ export default defineConfig(({ mode }) => {
 
     return {
         plugins,
+        /*
+         * 必须是绝对根路径。
+         *
+         * 默认的 `./assets/...` 在 `app://./charts/Nap` 刷新时会解析成
+         * `app://./charts/assets/...`，文件不存在，协议层回退 index.html，
+         * 于是 `<script>` 拿到 `text/html`（"script 需要正确的 mimetype"）。
+         */
+        base: '/',
         // lucide 是在仓库根新装的依赖，且只在 `packages/canvas` 里被用到。
         // 不显式列进来的话，它是在"编辑器首次被加载"时才被 Vite 发现并预打包的；
         // 那一刻模块图是旧的，会报出很误导的错误（比如 index.ts 缺某个导出）。

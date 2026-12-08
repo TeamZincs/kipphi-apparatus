@@ -54,10 +54,34 @@ const createWindow = () => {
 
         protocol.handle('app', async (request) => {
             const url = new URL(request.url);
-            const filePath = path.join(__dirname, "../../", url.pathname);
+            /*
+             * `url.pathname` 带前导 `/`，`path.join` 在 Windows 上能正常拼；
+             * 但中文/空格路径要先解码，否则 existsSync 会假阴性。
+             */
+            const pathname = decodeURIComponent(url.pathname);
+            const filePath = path.join(__dirname, "../../", pathname);
+
+            /*
+             * 只有**导航请求**才回退 index.html。
+             *
+             * 以前是所有找不到的路径都回退，于是 `/charts/assets/xxx.js`
+             * 会拿到 index.html 的 `text/html`，浏览器报：
+             *   script 需要正确的 mimetype，返回的是 text/html
+             * 刷新 SPA 路由后必现。
+             */
+            const isFileRequest = path.extname(pathname) !== "";
             const target = existsSync(filePath)
                 ? filePath
-                : path.join(__dirname, "../../index.html");
+                : isFileRequest
+                    ? null
+                    : path.join(__dirname, "../../index.html");
+
+            if (!target) {
+                return new Response("Not Found", {
+                    status: 404,
+                    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+                });
+            }
 
             /*
              * 必须补 CORS 头。
@@ -321,10 +345,23 @@ ipcMain.handle("fs:getChartProjectData", async (_, chartId) => {
     const musicData = await fs.readFile(path.join(CHART_DIR, chartId, metadata.music));
     const imageData = await fs.readFile(path.join(CHART_DIR, chartId, metadata.illustration));
 
+    /*
+     * RPE 的视频 / 特效在 `extra.json` 里，和谱面 JSON 分开。
+     *
+     * Tauri 的 `getChartProject()` 会读它并传给 `Chart.fromRPEJSON`；
+     * Electron 这边漏了，导致 `chart.videos` / `chart.effects` 永远是空的
+     * —— 表现就是“谱面能打开，但背景视频一帧都没有”。
+     */
+    const extraJsonPath = path.join(CHART_DIR, chartId, "extra.json");
+    const extraJson = await pathExists(extraJsonPath)
+        ? JSON.parse(await fs.readFile(extraJsonPath, "utf-8"))
+        : null;
+
     return {
         chartData,
         chartType: metadata.type,
         durationSecs: metadata.durationSecs,
+        extraJson,
         music: musicData,
         illustration: imageData,
     };

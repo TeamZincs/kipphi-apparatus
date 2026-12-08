@@ -108,7 +108,13 @@ export async function fetchVideo(chartId: string, name: string) {
          * 那等于自己抓帧、耗时 ≈ 视频时长（每次打开都卡一次）。
          */
         alphaMode: "auto",
-        bufferSize: 6
+        bufferSize: 6,
+        /*
+         * WebView2 的硬件 H.264 输出池只有 6 张左右，保留 6 帧会死锁
+         * （count=6 / queue=6 / configured）。Electron 的 Chromium 池子更大，
+         * 用默认值即可稳定 60fps。
+         */
+        retainFrames: isElectronBuild ? undefined : 4
     });
 }
 
