@@ -58,6 +58,56 @@
     let macroId = $state("");
 
     /*
+     * 功能页内部的标签页，类似浏览器：
+     * - 「菜单」常驻、不可关
+     * - 点菜单里的功能才打开对应标签
+     * - 功能标签可以关，关掉当前标签就回到上一个/菜单
+     */
+    type FeatureId = "curveFill";
+
+    interface FeatureEntry {
+        id: FeatureId;
+        label: string;
+    }
+
+    const FEATURES: FeatureEntry[] = [
+        { id: "curveFill", label: "曲线填充音符" },
+    ];
+
+    let activeTab = $state<"menu" | FeatureId>("menu");
+    let openTabs = $state<FeatureId[]>([]);
+
+    function showMenu(): void {
+        activeTab = "menu";
+    }
+
+    function showTab(id: FeatureId): void {
+        activeTab = id;
+    }
+
+    function openFeature(id: FeatureId): void {
+        if (!openTabs.includes(id)) {
+            openTabs = [...openTabs, id];
+        }
+
+        activeTab = id;
+    }
+
+    function closeFeature(id: FeatureId): void {
+        openTabs = openTabs.filter((tab) => tab !== id);
+
+        if (activeTab === id) {
+            activeTab = openTabs.length > 0 ? openTabs[openTabs.length - 1]! : "menu";
+        }
+
+        notesEditor?.clearCurveFillPreview();
+    }
+
+    function featureLabel(id: FeatureId): string {
+        return FEATURES.find((feature) => feature.id === id)?.label ?? id;
+    }
+
+    /*
      * 当前谱面里已有的音符宏（原生 select 的数据源）。
      *
      * grain 没有 `$derived` —— 一律用 `$node`。`get` 里直接出现的 `$state`
@@ -130,6 +180,13 @@
     const _ghostSync = $node({
         get: () => {
             if (!notesEditor) return 0;
+
+            // 不在曲线填充标签上时不要留 ghost
+            if (activeTab !== "curveFill") {
+                notesEditor.clearCurveFillPreview();
+
+                return 0;
+            }
 
             if (preview.ok && preview.samples.length > 0) {
                 notesEditor.setCurveFillPreview(
@@ -227,8 +284,51 @@
     return () => notesEditor?.clearCurveFillPreview();
 </script>
 
-<div class="panel">
-    <h3 class="title">曲线填充音符</h3>
+<div class="function-panel">
+    <div class="tabs" role="tablist">
+        <button
+            class="tab {activeTab === 'menu' ? 'active' : ''}"
+            role="tab"
+            onclick={showMenu}
+        >
+            <span>菜单</span>
+        </button>
+
+        {#for tab of openTabs with key = tab}
+            <button
+                class="tab {activeTab === tab ? 'active' : ''}"
+                role="tab"
+                onclick={() => showTab(tab)}
+            >
+                <span>{featureLabel(tab)}</span>
+                <span
+                    class="close"
+                    role="button"
+                    title="关闭"
+                    onclick={(event) => {
+                        // 别让关闭按钮顺带切一次标签
+                        event.stopPropagation();
+                        closeFeature(tab);
+                    }}
+                >×</span>
+            </button>
+        {/for}
+    </div>
+
+    <div class="tab-body">
+        {#if activeTab === "menu"}
+            <div class="menu-list">
+                <p class="menu-hint">选择一个功能打开</p>
+                {#for feature of FEATURES with key = feature.id}
+                    <button class="menu-item" onclick={() => openFeature(feature.id)}>
+                        <span>{feature.label}</span>
+                        <span class="chevron">›</span>
+                    </button>
+                {/for}
+            </div>
+        {:else if activeTab === "curveFill"}
+            <div class="panel">
+                <h3 class="title">曲线填充音符</h3>
 
     <div class="field">
         <span>音符类型</span>
@@ -304,12 +404,117 @@
         {/if}
     </div>
 
-    <Button onclick={run} disabled={!preview.ok || preview.samples.length === 0}>
-        执行
-    </Button>
+                <Button onclick={run} disabled={!preview.ok || preview.samples.length === 0}>
+                    执行
+                </Button>
+            </div>
+        {/if}
+    </div>
 </div>
 
 <style>
+    .function-panel {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        font-size: 12px;
+    }
+
+    .tabs {
+        display: flex;
+        gap: 2px;
+        overflow-x: auto;
+        border-bottom: 1px solid var(--border-strong, #4a4a4a);
+        padding: 0 2px;
+    }
+
+    .tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+        max-width: 180px;
+        padding: 6px 10px;
+        border: 1px solid transparent;
+        border-bottom: none;
+        border-radius: 6px 6px 0 0;
+        background: transparent;
+        color: var(--text-dim, #888);
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .tab:hover {
+        background: var(--surface-hover, #3a3a3a);
+    }
+
+    .tab.active {
+        background: var(--surface, #303030);
+        border-color: var(--border-strong, #4a4a4a);
+        color: var(--text, #ddd);
+    }
+
+    .tab > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        color: var(--text-dim, #888);
+        line-height: 1;
+    }
+
+    .close:hover {
+        background: var(--surface-hover, #4a4a4a);
+        color: var(--text, #ddd);
+    }
+
+    .tab-body {
+        min-height: 0;
+        padding-top: 8px;
+    }
+
+    .menu-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .menu-hint {
+        margin: 0 0 2px;
+        color: var(--text-dim, #888);
+        font-size: 11px;
+    }
+
+    .menu-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        border: 1px solid var(--border-strong, #4a4a4a);
+        border-radius: 5px;
+        background: var(--surface, #303030);
+        color: var(--text, #ddd);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .menu-item:hover {
+        background: var(--surface-hover, #3a3a3a);
+    }
+
+    .chevron {
+        color: var(--text-dim, #888);
+    }
+
     .panel {
         display: flex;
         flex-direction: column;

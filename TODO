@@ -403,7 +403,7 @@
 | 55 | 潜在内存泄漏排查（追加10） | ✅ 查出三处并修：①音乐 objectURL 从不 revoke（每开一张漏一整个 Blob，**无上限**）②`updateTip()` 在模块顶层自调度 `setTimeout`，永不停止且 HMR 叠加 ③`teardown` 只在「打开下一张谱面」时跑，退回首页不释放播放器 / `<audio>` / Chart。**给 grain 加了清理原语**（`<script onmount>` 末尾 `return () => {...}`，runtime `registerCleanup` + 路由改调 `.dispose()`），谱面页直接用；`releaseChartRefs()` 断开模块级引用。临时方案 `#/page-cleanup` 已删。**移动端完全没有清理逻辑，另立 59** |
 | 56 | 事件总览值标注（追加10） | ✅ 根因：`114d0b0` 按「夹到窗口顶端」翻转基线，但时间轴**向上递增**，窗口起点在**下边** —— 起点被夹住后 `top` 基线把文字朝画布外画。改回「开始值 `bottom` 贴段下端 / 结束值 `top` 贴段上端」，两种情况都对 |
 | 57 | 复制粘贴 V / Ctrl+V（追加10） | ✅ 研究结论：`Ctrl` 原来被当作「保持原序列」开关，`V`/`Ctrl+V` 并不等价。按最终方案落地 2×3 键位矩阵（`V`保留源 / `X`删源；无修饰智能、`Alt`保持原序列、`Shift`聚合到当前），去裸键；`Ctrl`+`Alt`+`Shift` 允许配置。`Ctrl+X` 空剪贴板时解释「没有剪切，是粘贴后删源」。画布提示走 `messages` 三语言表 + 事件转发；全局设置页与谱面侧栏共用 `HotkeySettings`。**保留「粘贴时才删源」** |
-| 58 | 曲线音符填充（追加10，双端） | 🚧 **桌面端完成**：功能 Tab + FunctionPanel；支持 tap/drag/flick/hold、起止 beat/X、步长、缓动/表达式求值器；hold 长度可配；画布 ghost 实时预览；整批提交为一条 ComplexOperation、自动选中并挂宏；补齐 hold yOffset / HNList 回归测试（166 pass）。**移动端尚未接入**功能 Tab / FunctionPanel |
+| 58 | 曲线音符填充（追加10，双端） | 🚧 **桌面端完成**：功能 Tab + FunctionPanel；功能页内部为浏览器式标签（常驻「菜单」+ 可关闭功能标签）；支持 tap/drag/flick/hold、起止 beat/X、步长、缓动/表达式求值器；hold 长度可配；画布 ghost 实时预览；整批提交为一条 ComplexOperation、自动选中并挂宏；补齐 hold yOffset / HNList 回归测试（166 pass）。**移动端尚未接入**功能 Tab / FunctionPanel |
 | 59 | 移动端谱面页没有清理（55 的副产物） | ⬜ 移动端 `routes/charts/[id]/+page.grain` 里没有 teardown / `player.destroy` / `revokeObjectURL`，退出后播放器和音频全留着。照桌面端补一套（含 `#/page-cleanup`） |
 
 ### 建议实施顺序
