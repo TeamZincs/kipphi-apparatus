@@ -461,6 +461,7 @@ export default defineConfig(({ mode }) => {
          * main / preload 两个构建都会回调，用 flag 保证只启动一次。
          */
         let electronStarted = false;
+        const startMark = Date.now();
         const mainEntry = resolve(CONFIG_DIR, 'dist-electron/main/main.cjs');
         const startElectron: NonNullable<
             import('vite-plugin-electron').ElectronOptions['onstart']
@@ -479,11 +480,23 @@ export default defineConfig(({ mode }) => {
 
             while (Date.now() < deadline) {
                 if (existsSync(mainEntry)) {
-                    const size = statSync(mainEntry).size;
+                    const stat = statSync(mainEntry);
+                    const size = stat.size;
                     const head = readFileSync(mainEntry, 'utf8').slice(0, 40);
 
+                    /*
+                     * 必须是**本次启动之后**写出来的文件。
+                     * 上一次构建的 main.cjs 还在时，只看“文件存在”会提前放行，
+                     * 随后 emptyOutDir 把它删掉，Electron 直接崩。
+                     */
+                    const fresh = stat.mtimeMs >= startMark - 1000;
+
                     // 文件写完（大小稳定）并且已经是 CJS，才允许启动
-                    if (size === lastSize && !head.trimStart().startsWith('import ')) {
+                    if (
+                        fresh &&
+                        size === lastSize &&
+                        !head.trimStart().startsWith('import ')
+                    ) {
                         if (++stable >= 2) break;
                     } else {
                         stable = 0;
