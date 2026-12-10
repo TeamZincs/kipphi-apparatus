@@ -1465,11 +1465,20 @@ function updateTip() {
                         {/if}
                     {/for}
                 </div>
-            {:else if activeSecondarySidebarValue === SecondarySidebar.FUNCTION}
-                <div class="padded">
-                    <FunctionPanel></FunctionPanel>
-                </div>
             {/if}
+
+            <!--
+                功能页必须常驻：内层是浏览器式标签，切走侧栏再回来不能丢。
+                和用户脚本页一样，只切 display，不卸载组件。
+            -->
+            <div
+                class="padded function-pane"
+                style="display: {activeSecondarySidebarValue === SecondarySidebar.FUNCTION ? 'block' : 'none'}"
+            >
+                <FunctionPanel
+                    active={activeSecondarySidebarValue === SecondarySidebar.FUNCTION}
+                ></FunctionPanel>
+            </div>
             {#if scriptMountedValue}
                 <!--
                     用户脚本：**常驻**，切页只切显隐。

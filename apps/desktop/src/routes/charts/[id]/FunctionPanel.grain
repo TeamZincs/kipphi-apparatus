@@ -30,6 +30,14 @@
         selectedLineNumber,
     } from "./store";
 
+    /**
+     * 外层当前是否停在「功能」页。
+     *
+     * 面板本身常驻（只切 display），所以卸载时的清理不会触发；
+     * ghost 预览必须跟着这个 prop 主动收掉，否则切走侧栏后画布上还会留着。
+     */
+    let { active = true } = $props<{ active?: boolean }>();
+
     const NOTE_TYPES: [number, string][] = [
         [NoteType.tap, "Tap"],
         [NoteType.drag, "Drag"],
@@ -181,8 +189,8 @@
         get: () => {
             if (!notesEditor) return 0;
 
-            // 不在曲线填充标签上时不要留 ghost
-            if (activeTab !== "curveFill") {
+            // 外层切走，或者不在曲线填充标签上时都不要留 ghost
+            if (!active || activeTab !== "curveFill") {
                 notesEditor.clearCurveFillPreview();
 
                 return 0;
