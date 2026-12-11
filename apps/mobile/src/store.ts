@@ -103,6 +103,36 @@ export function setEventSequenceEditors(
     eventSequenceEditors = instance;
 }
 
+/**
+ * 离开谱面时断开所有模块级引用。
+ *
+ * 移动端以前完全没有清理：退出后播放器、`Chart`、objectURL 和音频 Blob
+ * 会一直留到下次打开谱面（甚至一直留到进程结束）。这里只负责**引用和资源**；
+ * 播放器本身要先由页面 `destroy()`。
+ */
+export function releaseChartRefs(): void {
+    if (musicUrl) {
+        URL.revokeObjectURL(musicUrl);
+        musicUrl = null;
+    }
+
+    if (illustration) {
+        try {
+            illustration.close();
+        } catch {
+            // 已经关过 / 不是 ImageBitmap，忽略
+        }
+
+        illustration = null;
+    }
+
+    setPlayer(null);
+    setEventSequenceEditors(null);
+    operationList = null;
+    chart = null;
+    chartId = null;
+}
+
 /** 页面创建 / 销毁播放器时写入 */
 export function setPlayer(instance: Player | null): void {
     player = instance;

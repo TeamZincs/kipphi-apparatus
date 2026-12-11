@@ -68,6 +68,7 @@
         operationList,
     chartLoaded,
         refreshAll,
+        releaseChartRefs,
         selectedLineId,
         setPlayer,
         setEventSequenceEditors,
@@ -165,6 +166,13 @@ import Button from "@kpa/ui/Button.grain";
     let playerReady = $state(false);
     let playerError = $state<string | null>(null);
     let playing = $state(false);
+
+    /** 页面卸载标记：异步 boot 还没跑完就退出时，别再继续建播放器 */
+    let disposed = false;
+    /** 播放器实际持有的 `<audio>`；清理时要停掉并断开 Blob */
+    let audioEl: HTMLAudioElement | null = null;
+    /** 无音源示例谱面的离线时钟 rAF */
+    let clockFrame = 0;
 
     let currentTime = $state(0);
     let total = $state(0);
@@ -323,6 +331,8 @@ import Button from "@kpa/ui/Button.grain";
 
             const audio = musicUrl ? new Audio(musicUrl) : new Audio();
 
+            audioEl = audio;
+
             await imagesPromise;
 
             player = await Player.create(
@@ -333,6 +343,17 @@ import Button from "@kpa/ui/Button.grain";
                 respack,
                 { renderer: "webgl1" }
             );
+
+            /*
+             * await 期间页面可能已经退出。此时 boot 不能再往 store 里写，
+             * 否则新页面拿到的是上一个谱面的播放器。
+             */
+            if (disposed) {
+                player.destroy();
+                player = null;
+                return;
+            }
+
             player.hitEffectNoFollows = true;
             // 面板要直接改 player.textureMapping（换贴图立刻生效）
             setPlayer(player);
@@ -418,6 +439,8 @@ import Button from "@kpa/ui/Button.grain";
         let last = 0;
 
         const step = (now: number) => {
+            if (disposed) return;
+
             if (player && playing) {
                 const delta = last ? (now - last) / 1000 : 0;
 
@@ -426,10 +449,10 @@ import Button from "@kpa/ui/Button.grain";
             }
 
             last = now;
-            requestAnimationFrame(step);
+            clockFrame = requestAnimationFrame(step);
         };
 
-        requestAnimationFrame(step);
+        clockFrame = requestAnimationFrame(step);
     }
 
     function pause(): void {
@@ -1498,9 +1521,14 @@ function applyEdgeScroll(value: boolean): void {
 
     window.addEventListener("beforeunload", warnBeforeUnload);
 
+    let unsubscribeSelectedLine: (() => void) | null = null;
+    let unsubscribeOps: (() => void) | null = null;
+
     (async () => {
         try {
             await loadChart(route.get().params.id ?? null);
+
+            if (disposed) return;
 
             total = chart?.duration ?? 0;
 
@@ -1510,14 +1538,21 @@ function applyEdgeScroll(value: boolean): void {
 
             await bootEditors();
 
-            selectedLineId.subscribe(() => syncEditorTargets());
+            if (disposed) return;
+
+            unsubscribeSelectedLine = selectedLineId.subscribe(() => syncEditorTargets());
 
             /*
              * 谱面被改动（本页面板、撤销 / 重做、别处改了对象）→ 播放器和当前画布
              * 都要重画一次。`operationList` 是唯一真相，它发 `needsupdate` 就说明
              * 数据变了，画面不能再停在旧状态。
              */
-            operationList?.addEventListener("needsupdate", onOperationsChanged);
+            const ops = operationList;
+
+            if (ops) {
+                ops.addEventListener("needsupdate", onOperationsChanged);
+                unsubscribeOps = () => ops.removeEventListener("needsupdate", onOperationsChanged);
+            }
 
             await bootPlayer();
 
@@ -1557,6 +1592,54 @@ function applyEdgeScroll(value: boolean): void {
             ready = false;
         }
     })();
+
+    /*
+     * 路由卸载 / 退出谱面时真正释放。
+     *
+     * 之前这里没有返回值：播放器、`Chart`、音频 objectURL 和动画帧都会
+     * 留到下一次打开谱面，移动端尤其明显。
+     */
+    return () => {
+        if (disposed) return;
+
+        disposed = true;
+
+        stopAutoSave();
+        unsubscribeSelectedLine?.();
+        unsubscribeOps?.();
+
+        document.removeEventListener("fullscreenchange", onFullscreenChange);
+        window.removeEventListener("error", onWindowError);
+        window.removeEventListener("unhandledrejection", onRejection);
+        window.removeEventListener("beforeunload", warnBeforeUnload);
+
+        if (clockFrame) cancelAnimationFrame(clockFrame);
+        if (seekFrame) cancelAnimationFrame(seekFrame);
+
+        if (audioEl) {
+            audioEl.pause();
+            audioEl.src = "";
+            audioEl.load();
+            audioEl = null;
+        }
+
+        if (player) {
+            try {
+                player.pause();
+                player.destroy();
+            } catch {
+                // 播放器可能已经因为启动失败销毁过
+            }
+
+            player = null;
+        }
+
+        setEventSequenceEditors(null);
+        releaseChartRefs();
+
+        ready = false;
+        playerReady = false;
+    };
 </script>
 
 <main class="app">
