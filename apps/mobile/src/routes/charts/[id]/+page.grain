@@ -53,6 +53,7 @@
     import MultiNoteSheet from "./MultiNoteSheet.grain";
     import NoteSheet from "./NoteSheet.grain";
     import SheetShell from "./SheetShell.grain";
+    import FunctionPanel from "./FunctionPanel.grain";
 
     import { resolveSeekTarget } from "#/playback";
     import { theme } from "#/theme";
@@ -71,6 +72,7 @@
         releaseChartRefs,
         selectedLineId,
         setPlayer,
+        setNotesEditor,
         setEventSequenceEditors,
         playerShowsUI,
         playerShowsLineID,
@@ -89,7 +91,8 @@ import Button from "@kpa/ui/Button.grain";
         | "ops"
         | "errors"
         | "settings"
-        | "chart";
+        | "chart"
+        | "function";
 
     /*
      * 取词函数从 store 读：换语言时 store 换新函数，模板里所有 `_("...")`
@@ -119,7 +122,9 @@ import Button from "@kpa/ui/Button.grain";
         // 画布设置：拍数分母 / 视野跨度 / 网格密度 / NNN 参考线
         { id: "settings", label: "mobile.tabs.settings" },
         // 谱面信息：曲名 / 难度 / 作曲 / 谱师 / 曲绘 / 偏移
-        { id: "chart", label: "mobile.tabs.chart" }
+        { id: "chart", label: "mobile.tabs.chart" },
+        // 功能：曲线填充等批量生成工具
+        { id: "function", label: "mobile.tabs.function" }
     ];
 
     let activeTab = $state<MobileTab>("lines");
@@ -628,6 +633,8 @@ import Button from "@kpa/ui/Button.grain";
 
         notesEditor = new NotesEditor(notesCanvas, fitEditorCanvas(notesCanvas), ops, respack as never);
         eventEditors = new EventSequenceEditors(eventsCanvas, fitEditorCanvas(eventsCanvas), ops, 0.5);
+        // 功能页的曲线填充要读默认配置 / 当前线，并写 ghost 预览
+        setNotesEditor(notesEditor);
     // 面板要「跳到某个模板缓动的画布」，得能拿到这个实例
     setEventSequenceEditors(eventEditors);
 
@@ -2020,6 +2027,16 @@ function applyEdgeScroll(value: boolean): void {
                             {_("main.chart.exit")}
                         </Button>
                     </div>
+                </div>
+            </div>
+
+            <!-- 功能：曲线填充等批量生成工具 -->
+            <div class="slide {tabIndex === 7 ? "active" : ""}">
+                <div class="settings">
+                    <FunctionPanel
+                        active={activeTab === "function"}
+                        onnotify={notify}
+                    ></FunctionPanel>
                 </div>
             </div>
         </div>

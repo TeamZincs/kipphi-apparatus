@@ -1,0 +1,575 @@
+<script>
+    /*
+     * 「功能」面板 —— 目前只有「曲线填充音符」一项。
+     *
+     * 字段按追加10 的答复：
+     *
+     * - 起止 X 坐标 + 起止时间（beat），两组都要
+     * - 步长按 beat
+     * - 数值求值器和事件编辑器一致：缓动 / 表达式
+     * - 生成完自动选中那批音符
+     * - 生成时给音符挂一个已有的宏（可撤销）
+     *
+     * 采样与 Operation 的构造在 `@kpa/canvas/curveFill`（带单测），这里只负责
+     * 收集输入、提交、选中。
+     */
+    import * as KP from "kipphi";
+    import { Op, NoteType } from "kipphi";
+    import {
+        sampleCurve,
+        buildCurveFill,
+        type CurveFillEvaluator,
+    } from "@kpa/canvas/curveFill";
+    import Button from "@kpa/ui/Button.grain";
+    import NumField from "@kpa/ui/NumField.grain";
+    import Segmented from "@kpa/ui/Segmented.grain";
+    import { notesEditor, operationList } from "#/store";
+
+    let { active = true, onnotify } = $props<{
+        active?: boolean;
+        onnotify?: (message: string, type?: "info" | "error") => void;
+    }>();
+
+    /** 移动端的通知条在页面里；功能页通过 prop 回调，不直接依赖页面实例 */
+    const notify = (message: string, type: "info" | "error" = "info"): void => {
+        onnotify?.(message, type);
+    };
+
+    const NOTE_TYPES: [number, string][] = [
+        [NoteType.tap, "Tap"],
+        [NoteType.drag, "Drag"],
+        [NoteType.flick, "Flick"],
+        [NoteType.hold, "Hold"],
+    ];
+
+    const EVAL_KINDS: [number, string][] = [
+        [0, "缓动"],
+        [1, "表达式"],
+    ];
+
+    /** `easingFns` 的键，给原生 select 用 */
+    const EASING_NAMES = Object.keys(KP.easingFns);
+
+    let noteType = $state<number>(NoteType.tap);
+    let startXRaw = $state("0");
+    let endXRaw = $state("1");
+    let startBeatRaw = $state("0");
+    let endBeatRaw = $state("4");
+    let stepRaw = $state("1");
+    let holdBeatsRaw = $state("1");
+    let evalKind = $state(0);
+    let easingName = $state(EASING_NAMES[0] ?? "linear");
+    let expression = $state("startX + fillCurve(val) * (endX - startX)");
+    let macroId = $state("");
+
+    /*
+     * 功能页内部的标签页，类似浏览器：
+     * - 「菜单」常驻、不可关
+     * - 点菜单里的功能才打开对应标签
+     * - 功能标签可以关，关掉当前标签就回到上一个/菜单
+     */
+    type FeatureId = "curveFill";
+
+    interface FeatureEntry {
+        id: FeatureId;
+        label: string;
+    }
+
+    const FEATURES: FeatureEntry[] = [
+        { id: "curveFill", label: "曲线填充音符" },
+    ];
+
+    let activeTab = $state<"menu" | FeatureId>("menu");
+    let openTabs = $state<FeatureId[]>([]);
+
+    function showMenu(): void {
+        activeTab = "menu";
+    }
+
+    function showTab(id: FeatureId): void {
+        activeTab = id;
+    }
+
+    function openFeature(id: FeatureId): void {
+        if (!openTabs.includes(id)) {
+            openTabs = [...openTabs, id];
+        }
+
+        activeTab = id;
+    }
+
+    function closeFeature(id: FeatureId): void {
+        openTabs = openTabs.filter((tab) => tab !== id);
+
+        if (activeTab === id) {
+            activeTab = openTabs.length > 0 ? openTabs[openTabs.length - 1]! : "menu";
+        }
+
+        notesEditor?.clearCurveFillPreview();
+    }
+
+    function featureLabel(id: FeatureId): string {
+        return FEATURES.find((feature) => feature.id === id)?.label ?? id;
+    }
+
+    /*
+     * 当前谱面里已有的音符宏（原生 select 的数据源）。
+     *
+     * grain 没有 `$derived` —— 一律用 `$node`。`get` 里直接出现的 `$state`
+     * 会被编译期收集成依赖，所以输入框一变这里就重算。
+     */
+    const macros = $node({
+        get: () => {
+            const chart = operationList?.chart;
+
+            return chart
+                ? [...chart.macroLib.noteMacros.entries()].map(([id, macro]) => ({
+                      id,
+                      macro,
+                  }))
+                : [];
+        },
+    });
+
+    const num = (raw: string, fallback: number): number => {
+        const value = Number(raw);
+
+        return Number.isFinite(value) ? value : fallback;
+    };
+
+    /** 预览用：只跑采样，不建音符 */
+    const preview = $node({
+        get: () => {
+            try {
+            const evaluator: CurveFillEvaluator =
+                evalKind === 0
+                    ? {
+                          kind: "eased",
+                          easing: {
+                              getValue:
+                                  KP.easingFns[
+                                      easingName as keyof typeof KP.easingFns
+                                  ] ?? KP.easingFns.linear,
+                          },
+                      }
+                    : { kind: "expression", expression };
+
+            return {
+                ok: true as const,
+                samples: sampleCurve({
+                    startBeat: num(startBeatRaw, 0),
+                    endBeat: num(endBeatRaw, 4),
+                    stepBeats: num(stepRaw, 1),
+                    startX: num(startXRaw, 0),
+                    endX: num(endXRaw, 1),
+                    evaluator,
+                    holdBeats: num(holdBeatsRaw, 1),
+                }),
+            };
+            } catch (error) {
+                return { ok: false as const, message: String(error) };
+            }
+        },
+    });
+
+    /*
+     * 参数一变就把 ghost 写进音符画布。
+     *
+     * `get` 里直接出现 `preview` 和 `noteType`，任一变化都会重跑；
+     * `setCurveFillPreview` 内部会 `draw()`，所以画布上立即可见。
+     *
+     * 这是 $node 的副作用用法（和 MonacoEditor 的 `_typesSync` 一样）——
+     * grain 的编译期依赖只收集 `get` 里直接出现的名字，函数调用里面的
+     * 读取不算依赖，正好符合「只在参数变化时同步」。
+     */
+    const _ghostSync = $node({
+        get: () => {
+            if (!notesEditor) return 0;
+
+            // 外层切走，或者不在曲线填充标签上时都不要留 ghost
+            if (!active || activeTab !== "curveFill") {
+                notesEditor.clearCurveFillPreview();
+
+                return 0;
+            }
+
+            if (preview.ok && preview.samples.length > 0) {
+                notesEditor.setCurveFillPreview(
+                    preview.samples,
+                    noteType as NoteType,
+                    num(holdBeatsRaw, 1),
+                );
+            } else {
+                notesEditor.clearCurveFillPreview();
+            }
+
+            return 0;
+        },
+    });
+
+    /** 执行：整批提交为一条 ComplexOperation，然后自动选中 */
+    function run(): void {
+        if (!operationList?.chart || !notesEditor?.target) {
+            notify("谱面还没加载好", "error");
+
+            return;
+        }
+
+        const evaluator: CurveFillEvaluator =
+            evalKind === 0
+                ? {
+                      kind: "eased",
+                      easing: {
+                          getValue:
+                              KP.easingFns[
+                                  easingName as keyof typeof KP.easingFns
+                              ] ?? KP.easingFns.linear,
+                      },
+                  }
+                : { kind: "expression", expression };
+
+        try {
+            const outcome = buildCurveFill(
+                {
+                    startBeat: num(startBeatRaw, 0),
+                    endBeat: num(endBeatRaw, 4),
+                    stepBeats: num(stepRaw, 1),
+                    startX: num(startXRaw, 0),
+                    endX: num(endXRaw, 1),
+                    evaluator,
+                    holdBeats: num(holdBeatsRaw, 1),
+                },
+                {
+                    chart: operationList.chart,
+                    line: notesEditor.target,
+                    noteType: noteType as NoteType,
+                    macro: macroId
+                        ? operationList.chart.macroLib.noteMacros.get(macroId)
+                        : undefined,
+                    /*
+                     * 用编辑器自己的默认配置做底：`absoluteYOffset: 0` 之类必须
+                     * 带上，否则 `Note` 构造函数会算出 `NaN`。
+                     */
+                    defaults: {
+                        ...notesEditor.defaultNoteConfig,
+                        above: notesEditor.noteAbove ? 1 : 0,
+                        speed: notesEditor.targetNNList?.speed ?? 1,
+                    },
+                },
+            );
+
+            const all = new Op.ComplexOperation(...outcome.operations);
+
+            all.updatesEditor = true;
+            all.comboDelta = NaN;
+            operationList.do(all);
+
+            // 自动选中新生成的那批（和 notesEditor 粘贴后一致）
+            const selected = new Set(outcome.notes);
+
+            notesEditor.notesSelection = selected;
+            notesEditor.dispatchEvent(
+                Object.assign(new Event("notescopeselected"), {
+                    notes: selected,
+                }),
+            );
+
+            // 已经落成真音符了，清掉 ghost，免得半透明副本和实体叠在一起
+            notesEditor.clearCurveFillPreview();
+
+            notify(`已生成 ${outcome.notes.length} 个音符`, "info");
+        } catch (error) {
+            notify(String(error), "error");
+        }
+    }
+</script>
+
+<script onmount>
+    // 切走「功能」页时把 ghost 收掉，别留在画布上
+    return () => notesEditor?.clearCurveFillPreview();
+</script>
+
+<div class="function-panel">
+    <div class="tabs" role="tablist">
+        <button
+            class="tab {activeTab === 'menu' ? 'active' : ''}"
+            role="tab"
+            onclick={showMenu}
+        >
+            <span>菜单</span>
+        </button>
+
+        {#for tab of openTabs with key = tab}
+            <button
+                class="tab {activeTab === tab ? 'active' : ''}"
+                role="tab"
+                onclick={() => showTab(tab)}
+            >
+                <span>{featureLabel(tab)}</span>
+                <span
+                    class="close"
+                    role="button"
+                    title="关闭"
+                    onclick={(event) => {
+                        // 别让关闭按钮顺带切一次标签
+                        event.stopPropagation();
+                        closeFeature(tab);
+                    }}
+                >×</span>
+            </button>
+        {/for}
+    </div>
+
+    <div class="tab-body">
+        {#if activeTab === "menu"}
+            <div class="menu-list">
+                <p class="menu-hint">选择一个功能打开</p>
+                {#for feature of FEATURES with key = feature.id}
+                    <button class="menu-item" onclick={() => openFeature(feature.id)}>
+                        <span>{feature.label}</span>
+                        <span class="chevron">›</span>
+                    </button>
+                {/for}
+            </div>
+        {:else if activeTab === "curveFill"}
+            <div class="panel">
+                <h3 class="title">曲线填充音符</h3>
+
+    <div class="field">
+        <span>音符类型</span>
+        <Segmented options={NOTE_TYPES} bind:value={noteType} />
+    </div>
+
+    <div class="grid">
+        <label class="field">
+            <span>起点 X</span>
+            <NumField bind:value={startXRaw} step="0.01" />
+        </label>
+        <label class="field">
+            <span>起点时间（拍）</span>
+            <NumField bind:value={startBeatRaw} step="0.25" />
+        </label>
+        <label class="field">
+            <span>终点 X</span>
+            <NumField bind:value={endXRaw} step="0.01" />
+        </label>
+        <label class="field">
+            <span>终点时间（拍）</span>
+            <NumField bind:value={endBeatRaw} step="0.25" />
+        </label>
+        <label class="field">
+            <span>步长（拍）</span>
+            <NumField bind:value={stepRaw} step="0.25" />
+        </label>
+        {#if noteType === NoteType.hold}
+            <label class="field">
+                <span>Hold 长度（拍）</span>
+                <NumField bind:value={holdBeatsRaw} step="0.25" />
+            </label>
+        {/if}
+    </div>
+
+    <div class="field">
+        <span>数值求值器</span>
+        <Segmented options={EVAL_KINDS} bind:value={evalKind} />
+    </div>
+
+    {#if evalKind === 0}
+        <label class="field">
+            <span>缓动</span>
+            <select bind:value={easingName}>
+                {#for name of EASING_NAMES with key = name}
+                    <option value={name}>{name}</option>
+                {/for}
+            </select>
+        </label>
+    {:else}
+        <label class="field">
+            <span>表达式</span>
+            <input type="text" bind:value={expression} />
+        </label>
+        <p class="hint">可用 val / startX / endX / fillCurve / easingFns</p>
+    {/if}
+
+    <label class="field">
+        <span>宏（可选）</span>
+        <select bind:value={macroId}>
+            <option value="">不挂宏</option>
+            {#for item of macros with key = item.id}
+                <option value={item.id}>{item.id}</option>
+            {/for}
+        </select>
+    </label>
+
+    <div class="preview">
+        {#if preview.ok}
+            将生成 {preview.samples.length} 个音符
+        {:else}
+            <span class="error">{preview.message}</span>
+        {/if}
+    </div>
+
+                <Button onclick={run} disabled={!preview.ok || preview.samples.length === 0}>
+                    执行
+                </Button>
+            </div>
+        {/if}
+    </div>
+</div>
+
+<style>
+    .function-panel {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        font-size: 12px;
+    }
+
+    .tabs {
+        display: flex;
+        gap: 2px;
+        overflow-x: auto;
+        border-bottom: 1px solid var(--border-strong, #4a4a4a);
+        padding: 0 2px;
+    }
+
+    .tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+        max-width: 180px;
+        padding: 6px 10px;
+        border: 1px solid transparent;
+        border-bottom: none;
+        border-radius: 6px 6px 0 0;
+        background: transparent;
+        color: var(--text-dim, #888);
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .tab:hover {
+        background: var(--surface-hover, #3a3a3a);
+    }
+
+    .tab.active {
+        background: var(--surface, #303030);
+        border-color: var(--border-strong, #4a4a4a);
+        color: var(--text, #ddd);
+    }
+
+    .tab > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        color: var(--text-dim, #888);
+        line-height: 1;
+    }
+
+    .close:hover {
+        background: var(--surface-hover, #4a4a4a);
+        color: var(--text, #ddd);
+    }
+
+    .tab-body {
+        min-height: 0;
+        padding-top: 8px;
+    }
+
+    .menu-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .menu-hint {
+        margin: 0 0 2px;
+        color: var(--text-dim, #888);
+        font-size: 11px;
+    }
+
+    .menu-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        border: 1px solid var(--border-strong, #4a4a4a);
+        border-radius: 5px;
+        background: var(--surface, #303030);
+        color: var(--text, #ddd);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .menu-item:hover {
+        background: var(--surface-hover, #3a3a3a);
+    }
+
+    .chevron {
+        color: var(--text-dim, #888);
+    }
+
+    .panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 0;
+        font-size: 12px;
+    }
+
+    .title {
+        margin: 0 0 4px;
+        font-size: 13px;
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px 10px;
+    }
+
+    .field {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+    }
+
+    .field > span {
+        color: var(--text-dim, #888);
+    }
+
+    select,
+    input[type="text"] {
+        min-width: 0;
+        padding: 3px 5px;
+        border: 1px solid var(--border-strong, #4a4a4a);
+        border-radius: 4px;
+        background: var(--surface, #303030);
+        color: var(--text, #ddd);
+        font: inherit;
+        font-size: 12px;
+    }
+
+    .hint,
+    .preview {
+        margin: 0;
+        color: var(--text-dim, #888);
+        font-size: 11px;
+    }
+
+    .error {
+        color: #e5484d;
+    }
+</style>

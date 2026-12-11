@@ -306,6 +306,9 @@ export interface I18nMapping {
 "about.apparatus": never;
 "about.kipphi": never;
 "about.webdemuxer": never;
+"about.licenses": never;
+"about.noLicenseText": never;
+"about.dependencies": never;
 "general.pixel": never;
 "general.preservesPitch": never;
 "general.eventTypes.moveX": never;
@@ -339,6 +342,7 @@ export interface I18nMapping {
 "mobile.tabs.ops": never;
 "mobile.tabs.errors": never;
 "mobile.tabs.settings": never;
-"mobile.tabs.chart": never
+"mobile.tabs.chart": never;
+"mobile.tabs.function": never
 }
 

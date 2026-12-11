@@ -8,7 +8,7 @@ import { writable } from '@graints/runtime';
 
 import { Chart, JudgeLine, KPAError, Op } from 'kipphi';
 import type { Player } from 'kipphi-player';
-import type { EventSequenceEditors } from '@kpa/canvas';
+import type { EventSequenceEditors, NotesEditor } from '@kpa/canvas';
 
 import { getChartProject } from './background';
 import { isTauri } from './tauri';
@@ -31,6 +31,16 @@ export let chartId: string | null = null;
  * 而不是只留在页面里 —— 桌面端 `store.ts` 也是同样的做法。
  */
 export let player: Player | null = null;
+
+/**
+ * 音符编辑器。功能页的曲线填充要读默认音符配置、当前判定线，并把
+ * ghost 预览写进画布；和桌面端一样放 store 里跨面板共享。
+ */
+export let notesEditor: NotesEditor | null = null;
+
+export function setNotesEditor(instance: NotesEditor | null): void {
+    notesEditor = instance;
+}
 
 /*
  * ---------- 播放器设置 ----------
@@ -127,6 +137,7 @@ export function releaseChartRefs(): void {
     }
 
     setPlayer(null);
+    setNotesEditor(null);
     setEventSequenceEditors(null);
     operationList = null;
     chart = null;
