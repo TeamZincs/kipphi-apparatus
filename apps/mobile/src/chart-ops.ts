@@ -35,8 +35,10 @@ import {
 } from '@kpa/shared/background/tauri';
 import {
     commonArchiveBase,
+    initialImportProgress,
     stripArchiveBase,
-    unzip
+    unzip,
+    type ImportProgress
 } from '@kpa/shared/uncompress';
 
 const AUDIO_EXT = /\.(ogg|mp3|wav|m4a)$/i;
@@ -309,16 +311,34 @@ function typeAndTitleOf(content: string, fallback: string): [ChartType, string] 
  *   `info.txt` → `metadata.json` → 按扩展名猜。
  * 剩下的**所有文件**都作为额外文件落盘（视频 / 着色器 / 纹理 / 音频依赖…）。
  */
-export async function importChartFile(file: File): Promise<string> {
+export async function importChartFile(
+    file: File,
+    onProgress?: (progress: ImportProgress) => void,
+): Promise<string> {
+    const progress = initialImportProgress();
+    const emit = (patch: Partial<ImportProgress>, stage?: ImportProgress['stage']): void => {
+        if (stage) progress.stage = stage;
+        Object.assign(progress, patch);
+        onProgress?.({ ...progress });
+    };
+
+    // 让界面先把阶段切换画出来（解压/读写 IPC 之间本来就有 await，这里补同步阶段）
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
     const id = await idForImport(file);
 
     if (file.name.toLowerCase().endsWith('.json')) {
+        emit({}, 'metadata');
         const content = await file.text();
         const [chartType, title] = typeAndTitleOf(content, file.name.replace(/\.[^.]+$/, ''));
         const chartFile = `chart.${chartType === 'RPE' ? 'rpe' : 'kpa'}.json`;
 
+        await tick();
+        emit({ resourceTotal: 0 }, 'core');
         await createChartDir(id);
         await saveTextFile(id, chartFile, content);
+        await tick();
+        emit({}, 'resources');
         await saveChartMeta(id, {
             title,
             chart: chartFile,
@@ -328,14 +348,27 @@ export async function importChartFile(file: File): Promise<string> {
             durationSecs: 0
         } as ChartMetadata);
 
+        emit({}, 'done');
+
         return id;
     }
 
-    const archive = await unzip(file);
+    emit({}, 'extract');
+    const archive = await unzip(file, ({ done, total, file: unzipped }) => {
+        emit({
+            unzipDone: done,
+            unzipTotal: total,
+            unzipFile: unzipped || null
+        });
+    });
 
-    if (!archive.success || archive.files.length === 0) throw new Error('压缩包解不开');
+    if (!archive.success || archive.files.length === 0) {
+        throw new Error(archive.error ? `解压失败：${archive.error}` : '压缩包解不开');
+    }
 
     const files = archive.files;
+    emit({}, 'metadata');
+    await tick();
     const findByName = (predicate: (name: string) => boolean) =>
         files.find((item) => predicate(item.name.toLowerCase()));
 
@@ -379,6 +412,8 @@ export async function importChartFile(file: File): Promise<string> {
 
     if (!chart) throw new Error('压缩包里没找到谱面文件');
 
+    emit({}, 'core');
+    await tick();
     const chartContent = new TextDecoder().decode(chart.buffer);
     const [chartType, title] = typeAndTitleOf(chartContent, file.name.replace(/\.[^.]+$/, ''));
 
@@ -405,7 +440,12 @@ export async function importChartFile(file: File): Promise<string> {
             data: item.buffer
         }));
 
-    return await importChart({
+    const durationSecs = music ? await audioDuration(music.buffer, musicMime) : 0;
+
+    emit({ resourceTotal: extraFiles.length, resourceDone: 0 }, 'resources');
+    await tick();
+
+    const result = await importChart({
         id,
         chartContent,
         chartType,
@@ -414,7 +454,11 @@ export async function importChartFile(file: File): Promise<string> {
         musicExtension: music?.name.split('.').pop() ?? 'ogg',
         illustrationData: image?.buffer ?? new ArrayBuffer(0),
         illustrationExtension: image?.name.split('.').pop() ?? 'png',
-        durationSecs: music ? await audioDuration(music.buffer, musicMime) : 0,
+        durationSecs,
         extraFiles
     });
+
+    emit({ resourceDone: extraFiles.length }, 'done');
+
+    return result;
 }

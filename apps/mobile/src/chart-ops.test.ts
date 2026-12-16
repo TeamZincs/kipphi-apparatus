@@ -31,7 +31,15 @@ beforeAll(async () => {
     mock.module("@kpa/shared/uncompress", () => ({
         unzip: async () => new Map(),
         commonArchiveBase: () => "",
-        stripArchiveBase: (name: string) => name
+        stripArchiveBase: (name: string) => name,
+        initialImportProgress: () => ({
+            stage: "idle",
+            unzipDone: 0,
+            unzipTotal: 0,
+            unzipFile: null,
+            resourceDone: 0,
+            resourceTotal: 0
+        })
     }));
 
     const module = await import("./chart-ops");

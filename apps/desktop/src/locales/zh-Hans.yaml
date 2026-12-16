@@ -102,6 +102,16 @@ import:
   unzipSuccess: 解压成功。
   noMeta: 未找到元数据，自动推断
   gotFile: 已获得三大文件。
+  progressTitle: 正在导入
+  stageExtract: 解压压缩包
+  stageMetadata: 获取元数据
+  stageCore: 获取谱面、音乐、曲绘
+  stageResources: 复制其他资源
+  unzipProgress: 解压进度
+  unzipWaiting: 准备中…
+  unzipLatest: 最近完成：{file}
+  resourcesCount: 复制其他资源（{count} 个）
+  failed: "导入失败："
 form:
   hint: 谱面标识符用于索引谱面，请尽量使用易于记忆的纯英文+数字名称（最好不要包含空格）
   id: 谱面标识符

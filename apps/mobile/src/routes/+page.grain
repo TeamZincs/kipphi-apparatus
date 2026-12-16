@@ -3,6 +3,11 @@
 
     import { queryCharts } from "#/background";
     import { createChart, importChartFile } from "#/chart-ops";
+    import {
+        initialImportProgress,
+        type ImportProgress,
+        type ImportStage,
+    } from "@kpa/shared/uncompress";
     import { isTauri } from "#/tauri";
 
     interface Item {
@@ -17,6 +22,70 @@
     let loading = $state(true);
     let error = $state<string | null>(null);
     let busy = $state<string | null>(null);
+
+    type StageKey = "extract" | "metadata" | "core" | "resources";
+
+    const IMPORT_STAGES: StageKey[] = ["extract", "metadata", "core", "resources"];
+    const STAGE_LABELS: Record<StageKey, string> = {
+        extract: "解压压缩包",
+        metadata: "获取元数据",
+        core: "获取谱面、音乐、曲绘",
+        resources: "复制其他资源",
+    };
+
+    let importDialog = $state(false);
+    let importProgress = $state<ImportProgress>(initialImportProgress());
+    let importError = $state<string | null>(null);
+
+    function setImportDialog(value: boolean): void {
+        importDialog = value;
+    }
+
+    function setImportProgress(value: ImportProgress): void {
+        importProgress = { ...value };
+    }
+
+    function setImportError(value: string | null): void {
+        importError = value;
+    }
+
+    function errorText(e: unknown): string {
+        if (e instanceof Error) return e.message || e.name;
+        if (typeof e === "string") return e;
+        try {
+            return JSON.stringify(e);
+        } catch {
+            return String(e);
+        }
+    }
+
+    function stageState(stage: StageKey, current: ImportStage): string {
+        if (current === "done") return "done";
+        if (current === "idle") return "pending";
+
+        const order: readonly ImportStage[] = IMPORT_STAGES;
+        const currentIndex = order.indexOf(current);
+        const index = order.indexOf(stage);
+
+        if (index < currentIndex) return "done";
+        if (index === currentIndex) return "active";
+        return "pending";
+    }
+
+    function stageFill(
+        stage: StageKey,
+        current: ImportStage,
+        progress: ImportProgress,
+    ): string {
+        if (stageState(stage, current) === "done") return "100%";
+        if (stageState(stage, current) !== "active") return "0%";
+
+        if (stage === "extract" && progress.unzipTotal > 0) {
+            return `${Math.round((progress.unzipDone / progress.unzipTotal) * 100)}%`;
+        }
+
+        return "55%";
+    }
 
     let askingTitle = $state(false);
     let draftTitle = $state("");
@@ -49,7 +118,7 @@
     }
 
     function fail(e: unknown) {
-        error = e instanceof Error ? e.message : String(e);
+        error = errorText(e);
     }
 
     async function refresh() {
@@ -157,30 +226,46 @@
         fileInput?.click();
     }
 
+    function closeImportDialog(): void {
+        setImportDialog(false);
+        setImportError(null);
+        error = null;
+        void refresh();
+    }
+
     async function onFiles(event: Event) {
         const input = event.target as HTMLInputElement;
         const files = [...(input.files ?? [])];
 
         if (files.length === 0) return;
 
-        busy = files.length > 1 ? `正在导入 ${files.length} 个文件…` : "正在导入…";
+        setImportError(null);
+        setImportProgress(initialImportProgress());
+        setImportDialog(true);
 
         try {
             let last: string | null = null;
 
-            for (const file of files) last = await importChartFile(file);
+            for (const file of files) {
+                last = await importChartFile(file, (progress) => {
+                    setImportProgress(progress);
+                });
+            }
 
             if (files.length === 1 && last) {
+                setImportDialog(false);
                 navigate(`/charts/${encodeURIComponent(last)}`);
 
                 return;
             }
 
             await refresh();
+            setImportDialog(false);
         } catch (e) {
+            const message = errorText(e);
+            setImportError(message);
             fail(e);
         } finally {
-            busy = null;
             input.value = "";
         }
     }
@@ -230,13 +315,71 @@
     </div>
 
     <div class="actions">
-        <button class="action" onclick={startCreate} disabled={busy !== null}>新建</button>
-        <button class="action primary" onclick={startImport} disabled={busy !== null}>导入</button>
+        <button
+            class="action"
+            onclick={startCreate}
+            disabled={busy !== null || importDialog}
+        >新建</button>
+        <button
+            class="action primary"
+            onclick={startImport}
+            disabled={busy !== null || importDialog}
+        >导入</button>
         <button class="action" onclick={() => navigate("/about")}>关于</button>
     </div>
 
     {#if busy}
         <div class="busy">{busy}</div>
+    {/if}
+
+    {#if importDialog}
+        <div class="dialog-mask">
+            <div class="dialog import-dialog">
+                <p class="dialog-title">正在导入谱面</p>
+                <div class="segments" role="progressbar">
+                    {#for stage of IMPORT_STAGES with key = stage}
+                        <div class="segment {stageState(stage, importProgress.stage)}">
+                            <div
+                                class="segment-fill"
+                                style="width: {stageFill(stage, importProgress.stage, importProgress)}"
+                            ></div>
+                            <span class="segment-label">{STAGE_LABELS[stage]}</span>
+                        </div>
+                    {/for}
+                </div>
+
+                {#if importProgress.stage === "extract" || importProgress.unzipTotal > 0}
+                    <div class="import-status">
+                        <span>
+                            解压进度：
+                            {#if importProgress.unzipTotal > 0}
+                                {importProgress.unzipDone} / {importProgress.unzipTotal}
+                            {:else}
+                                准备中…
+                            {/if}
+                        </span>
+                        {#if importProgress.unzipFile}
+                            <span class="import-file" title={importProgress.unzipFile}>
+                                最近完成：{importProgress.unzipFile}
+                            </span>
+                        {/if}
+                    </div>
+                {/if}
+
+                {#if importProgress.stage === "resources" && importProgress.resourceTotal > 0}
+                    <div class="import-status">
+                        <span>复制其他资源（{importProgress.resourceTotal} 个）</span>
+                    </div>
+                {/if}
+
+                {#if importError}
+                    <p class="dialog-error">导入失败：{importError}</p>
+                    <div class="dialog-actions">
+                        <button class="action" onclick={closeImportDialog}>关闭</button>
+                    </div>
+                {/if}
+            </div>
+        </div>
     {/if}
 
     {#if askingTitle}
@@ -300,7 +443,9 @@
         multiple
         accept=".pez,.zip,.json"
         bind:this={fileInput}
-        onchange={onFiles}
+        onchange={(event) => {
+            void onFiles(event);
+        }}
     />
 
     <!-- 新建谱面用的两个文件选择器（藏起来，由对话框里的按钮触发） -->
@@ -558,6 +703,74 @@
     margin: 0;
     color: #ff7b72;
     font-size: 0.85em;
+    line-height: 1.5;
+    word-break: break-word;
+}
+
+.import-dialog {
+    max-width: 360px;
+}
+
+.segments {
+    display: flex;
+    gap: 4px;
+}
+
+.segment {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.segment-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: rgba(120, 170, 255, 0.25);
+    transition: width 0.18s ease;
+}
+
+.segment.active .segment-fill {
+    background: rgba(120, 170, 255, 0.5);
+}
+
+.segment-label {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0 3px;
+    font-size: 10px;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.segment.pending .segment-label {
+    color: var(--text-dim);
+}
+
+.import-status {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.import-file {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .file-input {

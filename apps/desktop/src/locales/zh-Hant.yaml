@@ -91,6 +91,16 @@ import:
   unzipSuccess: 解壓成功。
   noMeta: 未找到後設資料，自動推斷
   gotFile: 已獲得三大檔案。
+  progressTitle: 正在導入
+  stageExtract: 解壓壓縮包
+  stageMetadata: 取得中繼資料
+  stageCore: 取得譜面、音樂、曲繪
+  stageResources: 複製其他資源
+  unzipProgress: 解壓進度
+  unzipWaiting: 準備中…
+  unzipLatest: 最近完成：{file}
+  resourcesCount: 複製其他資源（{count} 個）
+  failed: "導入失敗："
 form:
   hint: 譜面標識符用於索引譜面，請盡量使用易於記憶的純英文 + 數字名稱（最好不要包含空格）
   id: 譜面標識符

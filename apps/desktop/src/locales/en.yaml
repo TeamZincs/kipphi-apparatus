@@ -91,6 +91,16 @@ import:
   unzipSuccess: Unzip successful.
   noMeta: Metadata not found, inferring.
   gotFile: Got the chart, illustration and music files.
+  progressTitle: Importing
+  stageExtract: Extract archive
+  stageMetadata: Read metadata
+  stageCore: Read chart, music & illustration
+  stageResources: Copy other resources
+  unzipProgress: Unzip progress
+  unzipWaiting: Preparing…
+  unzipLatest: "Latest: {file}"
+  resourcesCount: "Copying other resources ({count})"
+  failed: "Import failed: "
 form:
   hint: Chart identifier is used to index charts. Please use easy-to-remember English + numeric names (preferably without spaces)
   id: Chart Identifier

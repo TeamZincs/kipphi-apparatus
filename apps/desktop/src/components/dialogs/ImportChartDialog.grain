@@ -21,10 +21,89 @@
         queryMeta,
         type ChartMetadata
     } from "#/background";
-    import { unzip, commonArchiveBase, stripArchiveBase } from "#/uncompress";
+    import {
+        unzip,
+        commonArchiveBase,
+        stripArchiveBase,
+        initialImportProgress,
+        type ImportProgress,
+        type ImportStage,
+    } from "#/uncompress";
     import { notify } from "#/notify";
     /** 导入完成：参数是新谱面的 id */
     let { oncreated } = $props<{ oncreated: (id: string) => void }>();
+
+    type StageKey = "extract" | "metadata" | "core" | "resources";
+
+    const ARCHIVE_STAGES: StageKey[] = ["extract", "metadata", "core", "resources"];
+    const RETAIL_STAGES: StageKey[] = ["metadata", "core", "resources"];
+
+    const STAGE_LABELS: Record<StageKey, "import.stageExtract" | "import.stageMetadata" | "import.stageCore" | "import.stageResources"> = {
+        extract: "import.stageExtract",
+        metadata: "import.stageMetadata",
+        core: "import.stageCore",
+        resources: "import.stageResources",
+    };
+
+    let importProgress = $state<ImportProgress>(initialImportProgress());
+    let importError = $state<string | null>(null);
+
+    /** 同步改状态：`$state` 在 async 函数里赋值不会生成刷新调用 */
+    function setImportProgress(next: ImportProgress): void {
+        importProgress = { ...next };
+    }
+
+    function setImportError(value: string | null): void {
+        importError = value;
+    }
+
+    function messageOf(error: unknown): string {
+        return error instanceof Error ? error.message || error.name : String(error);
+    }
+
+    function updateProgress(
+        state: ImportProgress,
+        patch: Partial<ImportProgress>,
+        stage?: ImportStage,
+    ): void {
+        if (stage) state.stage = stage;
+        Object.assign(state, patch);
+        setImportProgress(state);
+    }
+
+    function delayTick(): Promise<void> {
+        return new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    /** 阶段状态：done / active / pending */
+    function stageState(stage: StageKey, current: ImportStage, order: StageKey[]): string {
+        if (current === "done") return "done";
+        if (current === "idle") return "pending";
+
+        const currentIndex = order.indexOf(current as StageKey);
+        const index = order.indexOf(stage);
+
+        if (index < currentIndex) return "done";
+        if (index === currentIndex) return "active";
+        return "pending";
+    }
+
+    /** 当前阶段在分段条里的填充比例 */
+    function stageFill(
+        stage: StageKey,
+        current: ImportStage,
+        order: StageKey[],
+        progress: ImportProgress,
+    ): string {
+        if (stageState(stage, current, order) === "done") return "100%";
+        if (stageState(stage, current, order) !== "active") return "0%";
+
+        if (stage === "extract" && progress.unzipTotal > 0) {
+            return `${Math.round((progress.unzipDone / progress.unzipTotal) * 100)}%`;
+        }
+
+        return "55%";
+    }
 
     /** 同步改状态：`$state` 在 async 函数里赋值不会生成刷新调用 */
     function setProcessing(value: boolean): void {
@@ -54,134 +133,174 @@
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         return new Promise((resolve) => {
-            audio.addEventListener(
-                "loadedmetadata",
-                () => {
-                    resolve(audio.duration);
-                    URL.revokeObjectURL(url);
-                },
-                { once: true },
-            );
+            const finish = (duration: number) => {
+                resolve(Number.isFinite(duration) ? duration : 0);
+                URL.revokeObjectURL(url);
+            };
+
+            audio.addEventListener("loadedmetadata", () => finish(audio.duration), { once: true });
+            // 音频坏 / 解码失败时事件不会再来，不能一直挂住导入
+            audio.addEventListener("error", () => finish(0), { once: true });
         });
     }
 
     async function createWithRetail() {
-        if (!processing) {
-            setProcessing(true);
-        } else {
-            return;
-        }
-        const chart = chartFileInput.files?.[0];
-        const music = musicFileInput.files?.[0];
-        const illustration = illustrationFileInput.files?.[0];
-        if (!music) {
-            alert(_("form.alert.music"));
-            return;
-        }
-        if (!chart) {
-            alert(_("import.alert.chart"));
-            return;
-        }
-        if (!illustration) {
-            alert(_("form.alert.illustration"));
-            return;
-        }
-        await createWithFiles(chart, music, illustration);
+        if (processing) return;
 
-        setSuccess(true);
-        // 导完了：交给父组件刷新列表、关窗
-        oncreated(idInput.value);
-    }
-    async function createWithArchive() {
-        if (!processing) {
-            setProcessing(true);
-        } else {
-            return;
-        }
-        const archive = archiveFileInput.files?.[0];
-        if (!archive) {
-            alert(_("import.alert.archive"));
-            return;
-        }
-        const result = await unzip(archive);
-        if (!result.success) {
-            alert(_("import.alert.unzipFailed"));
-            return;
-        }
-        notify(_("import.unzipSuccess"), "info");
-        const files = result.files;
-        let chart: File, music: File, illustration: File;
-        let mName: string, cName: string, iName: string;
-        // 压缩包可能整体套了一层目录（`MyChart/info.txt`）：按全名或后缀找
-        const findEntry = (name: string) =>
-            files.find((n) => n.name === name) ??
-            (name ? files.find((n) => n.name.endsWith(`/${name}`)) : undefined);
-        const infoTxt = findEntry("info.txt");
-        const metadataJson = findEntry("metadata.json");
-        const makeFile = (name: string, mimeType: string) => {
-            const entry = findEntry(name);
-            if (!entry) {
-                alert(_("import.alert.incompleteArchive", {values:{missing:name}}));
-                throw new Error(`Missing file: ${name}`);
-            }
-            const file = new File([entry.buffer], name.split("/").pop() ?? name, {type:mimeType});
-            return file;
-        }
-        if (infoTxt) {
-            const info = parseRawInfoTxt(infoTxt.buffer);
-            mName = info.Song;
-            cName = info.Chart;
-            iName = info.Picture;
-        } else if (metadataJson) {
-            const info = JSON.parse(new TextDecoder().decode(metadataJson.buffer)) as ChartMetadata;
-            mName = info.music;
-            cName = info.chart;
-            iName = info.illustration;
-        } else {
-            notify(_("import.noMeta"), "warning")
-            const filenames = files.map((n) => n.name);
-            mName = filenames.find((n) => mime.getType(n)?.includes("audio")) || "";
-            cName = filenames.find((n) => n.endsWith(".json")) || "";
-            iName = filenames.find((n) => mime.getType(n)?.includes("image")) || "";
-            if (!(mName && cName && iName)) {
-                alert(_("import.alert.incompleteArchive", {values:{missing: "META"}}));
+        setProcessing(true);
+        setImportError(null);
+        const state = initialImportProgress();
+        setImportProgress(state);
+
+        try {
+            const chart = chartFileInput.files?.[0];
+            const music = musicFileInput.files?.[0];
+            const illustration = illustrationFileInput.files?.[0];
+            if (!music) {
+                alert(_("form.alert.music"));
                 return;
             }
-        }
-        if (!(mName && cName && iName)) {
-            alert(_("import.alert.imcompleteMeta"));
-        }
-        if (!mime.getType(mName)) {
-            alert(_("form.alert.unknownAudioType", {values:{filename:mName}}));
-            return;
-        }
-        if (!mime.getType(iName)) {
-            alert(_("form.alert.unknownImageType", {values:{filename:iName}}));
-            return;
-        }
-        const chartEntry = findEntry(cName);
-        const musicEntry = findEntry(mName);
-        const imageEntry = findEntry(iName);
-        chart = makeFile(cName, "application/json");
-        music = makeFile(mName, mime.getType(mName) as string);
-        illustration = makeFile(iName, mime.getType(iName) as string);
+            if (!chart) {
+                alert(_("import.alert.chart"));
+                return;
+            }
+            if (!illustration) {
+                alert(_("form.alert.illustration"));
+                return;
+            }
 
-        // 收集额外文件：去掉压缩包外层目录，按相对谱面根目录落盘
-        const taken = new Set([infoTxt, metadataJson, chartEntry, musicEntry, imageEntry]);
-        const archiveBase = commonArchiveBase(files, (infoTxt ?? metadataJson)?.name);
-        const extraFiles = result.files
-            .filter((f) => !taken.has(f))
-            .map((f) => ({
-                name: stripArchiveBase(f.name, archiveBase),
-                data: f.buffer
-            }));
+            const ok = await createWithFiles(chart, music, illustration, undefined, state, false);
 
-        notify(_("import.gotFile"), "info")
-        await createWithFiles(chart, music, illustration, extraFiles);
+            if (ok) {
+                setSuccess(true);
+                // 导完了：交给父组件刷新列表、关窗
+                oncreated(idInput.value);
+            }
+        } catch (error) {
+            const message = messageOf(error);
+            setImportError(message);
+            notify(`${_("import.failed")}${message}`, "error");
+        } finally {
+            setProcessing(false);
+        }
+    }
 
-        setSuccess(true);
-        // 导完了：交给父组件刷新列表、关窗
-        oncreated(idInput.value);
+    async function createWithArchive() {
+        if (processing) return;
+
+        setProcessing(true);
+        setImportError(null);
+        const state = initialImportProgress();
+        setImportProgress(state);
+
+        try {
+            const archive = archiveFileInput.files?.[0];
+            if (!archive) {
+                alert(_("import.alert.archive"));
+                return;
+            }
+
+            updateProgress(state, {}, "extract");
+            const result = await unzip(archive, ({ done, total, file }) => {
+                updateProgress(state, {
+                    unzipDone: done,
+                    unzipTotal: total,
+                    unzipFile: file || null,
+                });
+            });
+            if (!result.success) {
+                const message = result.error || _("import.alert.unzipFailed");
+                setImportError(message);
+                notify(`${_("import.failed")}${message}`, "error");
+                return;
+            }
+            notify(_("import.unzipSuccess"), "info");
+
+            updateProgress(state, {}, "metadata");
+            await delayTick();
+
+            const files = result.files;
+            let chart: File, music: File, illustration: File;
+            let mName: string, cName: string, iName: string;
+            // 压缩包可能整体套了一层目录（`MyChart/info.txt`）：按全名或后缀找
+            const findEntry = (name: string) =>
+                files.find((n) => n.name === name) ??
+                (name ? files.find((n) => n.name.endsWith(`/${name}`)) : undefined);
+            const infoTxt = findEntry("info.txt");
+            const metadataJson = findEntry("metadata.json");
+            const makeFile = (name: string, mimeType: string) => {
+                const entry = findEntry(name);
+                if (!entry) {
+                    alert(_("import.alert.incompleteArchive", {values:{missing:name}}));
+                    throw new Error(`Missing file: ${name}`);
+                }
+                const file = new File([entry.buffer], name.split("/").pop() ?? name, {type:mimeType});
+                return file;
+            }
+            if (infoTxt) {
+                const info = parseRawInfoTxt(infoTxt.buffer);
+                mName = info.Song;
+                cName = info.Chart;
+                iName = info.Picture;
+            } else if (metadataJson) {
+                const info = JSON.parse(new TextDecoder().decode(metadataJson.buffer)) as ChartMetadata;
+                mName = info.music;
+                cName = info.chart;
+                iName = info.illustration;
+            } else {
+                notify(_("import.noMeta"), "warning")
+                const filenames = files.map((n) => n.name);
+                mName = filenames.find((n) => mime.getType(n)?.includes("audio")) || "";
+                cName = filenames.find((n) => n.endsWith(".json")) || "";
+                iName = filenames.find((n) => mime.getType(n)?.includes("image")) || "";
+                if (!(mName && cName && iName)) {
+                    alert(_("import.alert.incompleteArchive", {values:{missing: "META"}}));
+                    return;
+                }
+            }
+            if (!(mName && cName && iName)) {
+                alert(_("import.alert.imcompleteMeta"));
+            }
+            if (!mime.getType(mName)) {
+                alert(_("form.alert.unknownAudioType", {values:{filename:mName}}));
+                return;
+            }
+            if (!mime.getType(iName)) {
+                alert(_("form.alert.unknownImageType", {values:{filename:iName}}));
+                return;
+            }
+            const chartEntry = findEntry(cName);
+            const musicEntry = findEntry(mName);
+            const imageEntry = findEntry(iName);
+            chart = makeFile(cName, "application/json");
+            music = makeFile(mName, mime.getType(mName) as string);
+            illustration = makeFile(iName, mime.getType(iName) as string);
+
+            // 收集额外文件：去掉压缩包外层目录，按相对谱面根目录落盘
+            const taken = new Set([infoTxt, metadataJson, chartEntry, musicEntry, imageEntry]);
+            const archiveBase = commonArchiveBase(files, (infoTxt ?? metadataJson)?.name);
+            const extraFiles = result.files
+                .filter((f) => !taken.has(f))
+                .map((f) => ({
+                    name: stripArchiveBase(f.name, archiveBase),
+                    data: f.buffer
+                }));
+
+            notify(_("import.gotFile"), "info")
+            const ok = await createWithFiles(chart, music, illustration, extraFiles, state, true);
+
+            if (ok) {
+                setSuccess(true);
+                // 导完了：交给父组件刷新列表、关窗
+                oncreated(idInput.value);
+            }
+        } catch (error) {
+            const message = messageOf(error);
+            setImportError(message);
+            notify(`${_("import.failed")}${message}`, "error");
+        } finally {
+            setProcessing(false);
+        }
     }
 
     function getTypeAndTitle(content: string): ["RPE" | "KPA1" | "KPA2", string] {
@@ -223,40 +342,66 @@
         chart: File, 
         music: File, 
         illustration: File,
-        extraFiles?: { name: string; data: ArrayBuffer }[]
-    ) {
+        extraFiles: { name: string; data: ArrayBuffer }[] | undefined,
+        progressState: ImportProgress,
+        skipMetadataStage: boolean,
+    ): Promise<boolean> {
         const id = idInput.value.trim();
         if (id === "") {
             idState = EMPTY;
-            return;
+            return false;
         }
 
         const musicExtension = getExtension(music);
         const illustrationExtension = getExtension(illustration);
         if (!musicExtension) {
             alert(_("form.alert.unknownAudioType"));
-            return;
+            return false;
         }
         if (!illustrationExtension) {
             alert(_("form.alert.unknownImageType"));
-            return;
+            return false;
         }
 
+        if (!skipMetadataStage) {
+            updateProgress(progressState, {}, "metadata");
+            await delayTick();
+        }
         const chartContent = await chart.text();
         const [chartType, title] = getTypeAndTitle(chartContent);
+
+        updateProgress(progressState, {}, "core");
+        await delayTick();
+        const musicData = await music.arrayBuffer();
+        const illustrationData = await illustration.arrayBuffer();
+        const durationSecs = await getDuration(music);
+
+        updateProgress(
+            progressState,
+            { resourceDone: 0, resourceTotal: extraFiles?.length ?? 0 },
+            "resources",
+        );
+        await delayTick();
 
         await importChart({
             id,
             chartContent,
             chartType,
             title,
-            musicData: await music.arrayBuffer(),
+            musicData,
             musicExtension,
-            illustrationData: await illustration.arrayBuffer(),
+            illustrationData,
             illustrationExtension,
-            durationSecs: await getDuration(music),
+            durationSecs,
             extraFiles,
         });
+
+        updateProgress(
+            progressState,
+            { resourceDone: extraFiles?.length ?? 0 },
+            "done",
+        );
+        return true;
     }
 
     //#endregion
@@ -310,6 +455,10 @@
     const RETAIL = 0;
     const ARCHIVE = 1;
     type ImportWith = 0 | 1;
+
+    const currentStages = $node({
+        get: () => importWith === ARCHIVE ? ARCHIVE_STAGES : RETAIL_STAGES,
+    });
 
     let success: boolean = $state(false);
     let processing: boolean = $state(false);
@@ -398,6 +547,48 @@
             />
         {/if}
     </div>
+
+    {#if processing || importError}
+        <div class="import-progress">
+            <div class="progress-title">{_("import.progressTitle")}</div>
+            <div class="segments" role="progressbar">
+                {#for stage of currentStages with key = stage}
+                    <div class="segment {stageState(stage, importProgress.stage, currentStages)}">
+                        <div
+                            class="segment-fill"
+                            style="width: {stageFill(stage, importProgress.stage, currentStages, importProgress)}"
+                        ></div>
+                        <span class="segment-label">{_(STAGE_LABELS[stage])}</span>
+                    </div>
+                {/for}
+            </div>
+            {#if importWith === ARCHIVE}
+                <div class="unzip-status">
+                    <span>
+                        {_("import.unzipProgress")}：
+                        {#if importProgress.unzipTotal > 0}
+                            {importProgress.unzipDone} / {importProgress.unzipTotal}
+                        {:else}
+                            {_("import.unzipWaiting")}
+                        {/if}
+                    </span>
+                    {#if importProgress.unzipFile}
+                        <span class="unzip-file" title={importProgress.unzipFile}>
+                            {_("import.unzipLatest", { values: { file: importProgress.unzipFile } })}
+                        </span>
+                    {/if}
+                </div>
+            {/if}
+            {#if importProgress.stage === "resources" && importProgress.resourceTotal > 0}
+                <div class="unzip-status">
+                    <span>{_("import.resourcesCount", { values: { count: importProgress.resourceTotal } })}</span>
+                </div>
+            {/if}
+            {#if importError}
+                <p class="import-error">{_("import.failed")}{importError}</p>
+            {/if}
+        </div>
+    {/if}
 
     {#if success}
         <p class="ok">{_("create.success")}</p>
@@ -512,6 +703,99 @@
         margin: 0;
         font-size: 13px;
         color: var(--accent, #4c8dff);
+    }
+
+    .import-progress {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 12px;
+        border: 1px solid #3e3e3e;
+        border-radius: 8px;
+        background: #242424;
+    }
+
+    .progress-title {
+        font-size: 12px;
+        color: #b0b0b0;
+    }
+
+    .segments {
+        display: flex;
+        gap: 4px;
+    }
+
+    .segment {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        height: 30px;
+        border-radius: 5px;
+        overflow: hidden;
+        background: #303030;
+        border: 1px solid #3e3e3e;
+    }
+
+    .segment-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        background: rgba(76, 141, 255, 0.28);
+        transition: width 0.18s ease;
+    }
+
+    .segment.active .segment-fill {
+        background: rgba(76, 141, 255, 0.5);
+    }
+
+    .segment.done .segment-fill {
+        background: rgba(76, 141, 255, 0.28);
+    }
+
+    .segment-label {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        padding: 0 4px;
+        font-size: 11px;
+        color: #cfcfcf;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .segment.active .segment-label {
+        color: #fff;
+    }
+
+    .segment.pending .segment-label {
+        color: #777;
+    }
+
+    .unzip-status {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 12px;
+        color: #b0b0b0;
+    }
+
+    .unzip-file {
+        color: #8e8e8e;
+        font-size: 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .import-error {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #ff6b6b;
+        word-break: break-word;
     }
 
     .submit-row {

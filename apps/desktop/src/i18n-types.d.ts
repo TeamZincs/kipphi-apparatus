@@ -96,6 +96,16 @@ export interface I18nMapping {
 "import.unzipSuccess": never;
 "import.noMeta": never;
 "import.gotFile": never;
+"import.progressTitle": never;
+"import.stageExtract": never;
+"import.stageMetadata": never;
+"import.stageCore": never;
+"import.stageResources": never;
+"import.unzipProgress": never;
+"import.unzipWaiting": never;
+"import.unzipLatest": "file";
+"import.resourcesCount": "count";
+"import.failed": never;
 "form.hint": never;
 "form.id": never;
 "form.music": never;
