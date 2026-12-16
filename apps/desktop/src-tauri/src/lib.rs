@@ -47,20 +47,36 @@ fn ffmpeg_available() -> bool {
     })
 }
 
-/// 按谱面目录找视频源文件：先 `textures/`，再谱面根目录。
+/// KPA 3：资源路径统一去掉 `textures/` 段，直接落到谱面根目录。
+fn normalize_asset_name(name: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    let normalized = name.replace('\\', "/");
+
+    for segment in normalized.split('/') {
+        let lower = segment.to_ascii_lowercase();
+
+        if segment.is_empty() || segment == "." || lower == "textures" {
+            continue;
+        }
+
+        if segment == ".." {
+            return None;
+        }
+
+        parts.push(segment);
+    }
+
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+/// 按谱面根目录找视频源文件（兼容名称里带 `textures/` 的老谱面）。
 fn resolve_source(chart_dir: &Path, name: &str) -> Option<PathBuf> {
-    // 名字来自谱面数据，不能让它跳出谱面目录
-    if name.contains("..") || name.starts_with('/') || name.starts_with('\\') {
-        return None;
-    }
-
-    let in_textures = chart_dir.join("textures").join(name);
-
-    if in_textures.is_file() {
-        return Some(in_textures);
-    }
-
-    let in_root = chart_dir.join(name);
+    let relative = normalize_asset_name(name)?;
+    let in_root = chart_dir.join(relative);
 
     if in_root.is_file() {
         return Some(in_root);

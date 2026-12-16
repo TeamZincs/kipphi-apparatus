@@ -21,7 +21,7 @@
         queryMeta,
         type ChartMetadata
     } from "#/background";
-    import { unzip } from "#/uncompress";
+    import { unzip, commonArchiveBase, stripArchiveBase } from "#/uncompress";
     import { notify } from "#/notify";
     /** 导入完成：参数是新谱面的 id */
     let { oncreated } = $props<{ oncreated: (id: string) => void }>();
@@ -112,20 +112,21 @@
         const files = result.files;
         let chart: File, music: File, illustration: File;
         let mName: string, cName: string, iName: string;
-        // console.log(files);
-        // 我不打算写缺失元数据的补救措施了
-        const infoTxt = files.find((n) => n.name === "info.txt");
-        const metadataJson = files.find((n) => n.name === "metadata.json");
+        // 压缩包可能整体套了一层目录（`MyChart/info.txt`）：按全名或后缀找
+        const findEntry = (name: string) =>
+            files.find((n) => n.name === name) ??
+            (name ? files.find((n) => n.name.endsWith(`/${name}`)) : undefined);
+        const infoTxt = findEntry("info.txt");
+        const metadataJson = findEntry("metadata.json");
         const makeFile = (name: string, mimeType: string) => {
-            const entry = files.find((n) => n.name === name);
+            const entry = findEntry(name);
             if (!entry) {
                 alert(_("import.alert.incompleteArchive", {values:{missing:name}}));
                 throw new Error(`Missing file: ${name}`);
             }
-            const file = new File([entry.buffer], name, {type:mimeType});
+            const file = new File([entry.buffer], name.split("/").pop() ?? name, {type:mimeType});
             return file;
         }
-        // console.log(infoTxt, [...files]);
         if (infoTxt) {
             const info = parseRawInfoTxt(infoTxt.buffer);
             mName = info.Song;
@@ -158,20 +159,22 @@
             alert(_("form.alert.unknownImageType", {values:{filename:iName}}));
             return;
         }
+        const chartEntry = findEntry(cName);
+        const musicEntry = findEntry(mName);
+        const imageEntry = findEntry(iName);
         chart = makeFile(cName, "application/json");
         music = makeFile(mName, mime.getType(mName) as string);
         illustration = makeFile(iName, mime.getType(iName) as string);
 
-        // 收集额外文件
+        // 收集额外文件：去掉压缩包外层目录，按相对谱面根目录落盘
+        const taken = new Set([infoTxt, metadataJson, chartEntry, musicEntry, imageEntry]);
+        const archiveBase = commonArchiveBase(files, (infoTxt ?? metadataJson)?.name);
         const extraFiles = result.files
-            .filter(f => 
-                f.name !== "info.txt" && 
-                f.name !== "metadata.json" &&
-                f.name !== cName && 
-                f.name !== mName && 
-                f.name !== iName
-            )
-            .map(f => ({ name: f.name, data: f.buffer }));
+            .filter((f) => !taken.has(f))
+            .map((f) => ({
+                name: stripArchiveBase(f.name, archiveBase),
+                data: f.buffer
+            }));
 
         notify(_("import.gotFile"), "info")
         await createWithFiles(chart, music, illustration, extraFiles);

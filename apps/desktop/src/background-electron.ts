@@ -92,7 +92,8 @@ export async function getPathOfChart(chartIdentifier: string) {
 }
 
 export async function getTexturePathOf(chartIdentifier: string) {
-    return `${await getPathOfChart(chartIdentifier)}/textures`;
+    // KPA 3：资源直接放谱面根目录
+    return await getPathOfChart(chartIdentifier);
 }
 
 /** 列表里的一项 */

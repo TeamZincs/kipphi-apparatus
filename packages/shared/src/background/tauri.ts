@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { appDataDir, join } from "@tauri-apps/api/path";
-import { exists, readDir, readTextFile, mkdir, readFile, writeFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
+import { appDataDir, dirname, join } from "@tauri-apps/api/path";
+import { exists, readDir, readTextFile, mkdir, readFile, writeFile, rename, remove, writeTextFile } from "@tauri-apps/plugin-fs";
 import { openPath as topenPath } from "@tauri-apps/plugin-opener";
 
 import YAML from "yaml";
@@ -88,7 +88,8 @@ export async function getPathOfChart(chartIdentifier: string) {
 }
 
 export async function getTexturePathOf(chartIdentifier: string) {
-    return `${await getPathOfChart(chartIdentifier)}/textures`;
+    // KPA 3：贴图 / 视频直接放谱面根目录
+    return await getPathOfChart(chartIdentifier);
 }
 
 
@@ -117,6 +118,118 @@ let chartsCache: ChartInfo[] | null = null;
 /** 增删改之后调一次，下次 `queryCharts()` 才会重新读盘 */
 export function invalidateCharts(): void {
     chartsCache = null;
+    flattenedCharts.clear();
+}
+
+/**
+ * 去掉资源路径里所有 `textures/` 段。
+ *
+ * KPA 3 统一把贴图/视频放谱面根目录；老谱面和压缩包里的 `textures/xxx`
+ * 都按根目录的 `xxx` 处理。`..`、`.` 和空段一并清掉，避免路径跳出谱面目录。
+ */
+export function stripTexturesSegments(name: string): string {
+    return name
+        .replace(/\\/g, "/")
+        .split("/")
+        .filter((segment) => {
+            const lower = segment.toLowerCase();
+
+            return segment !== "" && segment !== "." && segment !== ".." && lower !== "textures";
+        })
+        .join("/");
+}
+
+const flattenedCharts = new Set<string>();
+
+async function ensureTexturesFlattened(chartId: string): Promise<void> {
+    if (flattenedCharts.has(chartId)) return;
+
+    const { CHART_DIR } = await queryMeta();
+    const chartDir = `${CHART_DIR}/${chartId}`;
+
+    if (!await exists(chartDir)) {
+        flattenedCharts.add(chartId);
+        return;
+    }
+
+    const walk = async (relDir: string): Promise<void> => {
+        const abs = relDir ? `${chartDir}/${relDir}` : chartDir;
+        let entries;
+
+        try {
+            entries = await readDir(abs);
+        } catch {
+            return;
+        }
+
+        for (const entry of entries) {
+            const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+
+            if (entry.isDirectory) {
+                await walk(rel);
+                continue;
+            }
+
+            if (!entry.isFile) continue;
+
+            const normalized = stripTexturesSegments(rel);
+
+            if (!normalized || normalized === rel) continue;
+
+            const dest = `${chartDir}/${normalized}`;
+            const slash = normalized.lastIndexOf("/");
+
+            if (slash > 0) {
+                await mkdir(`${chartDir}/${normalized.slice(0, slash)}`, { recursive: true });
+            }
+
+            if (await exists(dest)) continue;
+
+            try {
+                await rename(`${chartDir}/${rel}`, dest);
+            } catch (error) {
+                console.warn(`[textures] 下沉重命名失败: ${rel}`, error);
+            }
+        }
+    };
+
+    try {
+        await walk("");
+
+        // 只删已经空掉的 textures 目录；有重命名失败的文件就留着，不丢数据
+        const cleanup = async (relDir: string): Promise<void> => {
+            const abs = relDir ? `${chartDir}/${relDir}` : chartDir;
+            let entries;
+
+            try {
+                entries = await readDir(abs);
+            } catch {
+                return;
+            }
+
+            for (const entry of entries) {
+                if (!entry.isDirectory) continue;
+
+                const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+
+                await cleanup(rel);
+
+                if (entry.name.toLowerCase() === "textures") {
+                    try {
+                        if ((await readDir(`${chartDir}/${rel}`)).length === 0) {
+                            await remove(`${chartDir}/${rel}`, { recursive: true });
+                        }
+                    } catch {
+                        // 删不掉就留着，不影响查找
+                    }
+                }
+            }
+        };
+
+        await cleanup("");
+    } finally {
+        flattenedCharts.add(chartId);
+    }
 }
 
 export async function queryCharts(
@@ -303,6 +416,8 @@ interface ChartStruct<RT extends NonImageReturnType = _ReturnType.blob> {
  * @returns 
  */
 export async function getChartProject<RT extends NonImageReturnType = _ReturnType.blob>(chartId: string, returning?: RT): Promise<ChartStruct<RT>> {
+    await ensureTexturesFlattened(chartId);
+
     const metadata = await queryChartMeta(chartId);
     const chartPath = await join(CHART_DIR, chartId, metadata.chart);
     const extraJsonPath = await join(CHART_DIR, chartId, "extra.json");
@@ -428,12 +543,14 @@ export async function disposeChart(identifier: string) {
 }
 
 export async function getTextures(identifier: string): Promise<string[]> {
+    await ensureTexturesFlattened(identifier);
+
     const CHART_DIRECTORY = CHART_DIR || (await queryMeta()).CHART_DIR;
-    const texturesDir = await join(CHART_DIRECTORY, identifier, "textures");
-    if (!await exists(texturesDir)) {
+    const chartDir = await join(CHART_DIRECTORY, identifier);
+    if (!await exists(chartDir)) {
         return [];
     }
-    const textures = await readDir(texturesDir);
+    const textures = await readDir(chartDir);
 
     const names = textures
         .filter(texture => texture.isFile)
@@ -446,12 +563,14 @@ export async function getTextures(identifier: string): Promise<string[]> {
 }
 
 export async function getVideos(identifier: string): Promise<string[]> {
+    await ensureTexturesFlattened(identifier);
+
     const CHART_DIRECTORY = CHART_DIR || (await queryMeta()).CHART_DIR;
-    const texturesDir = await join(CHART_DIRECTORY, identifier, "textures");
-    if (!await exists(texturesDir)) {
+    const chartDir = await join(CHART_DIRECTORY, identifier);
+    if (!await exists(chartDir)) {
         return [];
     }
-    const textures = await readDir(texturesDir);
+    const textures = await readDir(chartDir);
 
     const names = textures
         .filter(texture => texture.isFile)
@@ -461,40 +580,38 @@ export async function getVideos(identifier: string): Promise<string[]> {
 }
 
 export async function uploadTexture(identifier: string, texture: File) {
+    await ensureTexturesFlattened(identifier);
+
     const CHART_DIRECTORY = CHART_DIR || (await queryMeta()).CHART_DIR;
-    const texturesDir = await join(CHART_DIRECTORY, identifier, "textures");
-    if (!await exists(texturesDir)) {
-        await mkdir(texturesDir);
+    const chartDir = await join(CHART_DIRECTORY, identifier);
+    if (!await exists(chartDir)) {
+        await mkdir(chartDir, { recursive: true });
     }
-    const texturePath = await join(texturesDir, texture.name);
+    const relative = stripTexturesSegments(texture.name);
+    if (!relative) return;
+
+    const texturePath = await join(chartDir, relative);
+    const parentDir = await dirname(texturePath);
+    if (parentDir && !await exists(parentDir)) {
+        await mkdir(parentDir, { recursive: true });
+    }
     await writeFile(texturePath, new Uint8Array(await texture.arrayBuffer()));
 }
 
 export async function fetchTexture<RT extends _ReturnType = _ReturnType.imageBmp>(identifier: string, name: string, returning?: RT): Promise<TypeMap<RT> | null> {
     returning = returning ?? _ReturnType.imageBmp as RT;
+    await ensureTexturesFlattened(identifier);
+
     const CHART_DIRECTORY = CHART_DIR || (await queryMeta()).CHART_DIR;
-    const texturesDir = await join(CHART_DIRECTORY, identifier, "textures");
-    if (await exists(texturesDir)) {
-        
-        const texturePath = await join(texturesDir, name);
-        if (await exists(texturePath)) {
-            return await returningFromU8(await readFile(texturePath), returning, getMimeTypeFromName(name));
-        }
-    }
-    // 如果不能搜索到，则在此谱面根目录搜索
     const thisChartDir = await join(CHART_DIRECTORY, identifier);
-    const texturePath = await join(thisChartDir, name);
-    if (await exists(texturePath)) {
-        const u8Arr = await readFile(texturePath);
-        try { // 移动到textures中
-            const texturesDir = await join(thisChartDir, "textures");
-            if (!await exists(texturesDir)) {
-                await mkdir(texturesDir);
-            }
-            const texturePath = await join(texturesDir, name);
-            await writeFile(texturePath, u8Arr);
-        } catch {}
-        return await returningFromU8(u8Arr, returning, getMimeTypeFromName(name));
+    const relative = stripTexturesSegments(name);
+    if (!relative) return null;
+
+    {
+        const texturePath = await join(thisChartDir, relative);
+        if (await exists(texturePath)) {
+            return await returningFromU8(await readFile(texturePath), returning, getMimeTypeFromName(relative));
+        }
     }
     return null
 }
@@ -781,9 +898,16 @@ export async function saveChartProject(params: SaveChartProjectParams): Promise<
     // 保存额外文件
     if (params.extraFiles) {
         for (const file of params.extraFiles) {
-            const filePath = await join(chartDir, file.name);
-            // 确保父目录存在
-            const parentDir = filePath.substring(0, filePath.lastIndexOf("/"));
+            /*
+             * KPA 3：资源直接放根目录。压缩包里可能带 `textures/...`，
+             * 去掉所有 textures 段后再落盘；其它嵌套目录保持原相对路径。
+             */
+            const relative = stripTexturesSegments(file.name);
+            if (!relative) continue;
+
+            const filePath = await join(chartDir, relative);
+            // 确保父目录存在（`dirname` 同时兼容 Windows 反斜杠）
+            const parentDir = await dirname(filePath);
             if (parentDir && !await exists(parentDir)) {
                 await mkdir(parentDir, { recursive: true });
             }

@@ -1,6 +1,9 @@
 import type { UnzipResult, UnzippedFile } from "./workers/unzip.worker";
 
 let worker: Worker;
+
+export { commonArchiveBase, stripArchiveBase } from "./archive-paths";
+
 interface UnzipedFile {
     name: string;
     data: ArrayBuffer;

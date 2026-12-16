@@ -33,7 +33,11 @@ import {
     saveTextFile,
     type ChartMetadata
 } from '@kpa/shared/background/tauri';
-import { unzip } from '@kpa/shared/uncompress';
+import {
+    commonArchiveBase,
+    stripArchiveBase,
+    unzip
+} from '@kpa/shared/uncompress';
 
 const AUDIO_EXT = /\.(ogg|mp3|wav|m4a)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
@@ -388,10 +392,18 @@ export async function importChartFile(file: File): Promise<string> {
     // 视频（.mp4）、着色器（.glsl）、纹理（textures/…）、以及谱面自己引用的其它文件
     // 按**对象身份**排除（按名字排除的话，套了一层目录时会漏，把音源重复塞进去）
     const taken = new Set([infoFile, metadataFile, chart, music, image]);
-
+    /*
+     * 压缩包可能整体套了一层目录（`MyChart/chart.json`）。
+     * 额外文件要按“相对谱面根目录”的路径落盘，不能带着 `MyChart/`；
+     * `textures/` 段由后端 saveChartProject 统一去掉。
+     */
+    const archiveBase = commonArchiveBase(files, (infoFile ?? metadataFile)?.name);
     const extraFiles = files
         .filter((item) => !taken.has(item))
-        .map((item) => ({ name: item.name, data: item.buffer }));
+        .map((item) => ({
+            name: stripArchiveBase(item.name, archiveBase),
+            data: item.buffer
+        }));
 
     return await importChart({
         id,

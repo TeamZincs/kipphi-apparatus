@@ -190,6 +190,106 @@ async function readDirEntries(dirPath) {
     return entries.map(e => ({ name: e.name, isDirectory: e.isDirectory() }));
 }
 
+/** 去掉资源路径里所有 `textures/` 段（KPA 3 资源统一放谱面根目录） */
+function stripTexturesSegments(name: string): string {
+    return name
+        .replace(/\\/g, "/")
+        .split("/")
+        .filter((segment) => {
+            const lower = segment.toLowerCase();
+
+            return segment !== "" && segment !== "." && segment !== ".." && lower !== "textures";
+        })
+        .join("/");
+}
+
+const flattenedCharts = new Set<string>();
+
+/** 把老目录里的 `textures/` 内容下沉到谱面根目录；每个谱面只扫一次 */
+async function ensureTexturesFlattened(chartId: string): Promise<void> {
+    if (flattenedCharts.has(chartId)) return;
+
+    const { CHART_DIR } = getAppDataDir();
+    const chartDir = path.join(CHART_DIR, chartId);
+
+    if (!await pathExists(chartDir)) {
+        flattenedCharts.add(chartId);
+        return;
+    }
+
+    const walk = async (dir: string): Promise<void> => {
+        let entries;
+
+        try {
+            entries = await fs.readdir(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+
+        for (const entry of entries) {
+            const abs = path.join(dir, entry.name);
+
+            if (entry.isDirectory()) {
+                await walk(abs);
+                continue;
+            }
+
+            if (!entry.isFile()) continue;
+
+            const rel = path.relative(chartDir, abs).replace(/\\/g, "/");
+            const normalized = stripTexturesSegments(rel);
+
+            if (!normalized || normalized === rel) continue;
+
+            const dest = path.join(chartDir, ...normalized.split("/"));
+
+            await ensureDir(path.dirname(dest));
+
+            if (await pathExists(dest)) continue;
+
+            try {
+                await fs.rename(abs, dest);
+            } catch (error) {
+                console.warn(`[textures] 下沉重命名失败: ${rel}`, error);
+            }
+        }
+    };
+
+    try {
+        await walk(chartDir);
+
+        const cleanup = async (dir: string): Promise<void> => {
+            let entries;
+
+            try {
+                entries = await fs.readdir(dir, { withFileTypes: true });
+            } catch {
+                return;
+            }
+
+            for (const entry of entries) {
+                if (!entry.isDirectory()) continue;
+
+                const abs = path.join(dir, entry.name);
+
+                await cleanup(abs);
+
+                if (entry.name.toLowerCase() === "textures") {
+                    try {
+                        if ((await fs.readdir(abs)).length === 0) await fs.rmdir(abs);
+                    } catch {
+                        // 删不掉就留着
+                    }
+                }
+            }
+        };
+
+        await cleanup(chartDir);
+    } finally {
+        flattenedCharts.add(chartId);
+    }
+}
+
 
 
 
@@ -344,6 +444,8 @@ ipcMain.handle("fs:getChartData", async (_, chartId) => {
 
 // 获取谱面项目（返回 Uint8Array，由前端转换为 Blob）
 ipcMain.handle("fs:getChartProjectData", async (_, chartId) => {
+    await ensureTexturesFlattened(chartId);
+
     const { CHART_DIR } = getAppDataDir();
     const metadata = JSON.parse(await fs.readFile(path.join(CHART_DIR, chartId, "metadata.json"), "utf-8"));
     const chartData = JSON.parse(await fs.readFile(path.join(CHART_DIR, chartId, metadata.chart), "utf-8"));
@@ -407,26 +509,30 @@ ipcMain.handle("fs:disposeChart", async (_, identifier) => {
 
 // 获取纹理列表
 ipcMain.handle("fs:getTextures", async (_, identifier) => {
+    await ensureTexturesFlattened(identifier);
+
     const { CHART_DIR } = getAppDataDir();
-    const texturesDir = path.join(CHART_DIR, identifier, "textures");
-    if (!await pathExists(texturesDir)) return [];
-    
-    const textures = await readDirEntries(texturesDir);
+    const chartDir = path.join(CHART_DIR, identifier);
+    if (!await pathExists(chartDir)) return [];
+
+    const textures = await readDirEntries(chartDir);
     const names = textures
         .filter(t => !t.isDirectory)
         .map(t => t.name)
         .filter(n => /\.(png|jpg|jpeg|gif|webp|svg)$/i.test(n));
-    
+
     if (!names.includes("line.png")) names.push("line.png");
     return names;
 });
 
 ipcMain.handle("fs:getVideos", async (_, identifier) => {
+    await ensureTexturesFlattened(identifier);
+
     const { CHART_DIR } = getAppDataDir();
-    const texturesDir = path.join(CHART_DIR, identifier, "textures");
-    if (!await pathExists(texturesDir)) return [];
-    
-    const textures = await readDirEntries(texturesDir);
+    const chartDir = path.join(CHART_DIR, identifier);
+    if (!await pathExists(chartDir)) return [];
+
+    const textures = await readDirEntries(chartDir);
     const names = textures
         .filter(t => !t.isDirectory)
         .map(t => t.name)
@@ -436,26 +542,33 @@ ipcMain.handle("fs:getVideos", async (_, identifier) => {
 
 // 上传纹理
 ipcMain.handle("fs:uploadTexture", async (_, identifier, name, data) => {
+    await ensureTexturesFlattened(identifier);
+
     const { CHART_DIR } = getAppDataDir();
-    const texturesDir = path.join(CHART_DIR, identifier, "textures");
-    await ensureDir(texturesDir);
-    await fs.writeFile(path.join(texturesDir, name), new Uint8Array(data));
+    const chartDir = path.join(CHART_DIR, identifier);
+    await ensureDir(chartDir);
+
+    const relative = stripTexturesSegments(name);
+    if (!relative) return;
+
+    const texturePath = path.join(chartDir, ...relative.split("/"));
+    await ensureDir(path.dirname(texturePath));
+    await fs.writeFile(texturePath, new Uint8Array(data));
 });
 
 // 获取纹理
 // 获取纹理（返回 Uint8Array，由前端转换）
 ipcMain.handle("fs:fetchTexture", async (_, identifier, name) => {
+    await ensureTexturesFlattened(identifier);
+
     const { CHART_DIR } = getAppDataDir();
-    
-    // 先搜索 textures 目录
-    const texturesDir = path.join(CHART_DIR, identifier, "textures");
-    let texturePath = path.join(texturesDir, name);
-    if (!await pathExists(texturePath)) {
-        // 再搜索谱面根目录
-        texturePath = path.join(CHART_DIR, identifier, name);
-        if (!await pathExists(texturePath)) return null;
-    }
-    
+    const relative = stripTexturesSegments(name);
+    if (!relative) return null;
+
+    // KPA 3：直接在谱面根目录找
+    const texturePath = path.join(CHART_DIR, identifier, ...relative.split("/"));
+    if (!await pathExists(texturePath)) return null;
+
     return await fs.readFile(texturePath);
 });
 
@@ -630,16 +743,15 @@ function spawnMaskEncode(source: string, target: string): void {
 ipcMain.handle("video:fetchMask", async (_, chartDir: string, name: string) => {
     if (!ffmpegAvailable()) return null;
 
-    // 名字来自谱面数据，不能让它跳出谱面目录
-    if (name.includes("..") || name.startsWith("/") || name.startsWith("\\")) return null;
+    // KPA 3：去掉 `textures/` 段，直接在谱面根目录找
+    const relative = stripTexturesSegments(name);
+    if (!relative) return null;
 
-    const inTextures = path.join(chartDir, "textures", name);
-    const inRoot = path.join(chartDir, name);
+    await ensureTexturesFlattened(path.basename(chartDir));
 
-    let source: string | null = null;
+    const source = path.join(chartDir, ...relative.split("/"));
 
-    if (await pathExists(inTextures)) source = inTextures;
-    else if (await pathExists(inRoot)) source = inRoot;
+    if (!await pathExists(source)) return null;
 
     if (!source) return null;
     if (!(await looksTransparent(source))) return null;
@@ -813,7 +925,11 @@ async function handleSaveChartProject(params) {
     // 保存额外文件
     if (params.extraFiles) {
         for (const file of params.extraFiles) {
-            const filePath = path.join(chartDir, file.name);
+            // KPA 3：去掉 `textures/` 段，其它嵌套目录保持原相对路径
+            const relative = stripTexturesSegments(file.name);
+            if (!relative) continue;
+
+            const filePath = path.join(chartDir, ...relative.split("/"));
             await fs.mkdir(path.dirname(filePath), { recursive: true });
             await fs.writeFile(filePath, new Uint8Array(file.data));
         }
