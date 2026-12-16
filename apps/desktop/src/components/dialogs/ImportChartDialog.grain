@@ -456,14 +456,15 @@
     const ARCHIVE = 1;
     type ImportWith = 0 | 1;
 
-    const currentStages = $node({
-        get: () => importWith === ARCHIVE ? ARCHIVE_STAGES : RETAIL_STAGES,
-    });
-
     let success: boolean = $state(false);
     let processing: boolean = $state(false);
     let idState: State = $state(INITIAL);
     let importWith: ImportWith = $state(RETAIL);
+
+    // 必须放在 `importWith` 初始化之后：`$node` 的 get 在挂载时会立即求值
+    const currentStages = $node({
+        get: () => importWith === ARCHIVE ? ARCHIVE_STAGES : RETAIL_STAGES,
+    });
 
     /** 两个 tab 的选项（`Segmented` 要 `[value, label][]`） */
     const IMPORT_MODES: [number, string][] = [
