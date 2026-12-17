@@ -751,13 +751,7 @@ const handleKeydown = (event: KeyboardEvent) => {
         }
         break;
     case "Escape":
-        // 普通 Esc 留给画布（取消 Hold 放置）；全局「去谱面信息」改为 Ctrl+Esc
-        if (event.ctrlKey) {
-            // Ctrl 的 keydown 会把侧栏临时切到判定线，keyup 再还原；这里把
-            // 还原目标也改成谱面信息，否则松手 Ctrl 会被抢先切回旧面板
-            previousActiveSecondarySidebar.set(SecondarySidebar.CHART);
-            activeSecondarySidebar.set(SecondarySidebar.CHART);
-        }
+        // Esc 留给画布（取消 Hold 放置），不再作为「去谱面信息」的全局键
         break;
     case "z":
         operationList.undo();
@@ -767,6 +761,16 @@ const handleKeydown = (event: KeyboardEvent) => {
         break;
     case "Delete":
         handleDelete();
+        break;
+    case "i":
+    case "I":
+        // 全局「去谱面信息」：Windows 会吃掉 Ctrl+Esc，改用 Alt+I
+        if (event.altKey && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            previousActiveSecondarySidebar.set(SecondarySidebar.CHART);
+            activeSecondarySidebar.set(SecondarySidebar.CHART);
+        }
+        break;
     }
 }
 

@@ -1616,22 +1616,25 @@ export class NotesEditor extends EventTarget {
         }
 
         // 档位按钮贴右边缘：x 依赖画布宽度，每帧重算
+        /*
+         * 右侧两列：HN/NNList 列表贴右边（外边距 14px，和事件侧边按钮一致），
+         * 放大镜列移到列表左侧，两列之间留 6px。
+         */
+        const listX = Math.max(14, this.context.canvas.width - 64 - 14);
+        const zoomX = Math.max(14, listX - 6 - 40);
+
         this.zoomButtons.setLayout({
             kind: "column",
-            x: this.context.canvas.width - 40 - 14,
+            x: zoomX,
             y: 14,
             size: 40,
             step: 46
         });
         this.zoomButtons.draw(this.context, this.magnifierButtons());
 
-        // HN/NNList 列表：右侧，紧贴放大镜列左侧（6px 间隙）
         this.listButtons.setLayout({
             kind: "column",
-            x: Math.max(
-                14,
-                this.context.canvas.width - 14 - 40 - 6 - 64,
-            ),
+            x: listX,
             y: 14 + (40 + 6) * 3,
             size: 40,
             step: 44,
