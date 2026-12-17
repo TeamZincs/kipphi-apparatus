@@ -70,11 +70,13 @@ const createWindow = () => {
              * 刷新 SPA 路由后必现。
              */
             const isFileRequest = path.extname(pathname) !== "";
-            const target = existsSync(filePath)
-                ? filePath
-                : isFileRequest
-                    ? null
-                    : path.join(__dirname, "../../index.html");
+            // Electron 44 能识别 ASAR 根目录，首页请求不能把目录交给 net.fetch。
+            const target =
+                pathname !== "/" && existsSync(filePath)
+                    ? filePath
+                    : isFileRequest
+                        ? null
+                        : path.join(__dirname, "../../index.html");
 
             if (!target) {
                 return new Response("Not Found", {
