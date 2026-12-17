@@ -1,0 +1,162 @@
+<script>
+    let {
+        getSuggestions,
+        value = $bindable(""),
+        onchange,
+        oninput,
+        placeholder = "",
+        disabled = false,
+    } = $props<{
+        getSuggestions: (input: string) => Promise<string[]>;
+        value?: string;
+        onchange?: (value: string) => void;
+        oninput?: (value: string) => void;
+        placeholder?: string;
+        disabled?: boolean;
+    }>();
+
+    let displaysSuggestions = $state(false);
+    let suggestions = $state<string[]>([]);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    async function loadSuggestions(input: string): Promise<void> {
+        try {
+            suggestions = await getSuggestions(input);
+            displaysSuggestions = suggestions.length > 0;
+        } catch {
+            suggestions = [];
+            displaysSuggestions = false;
+        }
+    }
+
+    function onFocus(event: FocusEvent): void {
+        void loadSuggestions((event.target as HTMLInputElement).value);
+    }
+
+    function handleInput(event: Event): void {
+        const next = (event.target as HTMLInputElement).value;
+
+        value = next;
+        oninput?.(next);
+        void loadSuggestions(next);
+    }
+
+    function commit(): void {
+        // 点击 suggestion 时 input 会先失焦；延迟一点，让 click / mousedown 先处理
+        if (timer) clearTimeout(timer);
+
+        timer = setTimeout(() => {
+            onchange?.(value);
+            timer = null;
+        }, 150);
+    }
+
+    function pick(suggestion: string): void {
+        value = suggestion;
+        oninput?.(suggestion);
+        onchange?.(suggestion);
+        displaysSuggestions = false;
+
+        if (timer) clearTimeout(timer);
+        timer = null;
+    }
+</script>
+
+<div class="suggestion-input-container">
+    <input
+        class="suggestion-input"
+        type="text"
+        placeholder={placeholder}
+        disabled={disabled}
+        value={value}
+        onfocus={onFocus}
+        oninput={handleInput}
+        onchange={commit}
+        onblur={() => {
+            // 给 suggestion 的 mousedown 留时间；失焦后再收起列表
+            setTimeout(() => {
+                displaysSuggestions = false;
+            }, 120);
+        }}
+    />
+    {#if displaysSuggestions}
+        <div class="suggestions">
+            {#for suggestion of suggestions with key = suggestion}
+                <button
+                    type="button"
+                    class="suggestion"
+                    onmousedown={(event) => {
+                        event.preventDefault();
+                        pick(suggestion);
+                    }}
+                >
+                    {suggestion}
+                </button>
+            {/for}
+        </div>
+    {/if}
+</div>
+
+<style>
+    .suggestion-input-container {
+        position: relative;
+        min-width: 0;
+        width: 100%;
+    }
+
+    .suggestion-input {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        padding: 8px 10px;
+        border: 1px solid var(--border, var(--input-border-color, #3e3e3e));
+        border-radius: var(--border-radius, 7px);
+        background: var(--bg, var(--surface, #1e1e1e));
+        color: var(--text, #e6e6e6);
+        font: inherit;
+        font-size: var(--font-size-medium, 13px);
+    }
+
+    .suggestion-input:focus {
+        outline: none;
+        border-color: var(--accent, #4c8dff);
+    }
+
+    .suggestions {
+        position: absolute;
+        top: calc(100% + 2px);
+        left: 0;
+        right: 0;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        max-height: 220px;
+        overflow-y: auto;
+        padding: 4px 0;
+        border: 1px solid var(--border, #3e3e3e);
+        border-radius: var(--border-radius, 7px);
+        background: var(--surface, #2a2a2a);
+        box-shadow: var(--box-shadow, 0 8px 24px rgba(0, 0, 0, 0.45));
+    }
+
+    .suggestion {
+        display: block;
+        width: 100%;
+        padding: 6px 10px;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        color: var(--text, #e6e6e6);
+        font: inherit;
+        font-size: var(--font-size-medium, 13px);
+        text-align: left;
+        cursor: pointer;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .suggestion:hover {
+        background: var(--surface-hover, var(--color-selected-li, #3a3a3a));
+    }
+</style>

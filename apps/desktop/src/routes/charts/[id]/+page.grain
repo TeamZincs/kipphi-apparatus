@@ -47,7 +47,7 @@ import MonacoEditor from "./MonacoEditor.grain";
 import { KPASettings } from "#/settings";
 import { notify } from "#/notify";
 import { respack, waitRespack } from "#/respack";
-import { fetchShader, fetchTexture, fetchVideo } from "#/background";
+import { fetchShader, fetchTexture, fetchVideo, getVideos, uploadTexture } from "#/background";
 import { _ReturnType } from "#/background-tauri";
 
 
@@ -286,22 +286,59 @@ interface VideoDraft {
     isNew: boolean;
     video: any;
     path: string;
-    startBeat: string;
+    time: [number, number, number];
     scale: number;
     zIndex: string;
     error: string | null;
 }
 
 let videoDialogOpen = $state(false);
+let videoUploading = $state(false);
 let videoDraft = $state<VideoDraft>({
     isNew: true,
     video: null,
     path: "",
-    startBeat: "0",
+    time: [0, 0, 1],
     scale: VideoScale.cropCenter,
     zIndex: "",
     error: null,
 });
+
+function setVideoUploading(value: boolean): void {
+    videoUploading = value;
+}
+
+async function videoPathSuggestions(input: string): Promise<string[]> {
+    const query = input.trim().toLowerCase();
+    const paths = new Set<string>();
+
+    try {
+        for (const name of await getVideos(chartId)) paths.add(name);
+    } catch {
+        // 目录读取失败时至少保留谱面里已经引用的路径
+    }
+
+    for (const video of chart?.videos ?? []) {
+        if (video?.path) paths.add(video.path);
+    }
+
+    return [...paths].filter((name) => name.toLowerCase().includes(query));
+}
+
+async function uploadVideoFile(file: File): Promise<void> {
+    setVideoUploading(true);
+
+    try {
+        await uploadTexture(chartId, file);
+        patchVideoDraft({ path: file.name, error: null });
+    } catch (error) {
+        patchVideoDraft({
+            error: `上传失败：${error instanceof Error ? error.message : String(error)}`,
+        });
+    } finally {
+        setVideoUploading(false);
+    }
+}
 
 function setVideoDialogOpen(value: boolean): void {
     videoDialogOpen = value;
@@ -317,13 +354,13 @@ function patchVideoDraft(patch: Partial<VideoDraft>): void {
 
 function openVideoAdd(): void {
     const beats = player?.renderingBeats;
-    const start = Number.isFinite(beats) ? Number(beats.toFixed(3)) : 0;
+    const start = Number.isFinite(beats) ? beats : 0;
 
     setVideoDraft({
         isNew: true,
         video: null,
         path: "",
-        startBeat: String(start),
+        time: beatsToTimeT(start),
         scale: VideoScale.cropCenter,
         zIndex: "",
         error: null,
@@ -338,7 +375,7 @@ function openVideoInfo(video: any): void {
         isNew: false,
         video,
         path: video.path ?? "",
-        startBeat: String(Number((video.startBeats ?? 0).toFixed(3))),
+        time: [...(video.time ?? [0, 0, 1])] as [number, number, number],
         scale: typeof video.scale === "number" ? video.scale : VideoScale.cropCenter,
         zIndex: video.zIndex === null || video.zIndex === undefined ? "" : String(video.zIndex),
         error: null,
@@ -353,7 +390,7 @@ function closeVideoDialog(): void {
 
 function saveVideo(): void {
     const videoPath = videoDraft.path.trim();
-    const startBeat = Number(videoDraft.startBeat);
+    const time = [...videoDraft.time] as [number, number, number];
     const zRaw = videoDraft.zIndex.trim();
     const zIndex = zRaw === "" ? null : Number(zRaw);
 
@@ -361,10 +398,11 @@ function saveVideo(): void {
         patchVideoDraft({ error: "视频路径不能为空" });
         return;
     }
-    if (!Number.isFinite(startBeat)) {
-        patchVideoDraft({ error: "起始拍必须是数字" });
+    if (!time.every((value) => Number.isFinite(value))) {
+        patchVideoDraft({ error: "起始拍的三项都必须是数字" });
         return;
     }
+    if (time[2] === 0) time[2] = 1;
     if (zIndex !== null && !Number.isFinite(zIndex)) {
         patchVideoDraft({ error: "Z 轴必须是数字或留空" });
         return;
@@ -375,7 +413,7 @@ function saveVideo(): void {
             operationList.do(
                 new O.BgVideoAddOperation(chart, {
                     path: videoPath,
-                    time: beatsToTimeT(startBeat),
+                    time,
                     scale: videoDraft.scale,
                     zIndex,
                 }),
@@ -387,8 +425,12 @@ function saveVideo(): void {
             if (video.path !== videoPath) {
                 ops.push(new O.BgVideoPathChangeOperation(video, videoPath));
             }
-            if (Math.abs(video.startBeats - startBeat) > 1e-6) {
-                ops.push(new O.BgVideoTimeChangeOperation(chart, video, beatsToTimeT(startBeat)));
+            if (
+                video.time[0] !== time[0] ||
+                video.time[1] !== time[1] ||
+                video.time[2] !== time[2]
+            ) {
+                ops.push(new O.BgVideoTimeChangeOperation(chart, video, [...time] as typeof video.time));
             }
             if (video.scale !== videoDraft.scale) {
                 ops.push(new O.BgVideoScaleChangeOperation(video, videoDraft.scale));
@@ -1716,14 +1758,17 @@ function updateTip() {
         <VideoDialog
             isNew={videoDraft.isNew}
             path={videoDraft.path}
-            startBeat={videoDraft.startBeat}
+            time={videoDraft.time}
             scale={videoDraft.scale}
             zIndex={videoDraft.zIndex}
             error={videoDraft.error}
+            getPathSuggestions={videoPathSuggestions}
+            uploading={videoUploading}
             onpath={(value) => patchVideoDraft({ path: value, error: null })}
-            onstart={(value) => patchVideoDraft({ startBeat: value, error: null })}
+            ontime={(value) => patchVideoDraft({ time: value, error: null })}
             onscale={(value) => patchVideoDraft({ scale: value, error: null })}
             onzindex={(value) => patchVideoDraft({ zIndex: value, error: null })}
+            onupload={uploadVideoFile}
             onsave={saveVideo}
             ondelete={deleteVideo}
             onclose={closeVideoDialog}

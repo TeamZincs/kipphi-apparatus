@@ -9,7 +9,7 @@
     import PopupOption from '#/components/PopupOption/PopupOption.grain';
     import type { UIName } from 'kipphi';
     import DestructiveButton from '#/components/buttons/DestructiveButton.grain';
-    import SuggestionInput from '#/components/Inputs/SuggestionInput.grain';
+    import SuggestionInput from '@kpa/ui/SuggestionInput.grain';
     import { fetchTexture, getTexturePathOf, getTextures, uploadTexture } from '#/background';
     import { notify } from '#/notify';
     import ProgressiveButton from '#/components/buttons/ProgressiveButton.grain';
@@ -229,9 +229,12 @@
     <Tooltip>{_('main.judgeline.texture.desc')}</Tooltip>
 </Label>
 <SuggestionInput getSuggestions={
-    async (input) =>
-    (await getTextures(chartId))
-        .filter(s => s.startsWith(input))
+    async (input) => {
+        const query = input.trim().toLowerCase();
+
+        return (await getTextures(chartId))
+            .filter(s => s.toLowerCase().includes(query));
+    }
 }
     onchange={pickTexture}
     value={values.texture}

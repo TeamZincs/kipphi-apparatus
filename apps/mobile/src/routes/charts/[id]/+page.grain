@@ -38,7 +38,7 @@
         VideoFrameSource,
         type EffectShader
     } from "kipphi-player";
-    import { fetchTexture, _ReturnType } from "@kpa/shared/background/tauri";
+    import { fetchTexture, getVideos, uploadTexture, _ReturnType } from "@kpa/shared/background/tauri";
 
     import NumField from "@kpa/ui/NumField.grain";
     import Segmented from "@kpa/ui/Segmented.grain";
@@ -139,22 +139,63 @@ import Button from "@kpa/ui/Button.grain";
         isNew: boolean;
         video: any;
         path: string;
-        startBeat: string;
+        time: [number, number, number];
         scale: number;
         zIndex: string;
         error: string | null;
     }
 
     let videoDialogOpen = $state(false);
+    let videoUploading = $state(false);
     let videoDraft = $state<VideoDraft>({
         isNew: true,
         video: null,
         path: "",
-        startBeat: "0",
+        time: [0, 0, 1],
         scale: VideoScale.cropCenter,
         zIndex: "",
         error: null,
     });
+
+    function setVideoUploading(value: boolean): void {
+        videoUploading = value;
+    }
+
+    async function videoPathSuggestions(input: string): Promise<string[]> {
+        if (!chartId) return [];
+
+        const query = input.trim().toLowerCase();
+        const paths = new Set<string>();
+
+        try {
+            for (const name of await getVideos(chartId)) paths.add(name);
+        } catch {
+            // 目录读取失败时至少保留谱面里已经引用的路径
+        }
+
+        for (const video of chart?.videos ?? []) {
+            if (video?.path) paths.add(video.path);
+        }
+
+        return [...paths].filter((name) => name.toLowerCase().includes(query));
+    }
+
+    async function uploadVideoFile(file: File): Promise<void> {
+        if (!chartId) return;
+
+        setVideoUploading(true);
+
+        try {
+            await uploadTexture(chartId, file);
+            patchVideoDraft({ path: file.name, error: null });
+        } catch (error) {
+            patchVideoDraft({
+                error: `上传失败：${error instanceof Error ? error.message : String(error)}`,
+            });
+        } finally {
+            setVideoUploading(false);
+        }
+    }
 
     function setVideoDialogOpen(value: boolean): void {
         videoDialogOpen = value;
@@ -170,13 +211,13 @@ import Button from "@kpa/ui/Button.grain";
 
     function openVideoAdd(): void {
         const beats = player?.renderingBeats;
-        const start = Number.isFinite(beats) ? Number(beats.toFixed(3)) : 0;
+        const start = Number.isFinite(beats) ? beats : 0;
 
         setVideoDraft({
             isNew: true,
             video: null,
             path: "",
-            startBeat: String(start),
+            time: beatsToTimeT(start),
             scale: VideoScale.cropCenter,
             zIndex: "",
             error: null,
@@ -191,7 +232,7 @@ import Button from "@kpa/ui/Button.grain";
             isNew: false,
             video,
             path: video.path ?? "",
-            startBeat: String(Number((video.startBeats ?? 0).toFixed(3))),
+            time: [...(video.time ?? [0, 0, 1])] as [number, number, number],
             scale: typeof video.scale === "number" ? video.scale : VideoScale.cropCenter,
             zIndex: video.zIndex === null || video.zIndex === undefined ? "" : String(video.zIndex),
             error: null,
@@ -208,7 +249,7 @@ import Button from "@kpa/ui/Button.grain";
         if (!chart || !operationList) return;
 
         const videoPath = videoDraft.path.trim();
-        const startBeat = Number(videoDraft.startBeat);
+        const time = [...videoDraft.time] as [number, number, number];
         const zRaw = videoDraft.zIndex.trim();
         const zIndex = zRaw === "" ? null : Number(zRaw);
 
@@ -216,10 +257,11 @@ import Button from "@kpa/ui/Button.grain";
             patchVideoDraft({ error: "视频路径不能为空" });
             return;
         }
-        if (!Number.isFinite(startBeat)) {
-            patchVideoDraft({ error: "起始拍必须是数字" });
+        if (!time.every((value) => Number.isFinite(value))) {
+            patchVideoDraft({ error: "起始拍的三项都必须是数字" });
             return;
         }
+        if (time[2] === 0) time[2] = 1;
         if (zIndex !== null && !Number.isFinite(zIndex)) {
             patchVideoDraft({ error: "Z 轴必须是数字或留空" });
             return;
@@ -230,7 +272,7 @@ import Button from "@kpa/ui/Button.grain";
                 operationList.do(
                     new Op.BgVideoAddOperation(chart, {
                         path: videoPath,
-                        time: beatsToTimeT(startBeat),
+                        time,
                         scale: videoDraft.scale,
                         zIndex,
                     }),
@@ -242,8 +284,18 @@ import Button from "@kpa/ui/Button.grain";
                 if (video.path !== videoPath) {
                     ops.push(new Op.BgVideoPathChangeOperation(video, videoPath));
                 }
-                if (Math.abs(video.startBeats - startBeat) > 1e-6) {
-                    ops.push(new Op.BgVideoTimeChangeOperation(chart, video, beatsToTimeT(startBeat)));
+                if (
+                    video.time[0] !== time[0] ||
+                    video.time[1] !== time[1] ||
+                    video.time[2] !== time[2]
+                ) {
+                    ops.push(
+                        new Op.BgVideoTimeChangeOperation(
+                            chart,
+                            video,
+                            [...time] as typeof video.time,
+                        ),
+                    );
                 }
                 if (video.scale !== videoDraft.scale) {
                     ops.push(new Op.BgVideoScaleChangeOperation(video, videoDraft.scale));
@@ -2258,14 +2310,17 @@ function applyEdgeScroll(value: boolean): void {
         <VideoDialog
             isNew={videoDraft.isNew}
             path={videoDraft.path}
-            startBeat={videoDraft.startBeat}
+            time={videoDraft.time}
             scale={videoDraft.scale}
             zIndex={videoDraft.zIndex}
             error={videoDraft.error}
+            getPathSuggestions={videoPathSuggestions}
+            uploading={videoUploading}
             onpath={(value) => patchVideoDraft({ path: value, error: null })}
-            onstart={(value) => patchVideoDraft({ startBeat: value, error: null })}
+            ontime={(value) => patchVideoDraft({ time: value, error: null })}
             onscale={(value) => patchVideoDraft({ scale: value, error: null })}
             onzindex={(value) => patchVideoDraft({ zIndex: value, error: null })}
+            onupload={uploadVideoFile}
             onsave={saveVideo}
             ondelete={deleteVideo}
             onclose={closeVideoDialog}

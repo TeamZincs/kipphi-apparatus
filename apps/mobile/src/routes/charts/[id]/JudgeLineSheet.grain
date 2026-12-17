@@ -21,6 +21,7 @@
     } from "@kpa/shared/background/tauri";
 
     import NumField from "@kpa/ui/NumField.grain";
+    import SuggestionInput from "@kpa/ui/SuggestionInput.grain";
     import Switch from "@kpa/ui/Switch.grain";
 
     import {
@@ -205,6 +206,22 @@
         }
     }
 
+    function textureSuggestions(input: string): Promise<string[]> {
+        const query = input.trim().toLowerCase();
+
+        return Promise.resolve(
+            textures.filter((name) => name.toLowerCase().includes(query)),
+        );
+    }
+
+    async function pickTexture(name: string): Promise<void> {
+        const next = name.trim();
+
+        if (!next || !textures.includes(next)) return;
+
+        await selectTexture(next);
+    }
+
     void reloadTextures();
     //#endregion
 </script>
@@ -297,18 +314,13 @@
 
     <div class="field">
         <span>贴图</span>
-        <select
+        <SuggestionInput
             value={line.texture || "line.png"}
-            onchange={(event: Event) => {
-                void selectTexture(
-                    (event.currentTarget as HTMLSelectElement).value,
-                );
+            getSuggestions={textureSuggestions}
+            onchange={(value: string) => {
+                void pickTexture(value);
             }}
-        >
-            {#for name of textures with key = name}
-                <option value={name}>{name}</option>
-            {/for}
-        </select>
+        />
     </div>
 
     <div class="field">

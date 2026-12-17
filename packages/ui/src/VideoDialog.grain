@@ -1,60 +1,93 @@
 <script>
+    import SuggestionInput from "./SuggestionInput.grain";
+    import FractionInput from "./FractionInput.grain";
+
     let {
         isNew,
         path,
-        startBeat,
+        time,
         scale,
         zIndex,
         error,
+        getPathSuggestions,
         onpath,
-        onstart,
+        ontime,
         onscale,
         onzindex,
+        onupload,
+        uploading = false,
         onsave,
         ondelete,
         onclose,
     } = $props<{
         isNew: boolean;
         path: string;
-        startBeat: string;
+        time: [number, number, number];
         scale: number;
         zIndex: string;
         error?: string | null;
+        getPathSuggestions: (input: string) => Promise<string[]>;
         onpath: (value: string) => void;
-        onstart: (value: string) => void;
+        ontime: (value: [number, number, number]) => void;
         onscale: (value: number) => void;
         onzindex: (value: string) => void;
+        onupload: (file: File) => void | Promise<void>;
+        uploading?: boolean;
         onsave: () => void;
         ondelete: () => void;
         onclose: () => void;
     }>();
+
+    let fileInput: HTMLInputElement;
+
+    function onFileChange(event: Event): void {
+        const input = event.currentTarget as HTMLInputElement;
+        const file = input.files?.[0];
+
+        // 清掉原生值：否则再选同一个文件不会再触发 change
+        input.value = "";
+        if (file) void onupload(file);
+    }
 </script>
 
 <div class="video-dialog-mask" onclick={onclose}>
     <div class="video-dialog" onclick={(event) => event.stopPropagation()}>
         <h3>{isNew ? "新增背景视频" : "编辑背景视频"}</h3>
 
-        <label>
+        <div class="field-block">
             <span>视频路径</span>
+            <div class="path-row">
+                <SuggestionInput
+                    bind:value={get: () => path, set: (value) => onpath(value)}
+                    placeholder="例如 bga.mp4"
+                    getSuggestions={getPathSuggestions}
+                    oninput={onpath}
+                    onchange={onpath}
+                />
+                <button
+                    type="button"
+                    class="upload"
+                    disabled={uploading}
+                    onclick={() => fileInput?.click()}
+                >{uploading ? "上传中…" : "上传"}</button>
+            </div>
             <input
-                type="text"
-                value={path}
-                placeholder="例如 bga.mp4"
-                oninput={(event) => onpath((event.target as HTMLInputElement).value)}
+                bind:this={fileInput}
+                class="file-input"
+                type="file"
+                accept="video/*,.mp4,.webm,.mov,.mkv"
+                onchange={onFileChange}
             />
-        </label>
+        </div>
 
-        <label>
-            <span>起始拍</span>
-            <input
-                type="text"
-                inputmode="decimal"
-                value={startBeat}
-                oninput={(event) => onstart((event.target as HTMLInputElement).value)}
+        <div class="field-block">
+            <span>起始拍（整数 / 分子 / 分母）</span>
+            <FractionInput
+                bind:value={get: () => time, set: (value) => ontime(value)}
             />
-        </label>
+        </div>
 
-        <label>
+        <div class="field-block">
             <span>缩放模式</span>
             <select
                 value={String(scale)}
@@ -64,9 +97,9 @@
                 <option value="1">inside</option>
                 <option value="2">fit</option>
             </select>
-        </label>
+        </div>
 
-        <label>
+        <div class="field-block">
             <span>Z 轴（留空为默认）</span>
             <input
                 type="text"
@@ -75,7 +108,7 @@
                 placeholder="默认"
                 oninput={(event) => onzindex((event.target as HTMLInputElement).value)}
             />
-        </label>
+        </div>
 
         {#if error}
             <p class="video-error">{error}</p>
@@ -124,11 +157,38 @@
         font-size: 15px;
     }
 
-    label {
+    .field-block {
         display: flex;
         flex-direction: column;
         gap: 4px;
-        color: var(--text-dim, #aaa);
+        color: var(--text-dim, #a0a0a0);
+    }
+
+    .path-row {
+        display: flex;
+        align-items: stretch;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .path-row > :first-child {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .upload {
+        flex: 0 0 auto;
+        padding: 0 10px;
+        font-size: 12px;
+    }
+
+    .upload:disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+
+    .file-input {
+        display: none;
     }
 
     input,
