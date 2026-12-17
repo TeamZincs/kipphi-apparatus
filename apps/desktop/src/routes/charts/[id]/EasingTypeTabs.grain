@@ -15,7 +15,7 @@
     // 和事件面板用同一份（`@kpa/ui`），桌面本地那份已经删了
     import EasingBox from "@kpa/ui/EasingBox.grain";
     import { KPASettings } from "#/settings";
-    import SuggestionInput from "#/components/Inputs/SuggestionInput.grain";
+    import SuggestionInput from "@kpa/ui/SuggestionInput.grain";
     import BezierEditor from "./BezierEditor.grain";
     import Button from "#/components/buttons/Button.grain";
     import { _ } from "#/i18n";

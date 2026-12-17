@@ -19,17 +19,33 @@
     let suggestions = $state<string[]>([]);
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    let focused = false;
+    let requestSeq = 0;
+    /** 正在点 suggestion：它也会让 input 失焦，不能当“点了别处” */
+    let pickingSuggestion = false;
+    let suggestionsEl: HTMLDivElement;
+
     async function loadSuggestions(input: string): Promise<void> {
+        const seq = ++requestSeq;
+
         try {
-            suggestions = await getSuggestions(input);
+            const list = await getSuggestions(input);
+
+            // 请求返回前已经失焦 / 又输入了别的 → 丢弃这次结果
+            if (seq !== requestSeq || !focused) return;
+
+            suggestions = list;
             displaysSuggestions = suggestions.length > 0;
         } catch {
+            if (seq !== requestSeq || !focused) return;
+
             suggestions = [];
             displaysSuggestions = false;
         }
     }
 
     function onFocus(event: FocusEvent): void {
+        focused = true;
         void loadSuggestions((event.target as HTMLInputElement).value);
     }
 
@@ -39,6 +55,20 @@
         value = next;
         oninput?.(next);
         void loadSuggestions(next);
+    }
+
+    function onBlur(event: FocusEvent): void {
+        // 点 suggestion 自身导致失焦：不要当“点了别处”收掉
+        if (pickingSuggestion) return;
+
+        const next = event.relatedTarget;
+
+        if (next instanceof Node && suggestionsEl?.contains(next)) return;
+
+        focused = false;
+        // 让还在飞的 getSuggestions 结果作废，否则异步返回会把列表重新弹出来
+        requestSeq += 1;
+        displaysSuggestions = false;
     }
 
     function commit(): void {
@@ -52,13 +82,20 @@
     }
 
     function pick(suggestion: string): void {
+        pickingSuggestion = true;
         value = suggestion;
         oninput?.(suggestion);
         onchange?.(suggestion);
         displaysSuggestions = false;
+        requestSeq += 1;
 
         if (timer) clearTimeout(timer);
         timer = null;
+
+        // 事件结束后复位；若浏览器仍触发了 blur，此时列表已经收起
+        setTimeout(() => {
+            pickingSuggestion = false;
+        }, 0);
     }
 </script>
 
@@ -72,20 +109,16 @@
         onfocus={onFocus}
         oninput={handleInput}
         onchange={commit}
-        onblur={() => {
-            // 给 suggestion 的 mousedown 留时间；失焦后再收起列表
-            setTimeout(() => {
-                displaysSuggestions = false;
-            }, 120);
-        }}
+        onblur={onBlur}
     />
     {#if displaysSuggestions}
-        <div class="suggestions">
+        <div class="suggestions" bind:this={suggestionsEl}>
             {#for suggestion of suggestions with key = suggestion}
                 <button
                     type="button"
                     class="suggestion"
-                    onmousedown={(event) => {
+                    onpointerdown={(event) => {
+                        // 阻止 input 因点击按钮而失焦；pointerdown 同时覆盖触摸
                         event.preventDefault();
                         pick(suggestion);
                     }}
