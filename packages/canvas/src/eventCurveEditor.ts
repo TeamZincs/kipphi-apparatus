@@ -3619,9 +3619,23 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                 return (
                     "#" + rgb2hex(v).toString(16).toUpperCase().padStart(6, "0")
                 );
-            } else {
-                return v.toString();
             }
+
+            if (typeof v === "number") {
+                if (!Number.isFinite(v)) return String(v);
+
+                const text = v.toString();
+                const dot = text.indexOf(".");
+
+                // 超过 4 位小数时只保留 4 位（去掉多余的尾随 0）
+                if (dot >= 0 && text.length - dot - 1 > 4) {
+                    return String(Number(v.toFixed(4)));
+                }
+
+                return text;
+            }
+
+            return v.toString();
         };
 
         if (sequence && from <= to) {

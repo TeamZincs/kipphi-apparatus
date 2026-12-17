@@ -53,7 +53,19 @@ import {
     splitBeats,
     ZOOM_LEVELS,
 } from "./magnifier";
-import { drawIconWithCount, scaleFont } from "./ui";
+import {
+    DEFAULT_PALETTE,
+    drawIconWithCount,
+    scaleFont,
+    type ButtonPalette,
+} from "./ui";
+
+/** 列表按钮：选中态和事件总览的层按钮一致（白底深字） */
+const LIST_BUTTON_PALETTE: ButtonPalette = {
+    ...DEFAULT_PALETTE,
+    activeBackground: "#FFFFFF",
+    activeForeground: "#111318",
+};
 
 const DRAWS_NN = true;
 const COLOR_1 = "#66ccff";
@@ -1140,36 +1152,71 @@ export class NotesEditor extends EventTarget {
         this.draw(this.lastBeats);
     }
 
+    private listButton(
+        id: string,
+        label: string,
+        active: boolean,
+        onClick: () => void,
+    ): CanvasButton {
+        return {
+            id,
+            label,
+            active,
+            onClick,
+            paint: (context, x, y, _size, color) => {
+                const maxWidth = 64 - 10;
+                let fontSize = 18;
+
+                context.save();
+                context.fillStyle = color;
+                context.textAlign = "center";
+                context.textBaseline = "middle";
+
+                // 文字长就按 measureText 逐级缩小字号，避免被按钮裁掉
+                do {
+                    context.font = `${fontSize}px Phigros, sans-serif`;
+
+                    if (context.measureText(label).width <= maxWidth) break;
+                    fontSize -= 1;
+                } while (fontSize > 8);
+
+                context.fillText(label, x, y);
+                context.restore();
+            },
+        };
+    }
+
     private listButtonList(): CanvasButton[] {
         const line = this.target;
 
         if (!line) return [];
 
         const buttons: CanvasButton[] = [
-            {
-                id: "list-all",
-                label: "*",
-                active: !this.targetNNList,
-                onClick: () => this.setTargetNNList(null),
-            },
+            this.listButton("list-all", "*", !this.targetNNList, () =>
+                this.setTargetNNList(null),
+            ),
         ];
 
         for (const [key, list] of line.nnLists) {
-            buttons.push({
-                id: `list-nn:${key}`,
-                label: key,
-                active: this.targetNNList === list,
-                onClick: () => this.setTargetNNList(list),
-            });
+            buttons.push(
+                this.listButton(
+                    `list-nn:${key}`,
+                    key,
+                    this.targetNNList === list,
+                    () => this.setTargetNNList(list),
+                ),
+            );
         }
 
         for (const [key, list] of line.hnLists) {
-            buttons.push({
-                id: `list-hn:${key}`,
-                label: key,
-                active: this.targetNNList === list,
-                onClick: () => this.setTargetNNList(list),
-            });
+            buttons.push(
+                this.listButton(
+                    `list-hn:${key}`,
+                    key,
+                    this.targetNNList === list,
+                    () => this.setTargetNNList(list),
+                ),
+            );
         }
 
         return buttons;
@@ -1578,12 +1625,12 @@ export class NotesEditor extends EventTarget {
         });
         this.zoomButtons.draw(this.context, this.magnifierButtons());
 
-        // HN/NNList 列表：右侧，避开左上工具栏和右上放大镜列
+        // HN/NNList 列表：右侧，紧贴放大镜列左侧（6px 间隙）
         this.listButtons.setLayout({
             kind: "column",
             x: Math.max(
                 14,
-                this.context.canvas.width - 14 - 40 - 46 - 64,
+                this.context.canvas.width - 14 - 40 - 6 - 64,
             ),
             y: 14 + (40 + 6) * 3,
             size: 40,
@@ -1591,7 +1638,11 @@ export class NotesEditor extends EventTarget {
             width: 64,
             height: 40,
         });
-        this.listButtons.draw(this.context, this.listButtonList());
+        this.listButtons.draw(
+            this.context,
+            this.listButtonList(),
+            LIST_BUTTON_PALETTE,
+        );
 
         this.context.restore();
     }
