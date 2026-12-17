@@ -3459,6 +3459,26 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         const halfWidth = videoWidth / 2;
         const nextY = -0.475 * innerHeight + 45 * size;
 
+        /*
+         * `+` / `ⓘ` 画在当前视频列表下面，行号取决于当前视频数 `size`；
+         * 命中路径不能再用构造时写死的第 `VIDEO_SLOTS` 行，否则视频少于 5 条
+         * （尤其是空列表）时按钮看得见却点不到。每次绘制按同一坐标重建。
+         */
+        const videoButtonPath = (x: number, y: number, width: number, height: number) => {
+            const path = new Path2D();
+            path.roundRect(x, y, width, height, 5);
+
+            return path;
+        };
+
+        this.videoAddButton = videoButtonPath(videoX, nextY, halfWidth - 3, 40);
+        this.videoInfoButton = videoButtonPath(
+            videoX + halfWidth + 3,
+            nextY,
+            halfWidth - 3,
+            40,
+        );
+
         if (this.videoAddButton) {
             drawButton(
                 context,
@@ -3897,10 +3917,11 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             ...this.layerButtons,
             ...this.effectLineButtons,
             ...this.effectVarPageButtons,
-            ...this.videoButtons,
             this.effectAddButton,
-            this.videoAddButton,
-            this.videoInfoButton,
+            // 视频按钮只存在于 vdo 层，其他层不能拿上次的路径误拦截点击
+            ...(this.layer === "vdo"
+                ? [...this.videoButtons, this.videoAddButton, this.videoInfoButton]
+                : []),
         ];
 
         context.save();
