@@ -3859,7 +3859,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
                     canvasCoord.y,
                 )
             ) {
-                this.dispatchEvent(new Event("videoadd"));
+                this.parentEditorSet.dispatchEvent(new Event("videoadd"));
             }
 
             if (
@@ -3872,7 +3872,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             ) {
                 const video = videos[this.videoLine];
                 if (video) {
-                    this.dispatchEvent(
+                    this.parentEditorSet.dispatchEvent(
                         Object.assign(new Event("videoinfo"), { video }),
                     );
                 }

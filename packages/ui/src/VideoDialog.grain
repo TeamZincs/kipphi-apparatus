@@ -1,0 +1,183 @@
+<script>
+    let {
+        isNew,
+        path,
+        startBeat,
+        scale,
+        zIndex,
+        error,
+        onpath,
+        onstart,
+        onscale,
+        onzindex,
+        onsave,
+        ondelete,
+        onclose,
+    } = $props<{
+        isNew: boolean;
+        path: string;
+        startBeat: string;
+        scale: number;
+        zIndex: string;
+        error?: string | null;
+        onpath: (value: string) => void;
+        onstart: (value: string) => void;
+        onscale: (value: number) => void;
+        onzindex: (value: string) => void;
+        onsave: () => void;
+        ondelete: () => void;
+        onclose: () => void;
+    }>();
+</script>
+
+<div class="video-dialog-mask" onclick={onclose}>
+    <div class="video-dialog" onclick={(event) => event.stopPropagation()}>
+        <h3>{isNew ? "新增背景视频" : "编辑背景视频"}</h3>
+
+        <label>
+            <span>视频路径</span>
+            <input
+                type="text"
+                value={path}
+                placeholder="例如 bga.mp4"
+                oninput={(event) => onpath((event.target as HTMLInputElement).value)}
+            />
+        </label>
+
+        <label>
+            <span>起始拍</span>
+            <input
+                type="text"
+                inputmode="decimal"
+                value={startBeat}
+                oninput={(event) => onstart((event.target as HTMLInputElement).value)}
+            />
+        </label>
+
+        <label>
+            <span>缩放模式</span>
+            <select
+                value={String(scale)}
+                onchange={(event) => onscale(Number((event.target as HTMLSelectElement).value))}
+            >
+                <option value="0">cropCenter</option>
+                <option value="1">inside</option>
+                <option value="2">fit</option>
+            </select>
+        </label>
+
+        <label>
+            <span>Z 轴（留空为默认）</span>
+            <input
+                type="text"
+                inputmode="numeric"
+                value={zIndex}
+                placeholder="默认"
+                oninput={(event) => onzindex((event.target as HTMLInputElement).value)}
+            />
+        </label>
+
+        {#if error}
+            <p class="video-error">{error}</p>
+        {/if}
+
+        <div class="video-actions">
+            {#if !isNew}
+                <button class="danger" onclick={ondelete}>删除</button>
+            {/if}
+            <span class="spacer"></span>
+            <button onclick={onclose}>取消</button>
+            <button class="primary" onclick={onsave}>保存</button>
+        </div>
+    </div>
+</div>
+
+<style>
+    .video-dialog-mask {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(0, 0, 0, 0.45);
+    }
+
+    .video-dialog {
+        width: 100%;
+        max-width: 340px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 16px;
+        border-radius: 12px;
+        background: var(--surface, #262626);
+        color: var(--text, #e6e6e6);
+        box-shadow: var(--shadow, 0 8px 30px rgba(0, 0, 0, 0.4));
+        font-size: 13px;
+    }
+
+    h3 {
+        margin: 0 0 2px;
+        font-size: 15px;
+    }
+
+    label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: var(--text-dim, #aaa);
+    }
+
+    input,
+    select {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid var(--border, #3e3e3e);
+        border-radius: 7px;
+        background: var(--bg, #1e1e1e);
+        color: var(--text, #e6e6e6);
+        font: inherit;
+    }
+
+    .video-error {
+        margin: 0;
+        color: #ff6b6b;
+        font-size: 12px;
+        word-break: break-word;
+    }
+
+    .video-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+    }
+
+    .spacer {
+        flex: 1;
+    }
+
+    button {
+        padding: 7px 12px;
+        border: 1px solid var(--border, #3e3e3e);
+        border-radius: 7px;
+        background: var(--surface-2, #343434);
+        color: var(--text, #e6e6e6);
+        font: inherit;
+        cursor: pointer;
+    }
+
+    button.primary {
+        background: var(--accent, #4c8dff);
+        border-color: var(--accent, #4c8dff);
+        color: #fff;
+    }
+
+    button.danger {
+        color: #ff6b6b;
+    }
+</style>

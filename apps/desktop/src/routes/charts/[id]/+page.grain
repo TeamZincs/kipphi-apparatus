@@ -4,7 +4,7 @@ import { EventSequenceEditors, NotesEditor, NotesEditorState } from "@kpa/canvas
 import { route } from "@graints/runtime";
 import { getChartProject } from "#/background";
 import { setID, setOperationList, releaseChartRefs } from "./store";
-import { Chart, EventEndNode, EventStartNode, EventType, KPAError, Op as O, TC, type ExtendedEventTypeName } from "kipphi";
+import { Chart, EventEndNode, EventStartNode, EventType, KPAError, Op as O, TC, VideoScale, beatsToTimeT, type ExtendedEventTypeName } from "kipphi";
 
 import { _i18n } from "#/i18n";
 
@@ -22,6 +22,7 @@ import NumField from "@kpa/ui/NumField.grain";
 import Segmented from "@kpa/ui/Segmented.grain";
 import Switch from "@kpa/ui/Switch.grain";
 import HotkeySettings from "#/components/HotkeySettings.grain";
+import VideoDialog from "@kpa/ui/VideoDialog.grain";
 import FunctionPanel from "./FunctionPanel.grain";
 
 import { Sidebar, init as EditorGlobalInit, SecondarySidebar, restoreStates,
@@ -279,6 +280,154 @@ const selectedLineValue = $node({
 
 /* 解析警告：`KPAError.buffer` 的快照，只读（照搬移动端） */
 let chartErrors = $state<Array<{ message: string; fixed: boolean }>>([]);
+
+/* 背景视频编辑对话框（vdo 层的 + / ⓘ） */
+interface VideoDraft {
+    isNew: boolean;
+    video: any;
+    path: string;
+    startBeat: string;
+    scale: number;
+    zIndex: string;
+    error: string | null;
+}
+
+let videoDialogOpen = $state(false);
+let videoDraft = $state<VideoDraft>({
+    isNew: true,
+    video: null,
+    path: "",
+    startBeat: "0",
+    scale: VideoScale.cropCenter,
+    zIndex: "",
+    error: null,
+});
+
+function setVideoDialogOpen(value: boolean): void {
+    videoDialogOpen = value;
+}
+
+function setVideoDraft(next: VideoDraft): void {
+    videoDraft = { ...next };
+}
+
+function patchVideoDraft(patch: Partial<VideoDraft>): void {
+    setVideoDraft({ ...videoDraft, ...patch });
+}
+
+function openVideoAdd(): void {
+    const beats = player?.renderingBeats;
+    const start = Number.isFinite(beats) ? Number(beats.toFixed(3)) : 0;
+
+    setVideoDraft({
+        isNew: true,
+        video: null,
+        path: "",
+        startBeat: String(start),
+        scale: VideoScale.cropCenter,
+        zIndex: "",
+        error: null,
+    });
+    setVideoDialogOpen(true);
+}
+
+function openVideoInfo(video: any): void {
+    if (!video) return;
+
+    setVideoDraft({
+        isNew: false,
+        video,
+        path: video.path ?? "",
+        startBeat: String(Number((video.startBeats ?? 0).toFixed(3))),
+        scale: typeof video.scale === "number" ? video.scale : VideoScale.cropCenter,
+        zIndex: video.zIndex === null || video.zIndex === undefined ? "" : String(video.zIndex),
+        error: null,
+    });
+    setVideoDialogOpen(true);
+}
+
+function closeVideoDialog(): void {
+    setVideoDialogOpen(false);
+    patchVideoDraft({ error: null });
+}
+
+function saveVideo(): void {
+    const videoPath = videoDraft.path.trim();
+    const startBeat = Number(videoDraft.startBeat);
+    const zRaw = videoDraft.zIndex.trim();
+    const zIndex = zRaw === "" ? null : Number(zRaw);
+
+    if (!videoPath) {
+        patchVideoDraft({ error: "视频路径不能为空" });
+        return;
+    }
+    if (!Number.isFinite(startBeat)) {
+        patchVideoDraft({ error: "起始拍必须是数字" });
+        return;
+    }
+    if (zIndex !== null && !Number.isFinite(zIndex)) {
+        patchVideoDraft({ error: "Z 轴必须是数字或留空" });
+        return;
+    }
+
+    try {
+        if (videoDraft.isNew) {
+            operationList.do(
+                new O.BgVideoAddOperation(chart, {
+                    path: videoPath,
+                    time: beatsToTimeT(startBeat),
+                    scale: videoDraft.scale,
+                    zIndex,
+                }),
+            );
+        } else {
+            const video = videoDraft.video;
+            const ops: O.Operation[] = [];
+
+            if (video.path !== videoPath) {
+                ops.push(new O.BgVideoPathChangeOperation(video, videoPath));
+            }
+            if (Math.abs(video.startBeats - startBeat) > 1e-6) {
+                ops.push(new O.BgVideoTimeChangeOperation(chart, video, beatsToTimeT(startBeat)));
+            }
+            if (video.scale !== videoDraft.scale) {
+                ops.push(new O.BgVideoScaleChangeOperation(video, videoDraft.scale));
+            }
+            if ((video.zIndex ?? null) !== zIndex) {
+                ops.push(new O.BgVideoZIndexChangeOperation(video, zIndex));
+            }
+
+            if (ops.length > 0) {
+                const all = new O.ComplexOperation(...ops);
+
+                all.updatesEditor = true;
+                all.comboDelta = NaN;
+                operationList.do(all);
+            }
+        }
+
+        closeVideoDialog();
+    } catch (error) {
+        patchVideoDraft({
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
+}
+
+function deleteVideo(): void {
+    const video = videoDraft.video;
+
+    if (!video) return;
+
+    try {
+        operationList.do(new O.BgVideoRemoveOperation(chart, video));
+        closeVideoDialog();
+    } catch (error) {
+        patchVideoDraft({
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
+}
 
 function refreshChartErrors(): void {
     chartErrors = KPAError.buffer.map((error) => ({
@@ -802,6 +951,14 @@ async function boot() {
     eventSequenceEditors.addEventListener("layerchange", (e) => {
         eventsLayer.set(e.layer);
     })
+    eventSequenceEditors.addEventListener("videoadd", () => {
+        openVideoAdd();
+    });
+    eventSequenceEditors.addEventListener("videoinfo", (event) => {
+        const video = (event as Event & { video?: any }).video;
+
+        if (video) openVideoInfo(video);
+    });
     player.renderingOffset = KPASettings.renderingOffset;
     // @ts-expect-error 仅供调试
     window.player = player;
@@ -1555,6 +1712,23 @@ function updateTip() {
         <span class="history-button" style="opacity: {undoAvailable ? 1 : 0.2}" role="button" onclick={() => operationList.undo()}>↶</span>
         <span class="history-button" style="opacity: {redoAvailable ? 1 : 0.2}" role="button" onclick={() => operationList.redo()}>↷</span>
     </div>
+    {#if videoDialogOpen}
+        <VideoDialog
+            isNew={videoDraft.isNew}
+            path={videoDraft.path}
+            startBeat={videoDraft.startBeat}
+            scale={videoDraft.scale}
+            zIndex={videoDraft.zIndex}
+            error={videoDraft.error}
+            onpath={(value) => patchVideoDraft({ path: value, error: null })}
+            onstart={(value) => patchVideoDraft({ startBeat: value, error: null })}
+            onscale={(value) => patchVideoDraft({ scale: value, error: null })}
+            onzindex={(value) => patchVideoDraft({ zIndex: value, error: null })}
+            onsave={saveVideo}
+            ondelete={deleteVideo}
+            onclose={closeVideoDialog}
+        ></VideoDialog>
+    {/if}
 </main>
 
 <div id="cover" style="display: {initialized ? 'none' : ''}">LOADING</div>

@@ -28,7 +28,7 @@
 
     import { EventSequenceEditors, NotesEditor } from "@kpa/canvas";
     // 面板拆出去了，但页面自己还要发曲目偏移这类操作
-    import { KPAError, Op, type Note } from "kipphi";
+    import { KPAError, Op, VideoScale, beatsToTimeT, type Note } from "kipphi";
     import {
         AudioProcessor,
         Images,
@@ -44,6 +44,7 @@
     import Segmented from "@kpa/ui/Segmented.grain";
     import TextField from "@kpa/ui/TextField.grain";
     import Switch from "@kpa/ui/Switch.grain";
+    import VideoDialog from "@kpa/ui/VideoDialog.grain";
 
     import JudgeLineList from "./JudgeLineList.grain";
     import EventSheet from "./EventSheet.grain";
@@ -132,6 +133,154 @@ import Button from "@kpa/ui/Button.grain";
 
     /** 解析 / 自愈过程中收集到的警告（`KPAError.buffer` 的快照） */
     let chartErrors = $state<Array<{ message: string; fixed: boolean }>>([]);
+
+    /* 背景视频编辑对话框（vdo 层的 + / ⓘ） */
+    interface VideoDraft {
+        isNew: boolean;
+        video: any;
+        path: string;
+        startBeat: string;
+        scale: number;
+        zIndex: string;
+        error: string | null;
+    }
+
+    let videoDialogOpen = $state(false);
+    let videoDraft = $state<VideoDraft>({
+        isNew: true,
+        video: null,
+        path: "",
+        startBeat: "0",
+        scale: VideoScale.cropCenter,
+        zIndex: "",
+        error: null,
+    });
+
+    function setVideoDialogOpen(value: boolean): void {
+        videoDialogOpen = value;
+    }
+
+    function setVideoDraft(next: VideoDraft): void {
+        videoDraft = { ...next };
+    }
+
+    function patchVideoDraft(patch: Partial<VideoDraft>): void {
+        setVideoDraft({ ...videoDraft, ...patch });
+    }
+
+    function openVideoAdd(): void {
+        const beats = player?.renderingBeats;
+        const start = Number.isFinite(beats) ? Number(beats.toFixed(3)) : 0;
+
+        setVideoDraft({
+            isNew: true,
+            video: null,
+            path: "",
+            startBeat: String(start),
+            scale: VideoScale.cropCenter,
+            zIndex: "",
+            error: null,
+        });
+        setVideoDialogOpen(true);
+    }
+
+    function openVideoInfo(video: any): void {
+        if (!video) return;
+
+        setVideoDraft({
+            isNew: false,
+            video,
+            path: video.path ?? "",
+            startBeat: String(Number((video.startBeats ?? 0).toFixed(3))),
+            scale: typeof video.scale === "number" ? video.scale : VideoScale.cropCenter,
+            zIndex: video.zIndex === null || video.zIndex === undefined ? "" : String(video.zIndex),
+            error: null,
+        });
+        setVideoDialogOpen(true);
+    }
+
+    function closeVideoDialog(): void {
+        setVideoDialogOpen(false);
+        patchVideoDraft({ error: null });
+    }
+
+    function saveVideo(): void {
+        if (!chart || !operationList) return;
+
+        const videoPath = videoDraft.path.trim();
+        const startBeat = Number(videoDraft.startBeat);
+        const zRaw = videoDraft.zIndex.trim();
+        const zIndex = zRaw === "" ? null : Number(zRaw);
+
+        if (!videoPath) {
+            patchVideoDraft({ error: "视频路径不能为空" });
+            return;
+        }
+        if (!Number.isFinite(startBeat)) {
+            patchVideoDraft({ error: "起始拍必须是数字" });
+            return;
+        }
+        if (zIndex !== null && !Number.isFinite(zIndex)) {
+            patchVideoDraft({ error: "Z 轴必须是数字或留空" });
+            return;
+        }
+
+        try {
+            if (videoDraft.isNew) {
+                operationList.do(
+                    new Op.BgVideoAddOperation(chart, {
+                        path: videoPath,
+                        time: beatsToTimeT(startBeat),
+                        scale: videoDraft.scale,
+                        zIndex,
+                    }),
+                );
+            } else {
+                const video = videoDraft.video;
+                const ops: any[] = [];
+
+                if (video.path !== videoPath) {
+                    ops.push(new Op.BgVideoPathChangeOperation(video, videoPath));
+                }
+                if (Math.abs(video.startBeats - startBeat) > 1e-6) {
+                    ops.push(new Op.BgVideoTimeChangeOperation(chart, video, beatsToTimeT(startBeat)));
+                }
+                if (video.scale !== videoDraft.scale) {
+                    ops.push(new Op.BgVideoScaleChangeOperation(video, videoDraft.scale));
+                }
+                if ((video.zIndex ?? null) !== zIndex) {
+                    ops.push(new Op.BgVideoZIndexChangeOperation(video, zIndex));
+                }
+
+                if (ops.length > 0) {
+                    const all = new Op.ComplexOperation(...ops);
+
+                    all.updatesEditor = true;
+                    all.comboDelta = NaN;
+                    operationList.do(all);
+                }
+            }
+
+            closeVideoDialog();
+        } catch (error) {
+            patchVideoDraft({
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    function deleteVideo(): void {
+        if (!chart || !operationList || !videoDraft.video) return;
+
+        try {
+            operationList.do(new Op.BgVideoRemoveOperation(chart, videoDraft.video));
+            closeVideoDialog();
+        } catch (error) {
+            patchVideoDraft({
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
     /** 底部提示条：解析出错时提示"去看错误页" */
     let notices = $state<Array<{ id: number; message: string; type: "info" | "error" }>>([]);
     let noticeSeq = 0;
@@ -656,6 +805,15 @@ import Button from "@kpa/ui/Button.grain";
         notesEditor.addEventListener("targetchange", onTargetChange);
         // 事件画布的换线按钮同样要回灌到页面
         eventEditors.addEventListener("targetchange", onTargetChange);
+        // vdo 层的「+」「ⓘ」：画布只派事件，编辑弹窗由页面负责
+        eventEditors.addEventListener("videoadd", () => {
+            openVideoAdd();
+        });
+        eventEditors.addEventListener("videoinfo", (event) => {
+            const video = (event as Event & { video?: any }).video;
+
+            if (video) openVideoInfo(video);
+        });
 
         /*
          * 框选结果：只有"批量编辑"入口关心它。
@@ -2094,6 +2252,24 @@ function applyEdgeScroll(value: boolean): void {
         <div class="runtime-error" onclick={() => (runtimeError = null)}>
             {runtimeError}
         </div>
+    {/if}
+
+    {#if videoDialogOpen}
+        <VideoDialog
+            isNew={videoDraft.isNew}
+            path={videoDraft.path}
+            startBeat={videoDraft.startBeat}
+            scale={videoDraft.scale}
+            zIndex={videoDraft.zIndex}
+            error={videoDraft.error}
+            onpath={(value) => patchVideoDraft({ path: value, error: null })}
+            onstart={(value) => patchVideoDraft({ startBeat: value, error: null })}
+            onscale={(value) => patchVideoDraft({ scale: value, error: null })}
+            onzindex={(value) => patchVideoDraft({ zIndex: value, error: null })}
+            onsave={saveVideo}
+            ondelete={deleteVideo}
+            onclose={closeVideoDialog}
+        ></VideoDialog>
     {/if}
 </main>
 
