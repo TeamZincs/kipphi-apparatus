@@ -811,9 +811,23 @@ export class NotesEditor extends EventTarget {
             const entries = group ?? new Map([[note, base]]);
 
             for (const [target, start] of entries) {
+                const isHold = target.type === NoteType.hold;
+
+                /*
+                 * hold 的尾（endTime）：
+                 * - 单拖头：尾不动，ghost 不能保持原长度（长度随头变化）
+                 * - 批量拖动：头尾应用同一个时间偏移
+                 */
+                const endBeats = isHold
+                    ? group
+                        ? TC.toBeats(target.endTime) + deltaBeats
+                        : TC.toBeats(target.endTime)
+                    : undefined;
+
                 ghost.set(target, {
                     x: start.x + deltaX,
                     beats: start.beats + deltaBeats,
+                    ...(endBeats !== undefined ? { endBeats } : {}),
                 });
             }
         }
@@ -837,33 +851,33 @@ export class NotesEditor extends EventTarget {
 
         const entries = [...ghost].sort((a, b) => b[1].beats - a[1].beats);
         const operations: O.Operation[] = [];
+        const timeMoves: { note: Note; startTime: TimeT; endTime?: TimeT }[] = [];
 
         for (const [note, target] of entries) {
             operations.push(
                 new O.NotePropChangeOperation(note, "positionX", target.x),
             );
 
-            if (target.endBeats !== undefined) {
-                operations.push(
-                    new O.HoldEndTimeChangeOperation(note, [
-                        target.endBeats,
-                        0,
-                        1,
-                    ]),
-                );
-            } else {
-                const next = note.parentNode.parentSeq.getNodeOf([
-                    target.beats,
-                    0,
-                    1,
-                ]);
+            const startTime = [target.beats, 0, 1] as TimeT;
+            const endTime =
+                note.type === NoteType.hold
+                    ? ([
+                          target.endBeats ?? TC.toBeats(note.endTime),
+                          0,
+                          1,
+                      ] as TimeT)
+                    : undefined;
 
-                if (next) {
-                    operations.push(
-                        new O.NoteTimeChangeOperation(note, next),
-                    );
-                }
-            }
+            timeMoves.push({
+                note,
+                startTime,
+                ...(endTime ? { endTime } : {}),
+            });
+        }
+
+        if (timeMoves.length > 0) {
+            // 头尾一起原子移动：批量拖动时不会因为先移头导致 end < start 被判无效
+            operations.push(new O.MultiNoteTimeMoveOperation(timeMoves));
         }
 
         if (operations.length > 0) {
@@ -2084,13 +2098,13 @@ export class NotesEditor extends EventTarget {
                 matrix,
             );
 
-            if (note.type === NoteType.hold) {
+            if (note.type === NoteType.hold && spanBeats > 0) {
                 context.drawImage(
                     respack.HOLD_BODY,
                     posX - W / 2,
                     -end * timeRatio,
                     W,
-                    (end - start) * timeRatio - H / 2,
+                    Math.max((end - start) * timeRatio - H / 2, 0),
                 );
             }
 
@@ -3210,7 +3224,7 @@ export class NotesEditor extends EventTarget {
                     NOTE_HEIGHT,
                 );
                 context.restore();
-            } else if (this.selectedNote === note) {
+            } else if (this.selectedNote === note && !this.selectingTail) {
                 context.drawImage(
                     Images.SELECT_NOTE,
                     -NOTE_WIDTH / 2,
@@ -3245,29 +3259,42 @@ export class NotesEditor extends EventTarget {
                     posTop + NOTE_HEIGHT + 20,
                 );
 
-            if (this.notesSelection.has(note)) {
+            /*
+             * 先画 HOLD_BODY，再画选中标记：
+             * 之前标记画在身体后面，拖尾时尾标会被身体盖掉，看起来永远标在头上。
+             */
+            if (isHold) {
+                context.drawImage(
+                    respack.HOLD_BODY,
+                    posLeft,
+                    -end * timeRatio,
+                    NOTE_WIDTH,
+                    (end - start) * timeRatio - NOTE_HEIGHT / 2,
+                );
+            }
+
+            if (this.selectedNote === note && this.selectingTail && isHold) {
+                // 选中的是尾：单独标记在尾端（头标不再绘制）
+                context.drawImage(
+                    Images.SELECT_NOTE,
+                    posLeft,
+                    -end * timeRatio,
+                    NOTE_WIDTH,
+                    NOTE_HEIGHT,
+                );
+            } else if (this.notesSelection.has(note)) {
                 context.save();
                 context.fillStyle = "#3F38";
                 context.fillRect(posLeft, posTop, NOTE_WIDTH, NOTE_HEIGHT);
                 context.restore();
             } else if (this.selectedNote === note) {
-                if (this.selectingTail) {
-                    context.drawImage(
-                        Images.SELECT_NOTE,
-                        posLeft,
-                        -end * timeRatio,
-                        NOTE_WIDTH,
-                        NOTE_HEIGHT,
-                    );
-                } else {
-                    context.drawImage(
-                        Images.SELECT_NOTE,
-                        posLeft,
-                        posTop,
-                        NOTE_WIDTH,
-                        NOTE_HEIGHT,
-                    );
-                }
+                context.drawImage(
+                    Images.SELECT_NOTE,
+                    posLeft,
+                    posTop,
+                    NOTE_WIDTH,
+                    NOTE_HEIGHT,
+                );
             }
             this.selectionManager.add({
                 target: note,
@@ -3280,13 +3307,6 @@ export class NotesEditor extends EventTarget {
         }
 
         if (isHold) {
-            context.drawImage(
-                respack.HOLD_BODY,
-                posLeft,
-                -end * timeRatio,
-                NOTE_WIDTH,
-                (end - start) * timeRatio - NOTE_HEIGHT / 2,
-            );
             this.selectionManager.add({
                 target: new HoldTail(note),
                 left: posLeft,
