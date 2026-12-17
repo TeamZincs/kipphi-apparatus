@@ -21,6 +21,7 @@ import TextSwitchButton from "#/components/IconButtons/TextSwitchButton.grain";
 import NumField from "@kpa/ui/NumField.grain";
 import Segmented from "@kpa/ui/Segmented.grain";
 import Switch from "@kpa/ui/Switch.grain";
+import Tooltip from "#/components/Tooltip.grain";
 import HotkeySettings from "#/components/HotkeySettings.grain";
 import VideoDialog from "@kpa/ui/VideoDialog.grain";
 import FunctionPanel from "./FunctionPanel.grain";
@@ -605,6 +606,15 @@ function applyEdgeScroll(value: boolean): void {
     if (eventSequenceEditors) eventSequenceEditors.edgeScrollEnabled = value;
 }
 
+let holdKeyModeValue = $state<"rpe" | "drag">(KPASettings.holdKeyMode);
+
+function applyHoldKeyMode(value: "rpe" | "drag"): void {
+    holdKeyModeValue = value;
+    KPASettings.holdKeyMode = value;
+
+    if (notesEditor) notesEditor.holdKeyMode = value;
+}
+
 let pre0 = 0;
 
 const renderingTimeCalculator = Object.getOwnPropertyDescriptor(Player.prototype, "renderingTime").get;
@@ -741,7 +751,13 @@ const handleKeydown = (event: KeyboardEvent) => {
         }
         break;
     case "Escape":
-        activeSecondarySidebar.set(SecondarySidebar.CHART);
+        // 普通 Esc 留给画布（取消 Hold 放置）；全局「去谱面信息」改为 Ctrl+Esc
+        if (event.ctrlKey) {
+            // Ctrl 的 keydown 会把侧栏临时切到判定线，keyup 再还原；这里把
+            // 还原目标也改成谱面信息，否则松手 Ctrl 会被抢先切回旧面板
+            previousActiveSecondarySidebar.set(SecondarySidebar.CHART);
+            activeSecondarySidebar.set(SecondarySidebar.CHART);
+        }
         break;
     case "z":
         operationList.undo();
@@ -852,6 +868,7 @@ async function boot() {
         operationList,
         respack
     );
+    notesEditor.holdKeyMode = KPASettings.holdKeyMode;
     notesEditor.target = chart.judgeLines[0];
     notesEditor.showsNNNListAttachable = false;
     // 滚轮方向跟着全局设置（编辑器自己不读设置，由这里透传）
@@ -1636,6 +1653,21 @@ function updateTip() {
                     <Switch
                         bind:checked={get: () => edgeScrollValue, set: (v: boolean) => {
                             applyEdgeScroll(v);
+                        }}
+                    />
+                </div>
+                <div class="setting">
+                    <span>
+                        {_("settings.holdKeyMode")}
+                        <Tooltip>{_("settings.holdKeyModeHint")}</Tooltip>
+                    </span>
+                    <Segmented
+                        options={[
+                            [0, _("settings.holdKeyModeRpe")],
+                            [1, _("settings.holdKeyModeDrag")]
+                        ]}
+                        bind:value={get: () => holdKeyModeValue === "drag" ? 1 : 0, set: (value: number) => {
+                            applyHoldKeyMode(value === 1 ? "drag" : "rpe");
                         }}
                     />
                 </div>

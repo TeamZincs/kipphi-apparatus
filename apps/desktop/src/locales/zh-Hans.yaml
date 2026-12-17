@@ -31,6 +31,10 @@ settings:
   videoTrimByRequest: 只丢过期帧
   videoTrimByRequestHint: 只丢弃早于当前播放位置的帧，而不是链表一长就从头丢。目标帧没出来时回退上一帧，不会取未来帧。
   videoNextLoadHint: 修改后下次打开谱面生效。
+  holdKeyMode: R 键放 Hold
+  holdKeyModeHint: RPE 式：按一下 R 放 Hold 头，再按一下 R 放尾；按住拖放：按住 R 后鼠标按下放头，松开放尾。
+  holdKeyModeRpe: RPE 式
+  holdKeyModeDrag: 按住拖放
   groupShortcuts: 快捷键
   hotkey_copy: 复制
   hotkey_paste_smart_keep: 粘贴（智能）

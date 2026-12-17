@@ -69,8 +69,17 @@ export type ButtonLayout =
           /** 靠哪边排（默认左）。靠右需要先 `setViewportWidth()` */
           align?: "left" | "right";
       }
-    /** 竖排一列（事件总览的层级） */
-    | { kind: "column"; x: number; y: number; size: number; step: number; radius?: number }
+    /** 竖排一列（事件总览的层级）；可单独指定按钮宽高 */
+    | {
+          kind: "column";
+          x: number;
+          y: number;
+          size: number;
+          step: number;
+          radius?: number;
+          width?: number;
+          height?: number;
+      }
     /** 排形按钮组：组内密接、只有整组圆角（放大镜 2x/4x/8x） */
     | { kind: "row"; x: number; y: number; cell: number; height: number; radius?: number };
 
@@ -222,15 +231,15 @@ export class ButtonManager {
         }
 
         if (layout.kind === "column") {
-            const { x, y, size, step } = layout;
+            const { x, y, size, step, width = size, height = size } = layout;
 
             return buttons.map((button, index) => ({
                 id: button.id,
                 spec: this.specOf(button),
                 x,
                 y: y + step * index,
-                width: size,
-                height: size
+                width,
+                height
             }));
         }
 

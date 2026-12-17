@@ -34,5 +34,13 @@ export const KPASettings = {
     // 收 `string`：`i18n.ts` 的 `locale.set(value: string)` 直接转发过来
     set lang(value: string) {
         localStorage.setItem(LANG_KEY, value);
+    },
+
+    /** R 键放 Hold：`rpe` 按一下放头再按一下放尾；`drag` 按住 R 按下放头、松开放尾 */
+    get holdKeyMode(): "rpe" | "drag" {
+        return localStorage.getItem("kpa.holdKeyMode") === "drag" ? "drag" : "rpe";
+    },
+    set holdKeyMode(value: "rpe" | "drag") {
+        localStorage.setItem("kpa.holdKeyMode", value === "drag" ? "drag" : "rpe");
     }
 };

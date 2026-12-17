@@ -25,6 +25,10 @@ settings:
   videoTrimByRequest: 只丟過期影格
   videoTrimByRequestHint: 只丟棄早於目前播放位置的影格，而不是鏈結一長就從頭丟。目標影格沒出來時回退上一幀，不會取未來影格。
   videoNextLoadHint: 修改後下次開啟譜面生效。
+  holdKeyMode: R 鍵放 Hold
+  holdKeyModeHint: RPE 式：按一下 R 放 Hold 頭，再按一下 R 放尾；按住拖放：按住 R 後滑鼠按下放頭，鬆開放尾。
+  holdKeyModeRpe: RPE 式
+  holdKeyModeDrag: 按住拖放
   groupShortcuts: 快速鍵
   hotkey_copy: 複製
   hotkey_paste_smart_keep: 貼上（智慧）

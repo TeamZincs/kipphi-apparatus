@@ -1,4 +1,5 @@
 import {
+    Environment,
     HNList,
     JudgeLine,
     NNList,
@@ -124,6 +125,9 @@ export enum SelectState {
     exclude,
 }
 
+/** R 键放 Hold 的模式（设置里可切换） */
+export type HoldKeyMode = "rpe" | "drag";
+
 export type LTWH = [l: number, t: number, w: number, h: number];
 
 const key2NoteMap = {
@@ -135,8 +139,31 @@ const key2NoteMap = {
 
 export class NotesEditor extends EventTarget {
     context: CanvasRenderingContext2D;
-    target: JudgeLine;
+    private _target: JudgeLine;
     targetNNList?: NNList;
+
+    /**
+     * R 键放 Hold 的模式。
+     *
+     * - `rpe`（默认）：按一下放头，再按一下放尾
+     * - `drag`：按住 R + 鼠标按下放头，松开放尾
+     */
+    holdKeyMode: HoldKeyMode = "rpe";
+
+    get target(): JudgeLine {
+        return this._target;
+    }
+
+    set target(line: JudgeLine) {
+        if (this._target === line) return;
+
+        this._target = line;
+        // 切换判定线后回到 `*`（显示该线全部音符）
+        this.targetNNList = null;
+    }
+
+    /** RPE 模式下已经放了头、正在等第二次 R 放尾 */
+    private rpeHoldActive = false;
 
     /**
      * 用户在设置里改过的键位（`HotkeyAction` → 绑定）。
@@ -501,7 +528,14 @@ export class NotesEditor extends EventTarget {
                     this.selectState = SelectState.none;
                     this.draw();
                 }
-            } else if (e.key === "r") {
+            } else if (
+                e.key.toLowerCase() === "r" &&
+                this.holdKeyMode === "drag" &&
+                this.state === NotesEditorState.placingHold &&
+                !this.preview
+            ) {
+                // RPE 模式靠“再按一次 R”收尾，不能被 keyup 清掉；
+                // drag 模式没有按住画布时松手 R 才退出待放置状态
                 this.state = NotesEditorState.select;
                 this.selectState = SelectState.none;
                 this.draw();
@@ -526,6 +560,18 @@ export class NotesEditor extends EventTarget {
             return;
         }
         e.preventDefault();
+
+        if (e.key === "Escape") {
+            if (
+                this.rpeHoldActive ||
+                this.preview ||
+                this.state === NotesEditorState.placingHold
+            ) {
+                this.cancelHoldPlacement();
+            }
+
+            return;
+        }
 
         if (e.key === "Shift") {
             if (
@@ -586,7 +632,7 @@ export class NotesEditor extends EventTarget {
                 const startTime: TimeT = this.pointedTime;
                 const endTime: TimeT =
                     noteType === NoteType.hold
-                        ? [startTime[0] + 1, 0, 1]
+                        ? this.defaultHoldEnd(startTime)
                         : [...startTime];
 
                 const createOptions: NoteDataKPA = {
@@ -613,6 +659,44 @@ export class NotesEditor extends EventTarget {
                 );
                 break;
             case "r":
+                if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+
+                if (this.holdKeyMode === "rpe") {
+                    // RPE 式：第一次 R 放头，第二次 R 放尾
+                    if (this.rpeHoldActive) {
+                        this.commitPreview();
+
+                        return;
+                    }
+
+                    if (
+                        this.state !== NotesEditorState.select &&
+                        this.state !== NotesEditorState.edit
+                    ) {
+                        return;
+                    }
+
+                    if (
+                        !this.pointedTime ||
+                        this.pointedPositionX === undefined
+                    ) {
+                        return;
+                    }
+
+                    this.pointerInsideCanvas = true;
+                    this.rpeHoldActive = true;
+                    this.state = NotesEditorState.placingHold;
+                    this.preview = {
+                        type: NoteType.hold,
+                        time: this.pointedTime,
+                        endTime: this.pointedTime,
+                        positionX: this.pointedPositionX,
+                        holdFollow: true,
+                    };
+                    break;
+                }
+
+                // drag 式：进入待放置，鼠标按下放头、松开放尾
                 if (
                     this.state !== NotesEditorState.select &&
                     this.state !== NotesEditorState.edit
@@ -1024,6 +1108,59 @@ export class NotesEditor extends EventTarget {
         step: 46
     });
 
+    /** 右侧 HN/NNList 列表按钮（`*` + 各列表 key） */
+    readonly listButtons = new ButtonManager("screen", {
+        kind: "column",
+        x: 0,
+        y: 0,
+        size: 40,
+        step: 44,
+        width: 64,
+        height: 40
+    });
+
+    private setTargetNNList(list: NNList | null): void {
+        if (this.targetNNList === list) return;
+
+        this.targetNNList = list;
+        this.draw(this.lastBeats);
+    }
+
+    private listButtonList(): CanvasButton[] {
+        const line = this.target;
+
+        if (!line) return [];
+
+        const buttons: CanvasButton[] = [
+            {
+                id: "list-all",
+                label: "*",
+                active: !this.targetNNList,
+                onClick: () => this.setTargetNNList(null),
+            },
+        ];
+
+        for (const [key, list] of line.nnLists) {
+            buttons.push({
+                id: `list-nn:${key}`,
+                label: key,
+                active: this.targetNNList === list,
+                onClick: () => this.setTargetNNList(list),
+            });
+        }
+
+        for (const [key, list] of line.hnLists) {
+            buttons.push({
+                id: `list-hn:${key}`,
+                label: key,
+                active: this.targetNNList === list,
+                onClick: () => this.setTargetNNList(list),
+            });
+        }
+
+        return buttons;
+    }
+
     /** 切到上一条 / 下一条判定线，并通知页面（它才是 `selectedLineId` 的拥有者） */
     private stepLine(delta: number): void {
         const chart = this.operationList?.chart;
@@ -1427,6 +1564,21 @@ export class NotesEditor extends EventTarget {
         });
         this.zoomButtons.draw(this.context, this.magnifierButtons());
 
+        // HN/NNList 列表：右侧，避开左上工具栏和右上放大镜列
+        this.listButtons.setLayout({
+            kind: "column",
+            x: Math.max(
+                14,
+                this.context.canvas.width - 14 - 40 - 46 - 64,
+            ),
+            y: 14 + (40 + 6) * 3,
+            size: 40,
+            step: 44,
+            width: 64,
+            height: 40,
+        });
+        this.listButtons.draw(this.context, this.listButtonList());
+
         this.context.restore();
     }
 
@@ -1483,6 +1635,7 @@ export class NotesEditor extends EventTarget {
             this.navButtons.press(x, y) !== null ||
             this.scopeButtons.press(x, y) !== null ||
             this.zoomButtons.press(x, y) !== null ||
+            this.listButtons.press(x, y) !== null ||
             (this.notesSelection.size > 0 &&
                 (this.multiButtons.press(x, y) !== null ||
                     this.trashButtons.press(x, y) !== null));
@@ -1545,13 +1698,21 @@ export class NotesEditor extends EventTarget {
         type: NoteType,
         startTime: TimeT | undefined,
         positionX: number | undefined,
+        proposedEndTime?: TimeT,
     ): Note | null {
         if (!startTime || positionX === undefined) return null;
 
-        const endTime: TimeT =
-            type === NoteType.hold
-                ? TC.validateIp([startTime[0], startTime[1] + 1, startTime[2]])
-                : [...startTime];
+        const isHold = type === NoteType.hold;
+        const selectedList = this.targetNNList;
+        const selectedCompatible =
+            !!selectedList &&
+            (selectedList instanceof HNList) === isHold;
+
+        const endTime: TimeT = isHold
+            ? proposedEndTime && TC.gt(proposedEndTime, startTime)
+                ? ([...proposedEndTime] as TimeT)
+                : this.defaultHoldEnd(startTime)
+            : ([...startTime] as TimeT);
 
         const createOptions: NoteDataKPA = {
             ...this.defaultNoteConfig,
@@ -1559,7 +1720,12 @@ export class NotesEditor extends EventTarget {
             startTime,
             positionX,
             above: this.noteAbove ? 1 : 0,
-            speed: this.targetNNList?.speed || this.defaultNoteConfig.speed,
+            speed: selectedCompatible
+                ? selectedList.speed
+                : this.defaultNoteConfig.speed,
+            ...(selectedCompatible
+                ? { absoluteYOffset: selectedList.medianYOffset }
+                : {}),
             type,
         } as NoteDataKPA;
 
@@ -1571,7 +1737,13 @@ export class NotesEditor extends EventTarget {
         );
 
         this.operationList.tryDo(
-            () => new O.NoteAddOperation(note, this.target.getNode(note, true)),
+            () =>
+                new O.NoteAddOperation(
+                    note,
+                    selectedCompatible
+                        ? selectedList.getNodeOf(note.startTime)
+                        : this.target.getNode(note, true),
+                ),
         );
 
         return note;
@@ -1591,18 +1763,68 @@ export class NotesEditor extends EventTarget {
      *   · 按住音符类型按钮拖出（拖到画布上松手）。
      * 松手时才 `commitPreview()` 真正 `createNote()`。
      */
-    private preview: { type: NoteType; time: TimeT; positionX: number } | null =
-        null;
+    private preview: {
+        type: NoteType;
+        time: TimeT;
+        /** hold 才有：结束时间（尾是虚拟的，只表示 hold 的 endTime） */
+        endTime?: TimeT;
+        positionX: number;
+        /**
+         * hold 预览是否“头固定、尾跟指针”：
+         * true 用于按下放头、松开放尾 / RPE 两段式；
+         * false 用于从 HLD 按钮拖出（保持原行为：整个音符跟着指针、长度固定）。
+         */
+        holdFollow?: boolean;
+    } | null = null;
 
     /** 开始预览（拿不到指针时间就算了） */
     private beginPreview(type: NoteType): void {
         if (!this.pointedTime || this.pointedPositionX === undefined) return;
 
+        this.pointerInsideCanvas = true;
+        const startTime = [...this.pointedTime] as TimeT;
+
         this.preview = {
             type,
-            time: this.pointedTime,
+            time: startTime,
+            ...(type === NoteType.hold
+                ? { endTime: this.defaultHoldEnd(startTime) }
+                : {}),
             positionX: this.pointedPositionX,
         };
+        this.draw(this.lastBeats);
+    }
+
+    /** 开始“按下放头、松开放尾”的 Hold 预览（头固定在按下处） */
+    private beginHoldDragPreview(): void {
+        if (!this.pointedTime || this.pointedPositionX === undefined) return;
+
+        this.pointerInsideCanvas = true;
+        const startTime = [...this.pointedTime] as TimeT;
+
+        this.preview = {
+            type: NoteType.hold,
+            time: startTime,
+            endTime: startTime,
+            positionX: this.pointedPositionX,
+            holdFollow: true,
+        };
+        this.draw(this.lastBeats);
+    }
+
+    private defaultHoldEnd(start: TimeT): TimeT {
+        return TC.vadd(start, [1, 0, 1]);
+    }
+
+    /** 取消当前 Hold 放置（Esc） */
+    private cancelHoldPlacement(): void {
+        this.preview = null;
+        this.rpeHoldActive = false;
+        this.dragPlaceType = null;
+        this.pastingFromClipboard = false;
+        this.pasteGhosts = [];
+        this.modeBeforeEdit = null;
+        this.state = NotesEditorState.select;
         this.draw(this.lastBeats);
     }
 
@@ -1737,9 +1959,30 @@ export class NotesEditor extends EventTarget {
 
         if (!this.pointedTime) return;
 
+        if (this.preview.holdFollow) {
+            // 头固定，尾（endTime）跟指针；不会早于头
+            const head = this.preview.time;
+            const tail =
+                TC.gt(this.pointedTime, head)
+                    ? ([...this.pointedTime] as TimeT)
+                    : head;
+
+            this.preview = {
+                ...this.preview,
+                endTime: tail,
+            };
+
+            return;
+        }
+
+        const nextTime = [...this.pointedTime] as TimeT;
+
         this.preview = {
             ...this.preview,
-            time: this.pointedTime,
+            time: nextTime,
+            ...(this.preview.type === NoteType.hold
+                ? { endTime: this.defaultHoldEnd(nextTime) }
+                : {}),
             positionX: this.pointedPositionX ?? this.preview.positionX,
         };
 
@@ -1750,9 +1993,12 @@ export class NotesEditor extends EventTarget {
     /** 松手：真的建出来并选中 */
     private commitPreview(): void {
         const preview = this.preview;
+        const wasRpeHold = this.rpeHoldActive;
+        const wasPlacingHold = this.state === NotesEditorState.placingHold;
 
         this.preview = null;
         this.pasteGhosts = [];
+        this.rpeHoldActive = false;
 
         if (!preview) return;
 
@@ -1783,6 +2029,7 @@ export class NotesEditor extends EventTarget {
             preview.type,
             preview.time,
             preview.positionX,
+            preview.endTime,
         );
 
         if (note) {
@@ -1794,6 +2041,9 @@ export class NotesEditor extends EventTarget {
             if (this.modeBeforeEdit !== null) {
                 this.state = this.modeBeforeEdit;
                 this.modeBeforeEdit = null;
+            } else if (wasRpeHold || wasPlacingHold) {
+                // R 键放 Hold / 待放置状态：一次放完回 select
+                this.state = NotesEditorState.select;
             } else {
                 this.state = NotesEditorState.edit;
             }
@@ -1932,6 +2182,23 @@ export class NotesEditor extends EventTarget {
 
         this.context.save();
         this.context.globalAlpha = 0.55;
+
+        if (
+            preview.type === NoteType.hold &&
+            preview.endTime !== undefined &&
+            TC.gt(preview.endTime, preview.time)
+        ) {
+            const end = TC.toBeats(preview.endTime) - this.matrixBeats;
+
+            this.context.drawImage(
+                this.respack.HOLD_BODY,
+                x - width / 2,
+                -end * this.timeRatio,
+                width,
+                Math.max((end - start) * this.timeRatio - height / 2, 0),
+            );
+        }
+
         this.context.drawImage(
             this.respack.getNoteFromType(preview.type),
             x - width / 2,
@@ -2061,13 +2328,21 @@ export class NotesEditor extends EventTarget {
                 this.wasEditing = false;
                 break;
             case NotesEditorState.edit:
+                if (this.noteType === NoteType.hold) {
+                    // 点 HLD 再点画布：按下放头，拖动放尾，松手提交
+                    this.beginHoldDragPreview();
+                } else {
+                    // 按下只**起预览**：拖到合适位置松手才落子（和拖出即放同一条路）
+                    this.beginPreview(this.noteType);
+                }
+                break;
             case NotesEditorState.placingHold:
-                // 按下只**起预览**：拖到合适位置松手才落子（和拖出即放同一条路）
-                this.beginPreview(
-                    this.state === NotesEditorState.placingHold
-                        ? NoteType.hold
-                        : this.noteType,
-                );
+                if (this.rpeHoldActive) {
+                    // RPE 模式正在等第二次 R，鼠标点击不重开
+                    break;
+                }
+                // drag 模式：按住 R 后鼠标按下放头，松开放尾
+                this.beginHoldDragPreview();
                 break;
             case NotesEditorState.selectScope:
                 this.startingPoint = coord;
@@ -2094,6 +2369,7 @@ export class NotesEditor extends EventTarget {
             this.navButtons.release(point.x, point.y);
             this.scopeButtons.release(point.x, point.y);
             this.zoomButtons.release(point.x, point.y);
+            this.listButtons.release(point.x, point.y);
             this.multiButtons.release(point.x, point.y);
             this.trashButtons.release(point.x, point.y);
         }
@@ -2102,6 +2378,11 @@ export class NotesEditor extends EventTarget {
         if (this.toolbarPressed) {
             this.toolbarPressed = false;
 
+            return;
+        }
+
+        // RPE 模式放了头之后鼠标松手不提交，等第二次 R；拖动尾由 movePreview 负责
+        if (this.preview && this.rpeHoldActive) {
             return;
         }
 
@@ -2177,7 +2458,9 @@ export class NotesEditor extends EventTarget {
                 this.state = NotesEditorState.selectScope;
                 break;
             case NotesEditorState.placingHold:
-                this.state = NotesEditorState.select;
+                if (!this.rpeHoldActive) {
+                    this.state = NotesEditorState.select;
+                }
         }
     }
     /**
@@ -3088,22 +3371,51 @@ export class NotesEditor extends EventTarget {
                 );
             }
         } else {
+            const selected = this.targetNNList;
+            // 选中的 HN/NNList 能全部合法接收这批音符时，直接粘到该列表；
+            // 否则按音符自身的 speed / yOffset 走默认列表查询分下去
+            const allFit =
+                !!selected &&
+                newNotes.every((note) => this.noteFitsList(note, selected));
+            const addOperation = allFit
+                ? new O.ComplexOperation(
+                      ...newNotes.map(
+                          (note) =>
+                              new O.NoteAddOperation(
+                                  note,
+                                  selected.getNodeOf(note.startTime),
+                              ),
+                      ),
+                  )
+                : new O.MultiNoteAddOperation(newNotes, this.target);
+
             if (deletesOriginal) {
                 this.operationList.tryDo(
                     () =>
                         new O.ComplexOperation(
-                            new O.MultiNoteAddOperation(newNotes, this.target),
+                            addOperation,
                             new O.MultiNoteDeleteOperation(notes),
                         ),
                 );
             } else {
-                this.operationList.tryDo(
-                    () => new O.MultiNoteAddOperation(newNotes, this.target),
-                );
+                this.operationList.tryDo(() => addOperation);
             }
         }
         this.notesSelection = new Set<Note>(newNotes);
         this.dispatchEvent(new KPANoteScopselectedEvent(this.notesSelection));
+    }
+
+    /** 音符能否合法进入指定 NNList（类型 / 速度 / yOffset 区间一致） */
+    private noteFitsList(note: Note, list: NNList): boolean {
+        if ((list instanceof HNList) !== (note.type === NoteType.hold)) {
+            return false;
+        }
+
+        return (
+            note.speed === list.speed &&
+            Math.abs(list.medianYOffset - note.yOffset) <=
+                Environment.NNLIST_Y_OFFSET_HALF_SPAN
+        );
     }
 
     /**

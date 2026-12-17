@@ -57,6 +57,7 @@
     import FunctionPanel from "./FunctionPanel.grain";
 
     import { resolveSeekTarget } from "#/playback";
+    import { KPASettings } from "#/settings";
     import { theme } from "#/theme";
     import { hasUnsavedChanges, saveNow, startAutoSave, stopAutoSave } from "#/save";
     import {
@@ -833,6 +834,7 @@ import Button from "@kpa/ui/Button.grain";
         await new Promise((resolve) => requestAnimationFrame(resolve));
 
         notesEditor = new NotesEditor(notesCanvas, fitEditorCanvas(notesCanvas), ops, respack as never);
+        notesEditor.holdKeyMode = KPASettings.holdKeyMode;
         eventEditors = new EventSequenceEditors(eventsCanvas, fitEditorCanvas(eventsCanvas), ops, 0.5);
         // 功能页的曲线填充要读默认配置 / 当前线，并写 ghost 预览
         setNotesEditor(notesEditor);
@@ -1173,9 +1175,18 @@ let chartOffsetNode = $node({
 });
 
 function applyEdgeScroll(value: boolean): void {
-        if (notesEditor) notesEditor.edgeScrollEnabled = value;
-        if (eventEditors) eventEditors.edgeScrollEnabled = value;
-    }
+    if (notesEditor) notesEditor.edgeScrollEnabled = value;
+    if (eventEditors) eventEditors.edgeScrollEnabled = value;
+}
+
+let holdKeyModeValue = $state<"rpe" | "drag">(KPASettings.holdKeyMode);
+
+function applyHoldKeyMode(value: "rpe" | "drag"): void {
+    holdKeyModeValue = value;
+    KPASettings.holdKeyMode = value;
+
+    if (notesEditor) notesEditor.holdKeyMode = value;
+}
     //#endregion
 
     /** 判定线切换时把两个编辑器指过去 */
@@ -2193,6 +2204,22 @@ function applyEdgeScroll(value: boolean): void {
                             }, active: true}
                         />
                     </div>
+
+                    <div class="setting">
+                        <span>R 键放 Hold</span>
+                        <Segmented
+                            options={[
+                                [0, "RPE 式"],
+                                [1, "按住拖放"]
+                            ]}
+                            bind:value={get: () => holdKeyModeValue === "drag" ? 1 : 0, set: (value: number) => {
+                                applyHoldKeyMode(value === 1 ? "drag" : "rpe");
+                            }}
+                        />
+                    </div>
+                    <p class="settings-hint">
+                        RPE 式：按一下 R 放头，再按一下 R 放尾；按住拖放：按住 R 后按下放头，松开放尾。
+                    </p>
 
                     <p class="settings-hint">
                         时间跨度同时作用于两个画布；事件网格留空表示各类型默认值。

@@ -25,6 +25,10 @@ settings:
   videoTrimByRequest: Drop expired only
   videoTrimByRequestHint: Drop only frames older than the current playback position instead of trimming from the head by length. Falls back to the previous frame, never a future frame.
   videoNextLoadHint: Changes take effect the next time a chart is opened.
+  holdKeyMode: R key Hold placement
+  holdKeyModeHint: "RPE: press R to place the head, press R again to place the tail. Hold-drag: hold R, press mouse for head, release for tail."
+  holdKeyModeRpe: RPE
+  holdKeyModeDrag: Hold + drag
   groupShortcuts: Shortcuts
   hotkey_copy: Copy
   hotkey_paste_smart_keep: Paste (smart)

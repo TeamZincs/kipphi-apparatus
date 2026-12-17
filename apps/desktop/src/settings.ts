@@ -100,6 +100,13 @@ export const KPASettings = {
     set useRpeWheel(value: boolean) {
         localStorage.setItem('usesRpeWheel', value ? '1' : '');
     },
+    /** R 键放 Hold 的方式：`rpe` 按一下放头再按一下放尾；`drag` 按住 R 按下放头、松开放尾 */
+    get holdKeyMode(): "rpe" | "drag" {
+        return localStorage.getItem('holdKeyMode') === 'drag' ? 'drag' : 'rpe';
+    },
+    set holdKeyMode(value: "rpe" | "drag") {
+        localStorage.setItem('holdKeyMode', value === 'drag' ? 'drag' : 'rpe');
+    },
     get baseOffset() {
         const it = localStorage.getItem('baseOffset');
         return it === null ? 0.036 : parseFloat(it);

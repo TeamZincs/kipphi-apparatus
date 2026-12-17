@@ -32,6 +32,10 @@ export interface I18nMapping {
 "settings.videoTrimByRequest": never;
 "settings.videoTrimByRequestHint": never;
 "settings.videoNextLoadHint": never;
+"settings.holdKeyMode": never;
+"settings.holdKeyModeHint": never;
+"settings.holdKeyModeRpe": never;
+"settings.holdKeyModeDrag": never;
 "settings.groupShortcuts": never;
 "settings.hotkey_copy": never;
 "settings.hotkey_paste_smart_keep": never;

@@ -162,6 +162,21 @@
                     }}
                 />
             </div>
+            <div class="row">
+                <span>
+                    {_("settings.holdKeyMode")}
+                    <Tooltip>{_("settings.holdKeyModeHint")}</Tooltip>
+                </span>
+                <Segmented
+                    options={[
+                        [0, _("settings.holdKeyModeRpe")],
+                        [1, _("settings.holdKeyModeDrag")]
+                    ]}
+                    bind:value={get: () => KPASettings.holdKeyMode === "drag" ? 1 : 0, set: (value: number) => {
+                        KPASettings.holdKeyMode = value === 1 ? "drag" : "rpe";
+                    }}
+                />
+            </div>
         </section>
 
         <section>
