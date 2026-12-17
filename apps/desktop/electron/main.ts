@@ -54,7 +54,8 @@ const createWindow = () => {
         protocol.handle('app', async (request) => {
             const url = new URL(request.url);
             const filePath = path.join(__dirname, "../../", url.pathname);
-            const target = existsSync(filePath)
+            // Electron 44 能识别 ASAR 根目录，首页请求不能把目录交给 net.fetch。
+            const target = url.pathname !== "/" && existsSync(filePath)
                 ? filePath
                 : path.join(__dirname, "../../index.html");
 
