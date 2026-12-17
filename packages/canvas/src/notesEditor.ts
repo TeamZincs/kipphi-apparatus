@@ -169,6 +169,7 @@ export class NotesEditor extends EventTarget {
     set target(line: JudgeLine) {
         if (this._target === line) return;
 
+        this.clearMoveSelection();
         this._target = line;
         // 切换判定线后回到 `*`（显示该线全部音符）
         this.targetNNList = null;
@@ -563,8 +564,129 @@ export class NotesEditor extends EventTarget {
     ): void {
         super.addEventListener(type, listener, options);
     }
+
+    // 中段以抓取点为原点，头尾仍沿用各自的拖动逻辑。
+    private bodyGrip: { x: number; y: number } | null = null;
+    private wholeHold: Note | null = null;
+    private moveSelection: Note | Set<Note> | null = null;
+    private bodyMoves: Array<{
+        note: Note;
+        x: number;
+        startTime: TimeT;
+        endTime: TimeT;
+    }> = [];
+
+    private clearMoveSelection(): void {
+        this.wholeHold = null;
+        this.moveSelection = null;
+        this.bodyGrip = null;
+        this.bodyMoves = [];
+    }
+
+    private planMove(dx: number, ticks: number) {
+        const selection = this.moveSelection;
+        if (!selection || (!dx && !ticks)) return [];
+        if (selection instanceof Set) {
+            if (selection !== this.notesSelection) return [];
+        } else if (selection !== this.selectedNote) return [];
+        const notes = selection instanceof Set ? [...selection] : [selection];
+        const divisor = this.timeDivisor * this.gridSubdivision();
+        if (!(divisor > 0)) return [];
+        const step: TimeT = TC.validateIp([
+            0,
+            Math.abs(ticks) * this.timeGridSpan,
+            divisor,
+        ]);
+        const shift = (time: TimeT): TimeT =>
+            ticks < 0 ? TC.vsub(time, step) : TC.vadd(time, step);
+        const moves: typeof this.bodyMoves = [];
+        for (const note of notes) {
+            const list = note.parentNode?.parentSeq;
+            if (
+                !list ||
+                list.parentLine !== this.target ||
+                (this.targetNNList && list !== this.targetNNList)
+            )
+                return [];
+            const startTime = shift(note.startTime);
+            const endTime =
+                note.type === NoteType.hold ? shift(note.endTime) : startTime;
+            // 整组选区一起拒绝，避免部分越界时破坏相对位置。
+            if (
+                TC.toBeats(startTime) < 0 ||
+                TC.toBeats(endTime) > this.operationList.chart.effectiveBeats
+            )
+                return [];
+            moves.push({ note, x: note.positionX + dx, startTime, endTime });
+        }
+        return moves;
+    }
+
+    private applyMove(moves: typeof this.bodyMoves): void {
+        if (!moves.length) return;
+        const operations: O.Operation[] = [];
+        for (const { note, x } of moves) {
+            if (x !== note.positionX) {
+                operations.push(new O.NotePropChangeOperation(note, "positionX", x));
+            }
+        }
+        // 纯横移不必重建音符时间索引。
+        const shiftsTime = moves.some((m) => !TC.eq(m.startTime, m.note.startTime));
+        this.submitMoves(operations, shiftsTime ? moves : []);
+        this.draw(this.lastBeats);
+    }
+
+    private moveByKey(e: KeyboardEvent): void {
+        if (
+            e.repeat ||
+            e.isComposing ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey ||
+            e.shiftKey ||
+            !this.canvas.isConnected ||
+            this.pan ||
+            this.toolbarPressed ||
+            this.preview ||
+            this.pendingPaste ||
+            this.dragPlaceType ||
+            this.dragGhost ||
+            (this.state !== NotesEditorState.select &&
+                this.state !== NotesEditorState.selectScope)
+        )
+            return;
+        const step = this.positionGridSpan / this.gridSubdivision();
+        const dx =
+            e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const ticks = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+        this.applyMove(this.planMove(dx, ticks));
+    }
+
+    private previewBody(x: number, beats: number): void {
+        const grip = this.bodyGrip;
+        if (!grip) return;
+        const sub = this.gridSubdivision();
+        const step = this.positionGridSpan / sub;
+        const dx = Math.round((x - grip.x) / step) * step;
+        const ticks = Math.round(
+            ((beats - grip.y) * this.timeDivisor * sub) / this.timeGridSpan,
+        );
+        this.bodyMoves = this.planMove(dx, ticks);
+        this.dragGhost = new Map(
+            this.bodyMoves.map((m) => [
+                m.note,
+                {
+                    x: m.x,
+                    beats: TC.toBeats(m.startTime),
+                    endBeats: TC.toBeats(m.endTime),
+                },
+            ]),
+        );
+    }
+
     keyDownHandler(e: KeyboardEvent) {
         console.log("Key down:", e.key);
+        if (e.key.startsWith("Arrow") && e.defaultPrevented) return;
         if (!this.mouseIn) {
             return;
         }
@@ -629,6 +751,11 @@ export class NotesEditor extends EventTarget {
 
             this.draw();
 
+            return;
+        }
+
+        if (e.key.startsWith("Arrow")) {
+            this.moveByKey(e);
             return;
         }
 
@@ -784,7 +911,8 @@ export class NotesEditor extends EventTarget {
                 }
 
                 // 只更新预览，**不提交** —— 松手时 `commitDrag` 一次性发操作
-                this.updateDragGhost(timeT);
+                if (this.bodyGrip) this.previewBody(x, accurateBeats);
+                else this.updateDragGhost(timeT);
         }
     }
 
@@ -859,6 +987,13 @@ export class NotesEditor extends EventTarget {
         this.dragGhost = null;
         this.dragGroupStart = null;
 
+        if (this.bodyGrip) {
+            const moves = this.bodyMoves;
+            this.bodyGrip = null;
+            this.bodyMoves = [];
+            this.applyMove(moves);
+            return;
+        }
         if (!ghost || ghost.size === 0) return;
 
         const entries = [...ghost].sort((a, b) => b[1].beats - a[1].beats);
@@ -887,6 +1022,14 @@ export class NotesEditor extends EventTarget {
             });
         }
 
+        this.submitMoves(operations, timeMoves);
+    }
+
+    // 普通拖动、中段平移和键盘微调共用同一个原子操作，撤销时一起还原。
+    private submitMoves(
+        operations: O.Operation[],
+        timeMoves: { note: Note; startTime: TimeT; endTime?: TimeT }[],
+    ): void {
         if (timeMoves.length > 0) {
             // 头尾一起原子移动：批量拖动时不会因为先移头导致 end < start 被判无效
             operations.push(new O.MultiNoteTimeMoveOperation(timeMoves));
@@ -1148,6 +1291,7 @@ export class NotesEditor extends EventTarget {
     private setTargetNNList(list: NNList | null): void {
         if (this.targetNNList === list) return;
 
+        this.clearMoveSelection();
         this.targetNNList = list;
         this.draw(this.lastBeats);
     }
@@ -1299,7 +1443,7 @@ export class NotesEditor extends EventTarget {
             return;
         }
 
-        const anchor = {
+        const anchor = this.bodyGrip ?? {
             x: note.positionX,
             y: TC.toBeats(note.startTime),
         };
@@ -1818,6 +1962,7 @@ export class NotesEditor extends EventTarget {
     }
 
     private selectNote(note: Note): void {
+        this.clearMoveSelection();
         this.selectedNote = note;
         this.selectingTail = note.type === NoteType.hold;
         this.dispatchEvent(new KPANoteSelectedEvent(note));
@@ -2345,6 +2490,7 @@ export class NotesEditor extends EventTarget {
         switch (this.state) {
             case NotesEditorState.select:
             case NotesEditorState.selecting:
+                this.clearMoveSelection();
                 const snote = this.selectionManager.click(canvasCoord);
                 this.state = !snote
                     ? NotesEditorState.select
@@ -2375,7 +2521,18 @@ export class NotesEditor extends EventTarget {
                               )
                             : null;
 
-                    // 放大镜以这个音符为中心（松手才收起）
+                    this.moveSelection = this.dragGroupStart
+                        ? this.notesSelection
+                        : this.selectedNote;
+                    if (
+                        !isTail &&
+                        "left" in snote &&
+                        this.selectedNote.type === NoteType.hold
+                    ) {
+                        this.wholeHold = this.selectedNote;
+                        this.bodyGrip = { x, y: y + this.lastBeats };
+                    }
+                    // 拖动中段时以抓取点为锚，避免视野跳到头部。
                     this.focusMagnifier();
                     // 按住不动也得把局部视图画出来 —— 否则要等下一次 move 才看得见
                     this.draw(this.lastBeats);
@@ -2517,7 +2674,8 @@ export class NotesEditor extends EventTarget {
                         (note: Note) => !!note.parentNode,
                     ),
                 );
-                // console.log("bp")
+                this.clearMoveSelection();
+                this.moveSelection = this.notesSelection;
                 if (this.notesSelection.size !== 0) {
                     this.dispatchEvent(
                         new KPANoteScopselectedEvent(this.notesSelection),
@@ -3327,7 +3485,18 @@ export class NotesEditor extends EventTarget {
                 );
             }
 
-            if (this.selectedNote === note && this.selectingTail && isHold) {
+            if (this.wholeHold === note && isHold) {
+                context.save();
+                context.strokeStyle = "#65e4ff";
+                context.lineWidth = 2;
+                context.strokeRect(
+                    posLeft,
+                    -end * timeRatio,
+                    NOTE_WIDTH,
+                    (end - start) * timeRatio + NOTE_HEIGHT / 2,
+                );
+                context.restore();
+            } else if (this.selectedNote === note && this.selectingTail && isHold) {
                 // 选中的是尾：单独标记在尾端（头标不再绘制）
                 context.drawImage(
                     Images.SELECT_NOTE,
