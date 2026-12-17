@@ -1,6 +1,6 @@
 <script>
     import SuggestionInput from "./SuggestionInput.grain";
-    import FractionInput from "./FractionInput.grain";
+    import TimeInput from "./TimeInput.grain";
 
     let {
         isNew,
@@ -81,9 +81,10 @@
         </div>
 
         <div class="field-block">
-            <span>起始拍（整数 / 分子 / 分母）</span>
-            <FractionInput
+            <span>起始拍</span>
+            <TimeInput
                 bind:value={get: () => time, set: (value) => ontime(value)}
+                onchange={ontime}
             />
         </div>
 

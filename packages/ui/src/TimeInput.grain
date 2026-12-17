@@ -1,0 +1,211 @@
+<script>
+    import { formatTime, parseTime, toTime } from "@kpa/shared/time";
+
+    import Switch from "./Switch.grain";
+
+    let {
+        value = $bindable([0, 0, 1] as [number, number, number]),
+        disabled = false,
+        onchange,
+    } = $props<{
+        value?: [number, number, number];
+        disabled?: boolean;
+        onchange?: (value: [number, number, number]) => void;
+    }>();
+
+    /** 和音符 / 事件面板一致：默认三个文本框，可切单个分数输入框 */
+    let timeSingle = $state(false);
+
+    /** 当前聚焦的字段（0 拍 / 1 分子 / 2 分母 / -1 不在三框里） */
+    let focusedPart = $state(-1);
+    let partDraft = $state("");
+    let singleFocused = $state(false);
+    let singleDraft = $state("");
+
+    function writeTuple(next: [number, number, number]): void {
+        if (next[2] === 0) next[2] = 1;
+        value = next;
+        onchange?.([...next] as [number, number, number]);
+    }
+
+    function partValue(index: 0 | 1 | 2): string {
+        return focusedPart === index ? partDraft : String(value[index]);
+    }
+
+    function focusPart(index: 0 | 1 | 2): void {
+        focusedPart = index;
+        partDraft = String(value[index]);
+    }
+
+    function inputPart(index: 0 | 1 | 2, raw: string): void {
+        partDraft = raw;
+
+        const trimmed = raw.trim();
+        if (trimmed === "" || trimmed === "-" || trimmed === ".") return;
+
+        const next = Number(trimmed);
+        if (!Number.isFinite(next)) return;
+
+        const tuple: [number, number, number] = [value[0], value[1], value[2]];
+        tuple[index] = next;
+        writeTuple(tuple);
+    }
+
+    function blurPart(): void {
+        focusedPart = -1;
+    }
+
+    function singleValue(): string {
+        return singleFocused ? singleDraft : formatTime(value);
+    }
+
+    function focusSingle(): void {
+        singleFocused = true;
+        singleDraft = formatTime(value);
+    }
+
+    function inputSingle(raw: string): void {
+        singleDraft = raw;
+
+        const beats = parseTime(raw);
+        if (!Number.isFinite(beats) || beats < 0) return;
+
+        writeTuple(toTime(beats));
+    }
+
+    function blurSingle(): void {
+        singleFocused = false;
+    }
+
+    function toggleSingle(next: boolean): void {
+        timeSingle = next;
+        focusedPart = -1;
+        singleFocused = false;
+        singleDraft = formatTime(value);
+    }
+</script>
+
+<div class="time-input">
+    <div class="time-row">
+        {#if timeSingle}
+            <input
+                class="num single"
+                type="text"
+                placeholder="3:1/4"
+                disabled={disabled}
+                value={singleValue()}
+                onfocus={focusSingle}
+                oninput={(event) => inputSingle((event.target as HTMLInputElement).value)}
+                onblur={blurSingle}
+            />
+        {:else}
+            <div class="triple">
+                <input
+                    class="num"
+                    type="text"
+                    inputmode="numeric"
+                    placeholder="拍"
+                    disabled={disabled}
+                    value={partValue(0)}
+                    onfocus={() => focusPart(0)}
+                    oninput={(event) => inputPart(0, (event.target as HTMLInputElement).value)}
+                    onblur={blurPart}
+                />
+                <span class="sep">:</span>
+                <input
+                    class="num"
+                    type="text"
+                    inputmode="numeric"
+                    placeholder="分子"
+                    disabled={disabled}
+                    value={partValue(1)}
+                    onfocus={() => focusPart(1)}
+                    oninput={(event) => inputPart(1, (event.target as HTMLInputElement).value)}
+                    onblur={blurPart}
+                />
+                <span class="sep">/</span>
+                <input
+                    class="num"
+                    type="text"
+                    inputmode="numeric"
+                    placeholder="分母"
+                    disabled={disabled}
+                    value={partValue(2)}
+                    onfocus={() => focusPart(2)}
+                    oninput={(event) => inputPart(2, (event.target as HTMLInputElement).value)}
+                    onblur={blurPart}
+                />
+            </div>
+        {/if}
+        <span class="mode-switch" title="切换单行分数输入（如 3:1/4）">
+            <Switch
+                bind:checked={
+                    get: () => timeSingle,
+                    set: (next: boolean) => toggleSingle(next)
+                }
+            />
+        </span>
+    </div>
+</div>
+
+<style>
+    .time-input {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .time-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .triple {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .num {
+        box-sizing: border-box;
+        flex: 1 1 0;
+        min-width: 0;
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid var(--border, var(--input-border-color, #3e3e3e));
+        border-radius: var(--border-radius, 7px);
+        background: var(--bg, var(--surface, #1e1e1e));
+        color: var(--text, #e6e6e6);
+        font: inherit;
+        font-size: 13px;
+        text-align: center;
+    }
+
+    .num.single {
+        flex: 1;
+    }
+
+    .num:focus {
+        outline: none;
+        border-color: var(--accent, #4c8dff);
+    }
+
+    .num:disabled {
+        opacity: 0.45;
+    }
+
+    .sep {
+        flex: 0 0 auto;
+        color: var(--text-dim, #999);
+        font-size: 13px;
+    }
+
+    .mode-switch {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+    }
+</style>
