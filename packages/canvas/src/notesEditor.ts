@@ -1014,16 +1014,20 @@ export class NotesEditor extends EventTarget {
             startTime: note.startTime,
         };
         const deltaX = this.pointedPositionX - base.positionX;
+
+        // 选尾时单拖以尾为锚；多选时整组仍以抓到的尾为锚一起平移
+        const tailOnly = this.selectingTail && !group;
+        const anchorTime = this.selectingTail ? note.endTime : base.startTime;
         const deltaBeats = timeT
-            ? TC.toBeats(timeT) - TC.toBeats(base.startTime)
+            ? TC.toBeats(timeT) - TC.toBeats(anchorTime)
             : 0;
         const shiftTime = (from: TimeT, delta: number): TimeT =>
             delta === 0 ? from : TC.vadd(from, beatsToTimeT(delta));
 
         const ghost = new Map<Note, NoteGhost>();
 
-        if (this.selectingTail) {
-            // 拖尾巴：整条不动，只改结束时刻
+        if (tailOnly) {
+            // 单拖尾巴：整条不动，只改结束时刻
             ghost.set(note, {
                 type: note.type,
                 time: note.startTime,
