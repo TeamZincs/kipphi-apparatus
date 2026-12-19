@@ -1041,13 +1041,8 @@ export class NotesEditor extends EventTarget {
         const deltaBeats = timeT
             ? TC.toBeats(timeT) - TC.toBeats(anchorTime)
             : 0;
-        // 负数走 vsub：beatsToTimeT 对负整数会因为 validateIp 负余数分支算错
         const shiftTime = (from: TimeT, delta: number): TimeT =>
-            delta === 0
-                ? from
-                : delta > 0
-                  ? TC.vadd(from, beatsToTimeT(delta))
-                  : TC.vsub(from, beatsToTimeT(-delta));
+            delta === 0 ? from : TC.vadd(from, beatsToTimeT(delta));
 
         const ghost = new Map<Note, NoteGhost>();
 
