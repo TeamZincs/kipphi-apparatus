@@ -1044,11 +1044,11 @@ export class NotesEditor extends EventTarget {
 
                 /*
                  * hold 的尾（endTime）：
-                 * - 单拖头：尾不动，ghost 不能保持原长度（长度随头变化）
-                 * - 批量拖动：头尾应用同一个时间偏移
+                 * - 拖动头：无论单选还是多选，都只动头，尾保持不动
+                 * - 拖动尾（多选整组平移）：尾跟整组一起动
                  */
                 const endTime = isHold
-                    ? group
+                    ? group && this.selectingTail
                         ? shiftTime(target.endTime, deltaBeats)
                         : target.endTime
                     : undefined;

@@ -300,7 +300,7 @@ describe("NotesEditor 拖动 ghost / 提交", () => {
         expect(beats(hold.endTime)).toBe(6);
     });
 
-    it("批量拖动中拖动 Hold 头：整组时间一起移动", () => {
+    it("批量拖动中拖动 Hold 头：整组只移动头，Hold 尾不动", () => {
         const { ops, line, hold, tap } = setup();
         const editor = makeEditor(line, ops);
 
@@ -315,7 +315,7 @@ describe("NotesEditor 拖动 ghost / 提交", () => {
         editor.commitDrag();
 
         expect(beats(hold.startTime)).toBe(3);
-        expect(beats(hold.endTime)).toBe(5);
+        expect(beats(hold.endTime)).toBe(4);
         expect(beats(tap.startTime)).toBe(6);
     });
 
