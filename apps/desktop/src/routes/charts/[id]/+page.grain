@@ -1381,7 +1381,10 @@ function updateTip() {
         判定线序号、播放器开关都并进各自的页签；`NotesSidebar` / `EventsSidebar`
         不要了 —— KPA 3 的画布自带那些按钮。
     -->
-    <div id="sidebar">
+    <div
+        id="sidebar"
+        class={activeSecondarySidebarValue === SecondarySidebar.LINES ? "lines" : ""}
+    >
         <div class="sidebar-shadow"></div>
         <div class="sidebar-content">
             <div class="tabs">
@@ -1881,7 +1884,7 @@ input[type="range"] {
   width: 50vh;
   right: 0;
   top: 0;
-  background-color: var(--sidebar-bg);
+  background-color: var(--sidebar-panel-bg);
   /* 搬过来的移动端组件按 `--text` 写字，不给就是浏览器默认的黑色 */
   color: var(--text);
   z-index: 1;
@@ -1891,6 +1894,10 @@ input[type="range"] {
   scrollbar-width: none;
   display: flex;
   flex-direction: column;
+}
+/* 判定线列表保留原底色，不跟其他标签页一起改 */
+#sidebar.lines {
+  background-color: var(--sidebar-bg);
 }
 .sidebar-shadow {
   position: absolute;
@@ -2076,7 +2083,7 @@ input[type="range"] {
 .op-sep {
     height: 0;
     margin: 5px 0;
-    border-top: 1px dashed var(--);
+    border-top: 1px dashed var(--border);
 }
 /* 错误页（照搬移动端） */
 .errors-empty {

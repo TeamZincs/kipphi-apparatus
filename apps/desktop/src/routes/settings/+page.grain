@@ -370,7 +370,7 @@ select.field {
 
 select.field:focus {
     outline: none;
-    border-color: var(--);
+    border-color: var(--accent);
 }
 
 .respack-list {

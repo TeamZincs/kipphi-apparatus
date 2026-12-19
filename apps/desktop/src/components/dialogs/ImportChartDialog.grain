@@ -665,7 +665,7 @@
     input[type="text"]:focus,
     input[type="number"]:focus {
         outline: none;
-        border-color: var(--);
+        border-color: var(--accent);
     }
 
     input[type="file"] {
@@ -703,7 +703,7 @@
     .ok {
         margin: 0;
         font-size: 13px;
-        color: var(--);
+        color: var(--accent);
     }
 
     .import-progress {
@@ -809,7 +809,7 @@
         padding: 0;
         border: none;
         background: none;
-        color: var(--);
+        color: var(--accent);
         font: inherit;
         font-size: 12px;
         cursor: pointer;

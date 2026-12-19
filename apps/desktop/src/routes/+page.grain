@@ -1003,7 +1003,7 @@
 
   .chart-item.selected {
     background: var(--selected-bg);
-    border-color: var(--);
+    border-color: var(--accent);
   }
 
   .thumb {
@@ -1071,7 +1071,7 @@
   }
 
   .open-folder:hover {
-    color: var(--);
+    color: var(--accent);
     text-decoration: underline;
   }
 

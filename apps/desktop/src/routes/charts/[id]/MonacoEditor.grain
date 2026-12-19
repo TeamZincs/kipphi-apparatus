@@ -549,7 +549,7 @@
   flex: 1 1 0;
   box-sizing: border-box;
   padding: 6px 8px;
-  border: 1px solid var(--);
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg, var(--sidebar-tabs-bg));
   color: var(--text, #eee);

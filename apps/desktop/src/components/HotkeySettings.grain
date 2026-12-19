@@ -265,22 +265,22 @@
 
     /* 捕获中：高亮，提示「正在听你按键」 */
     .key.capturing {
-        border-color: var(--);
-        color: var(--);
+        border-color: var(--accent);
+        color: var(--accent);
     }
 
     .reset {
         padding: 0;
         border: none;
         background: none;
-        color: var(--);
+        color: var(--text-dim);
         font: inherit;
         font-size: 11px;
         cursor: pointer;
     }
 
     .reset:hover {
-        color: var(--);
+        color: var(--accent);
         text-decoration: underline;
     }
 
@@ -316,7 +316,7 @@
         gap: 4px 16px;
         margin: 0;
         font-size: 12px;
-        color: var(--);
+        color: var(--text-dim);
     }
 
     .fixed-list dt {

@@ -86,7 +86,7 @@
 
 /* 选中：靠边框强调色，不再浮起 + 投影 */
 .respack.selected {
-    border-color: var(--);
+    border-color: var(--accent);
     background: var(--selected-bg);
 }
 

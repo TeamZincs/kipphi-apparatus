@@ -169,6 +169,8 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    /* 判定线列表保持原底色（浅色白 / 深色 #555），不跟其他侧栏标签一起改 */
+    background: var(--sidebar-bg);
 }
 
 .toolbar {
@@ -218,7 +220,7 @@
     padding: 6px 12px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--);
+    background: var(--accent);
     color: #fff;
     font: inherit;
     cursor: pointer;

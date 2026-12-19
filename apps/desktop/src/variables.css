@@ -41,7 +41,9 @@
     --danger-border: #5a3234;
     --danger-border-strong: #7a3d40;
     --chart-shell-bg: #444;
+    /* 判定线列表保留原有底色，其余侧栏标签页跟移动端深色背景一致 */
     --sidebar-bg: #555;
+    --sidebar-panel-bg: #282828;
     --sidebar-tabs-bg: #3c3c3c;
     --footer-bg: #333;
     --error-bg: #a33;
@@ -85,8 +87,10 @@
     --danger-border: #f5c2c0;
     --danger-border-strong: #e69b98;
     --chart-shell-bg: #eef2f7;
+    /* 判定线列表保留白色，其余侧栏标签页跟移动端浅色背景一致 */
     --sidebar-bg: #ffffff;
-    --sidebar-tabs-bg: #f1f5f9;
+    --sidebar-panel-bg: #f4f6f8;
+    --sidebar-tabs-bg: #eaeef3;
     --footer-bg: #e8edf4;
     --error-bg: #c62828;
     --ok-bg: #2e7d32;
