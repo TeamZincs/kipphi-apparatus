@@ -1047,6 +1047,8 @@ async function boot() {
 
     EditorGlobalInit(notesEditor, eventSequenceEditors, operationList, player);
     restoreStates();
+    // 默认状态可能没有变化，订阅回调未必触发。用首帧的渲染拍同步两块画布。
+    player.render();
 
     /*
      * 当前判定线：编辑器用 `selectedLineNumber`（数组下标），判定线列表用
