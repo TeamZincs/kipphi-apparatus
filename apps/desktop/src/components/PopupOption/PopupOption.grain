@@ -162,7 +162,7 @@
   height: 5vh;
 }
 .trigger-button:hover {
-  background-color: #e0e0e0;
+  background-color: var(--text);
 }
 .default-button-content {
   display: flex;
@@ -177,7 +177,8 @@
   max-height: 60vh;
   overflow-y: auto;
   scrollbar-width: none;
-  background-color: white;
+  background-color: var(--card-bg);
+  color: var(--text);
   box-shadow: var(--box-shadow);
   border-radius: 8px;
   z-index: 1000;
@@ -211,7 +212,8 @@
   background-color: var(--color-selected-li);
 }
 .option-item.selected {
-  background-color: #e3f2fd;
+  background-color: var(--selected-bg);
+  color: var(--accent);
   font-weight: bold;
 }
 </style>

@@ -162,11 +162,12 @@ import { EventNode, EventNodeSequence, EventType, KPAError, TC, type EventLayer,
 }
 .error {
   display: block;
-  background-color: #eee;
+  background-color: var(--card-bg);
+  color: var(--text);
   padding: var(--border-radius);
   border-radius: var(--border-radius);
 }
 .error a {
-  color: steelblue;
+  color: var(--accent);
 }
 </style>

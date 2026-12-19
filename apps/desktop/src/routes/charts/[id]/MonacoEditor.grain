@@ -549,9 +549,9 @@
   flex: 1 1 0;
   box-sizing: border-box;
   padding: 6px 8px;
-  border: 1px solid var(--border, #666);
+  border: 1px solid var(--);
   border-radius: 8px;
-  background: var(--bg, #3c3c3c);
+  background: var(--bg, var(--sidebar-tabs-bg));
   color: var(--text, #eee);
   font: inherit;
   font-size: 13px;
@@ -569,8 +569,8 @@
   width: 100%;
   flex-direction: column;
   row-gap: 1px;
-  background-color: #ddd;
-  color: #1a1b1c;
+  background-color: var(--text-strong);
+  color: var(--input-bg);
 
   /*
    * 高度跟着内容走，`max-height` 兜底。

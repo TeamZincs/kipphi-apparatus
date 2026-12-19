@@ -218,7 +218,7 @@
     padding: 6px 12px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--accent, #4c8dff);
+    background: var(--);
     color: #fff;
     font: inherit;
     cursor: pointer;

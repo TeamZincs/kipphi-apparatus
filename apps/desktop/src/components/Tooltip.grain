@@ -61,8 +61,8 @@
 }
 .tooltip:hover {
   background-color: var(--color-foreground);
-  color: black;
-  border-color: black;
+  color: var(--page-bg);
+  border-color: var(--color-foreground);
   opacity: 100%;
 }
 .tooltip-content {
@@ -71,7 +71,7 @@
   z-index: 1;
   background-color: var(--color-foreground);
   border-radius: var(--border-radius);
-  color: black;
+  color: var(--page-bg);
   padding: var(--border-radius);
   white-space: pre-wrap;
 }

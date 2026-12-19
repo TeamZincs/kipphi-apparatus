@@ -11,7 +11,7 @@ html {
     margin: 0;
     padding: 0;
     height: 100%;
-    background: #fafafa;
+    background: var(--page-bg);
     width: 100%;
     font-family: phigros;
     overflow: hidden;
@@ -19,8 +19,6 @@ html {
 }
 
 :root {
-    --color-foreground: black;
-
     /*
      * 顶栏高度（`Navigator.grain` 里是 `position: fixed`，不占文档流）。
      *
@@ -45,22 +43,22 @@ html {
 
 a {
     text-decoration: none;
-    color: #6df;
+    color: var(--link);
 }
 
 a:hover {
     text-decoration: underline;
-    color: #6fd;
+    color: var(--link-hover);
 }
 
 span[role="link"] {
     cursor: pointer;
-    color: #6df;
+    color: var(--link);
 }
 
 span[role="link"]:hover {
     text-decoration: underline;
-    color: #6fd;
+    color: var(--link-hover);
 }
 
 /*
@@ -182,4 +180,30 @@ span[role="link"]:hover {
     color: var(--color-foreground);
     user-select: none;
     padding-inline: 0.2em;
+}
+
+/* 谱内 / 谱外共用的设置行（对应右侧那列 210px 输入框） */
+.settings-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 210px;
+    align-items: center;
+    gap: 16px;
+    min-height: 46px;
+    padding: 4px 0;
+    font-size: 14px;
+    color: var(--text);
+    border-bottom: 1px solid var(--line);
+}
+
+.settings-row > :first-child {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settings-row > :last-child {
+    justify-self: end;
 }

@@ -30,18 +30,28 @@
     /**
      * 固定键位（只展示，不可改）。
      *
-     * 它们都是**裸键**或**鼠标动作**：
+     * 包括裸键、鼠标动作，以及直接写在画布/页面里的快捷键：
      *
      * - `Space` / `Tab` / `R` / `Q` `W` `E`：画布里的单键，做成可绑定就得允许
      *   裸键，而裸键正是这次要消灭的东西（`V` 被误触的那个问题会回来）
      * - `Ctrl`：按住型修饰，不是一次按键
      * - 滚轮 / `Ctrl`+滚轮：鼠标动作，和键盘绑定不是一个维度
+     * - 方向键、`Shift`、`Esc`、`D`/`A`、撤销/重做、删除、谱面信息：
+     *   目前也走固定键位，但都会在设置里列出来
      */
     const FIXED_HOTKEYS: [string, string][] = [
         ["Space", "settings.hotkeys.playpause"],
         ["Q / W / E", "settings.hotkeys.placeNote"],
         ["R", "settings.hotkeys.placeNode"],
+        ["D / A", "settings.hotkeys.zoom"],
+        ["Shift", "settings.hotkeys.selectScope"],
+        ["↑ / ↓ / ← / →", "settings.hotkeys.nudge"],
+        ["Esc", "settings.hotkeys.cancel"],
         ["Tab / Shift + Tab", "settings.hotkeys.switchSeq"],
+        ["Ctrl + Z", "settings.hotkeys.undo"],
+        ["Ctrl + Y", "settings.hotkeys.redo"],
+        ["Delete", "settings.hotkeys.deleteSelected"],
+        ["Alt + I", "settings.hotkeys.chartInfo"],
         ["Ctrl", "settings.hotkeys.toLines"],
         [_("general.wheel"), "settings.hotkeys.scrollTime"],
         ["Ctrl + " + _("general.wheel"), "settings.hotkeys.switchLine"],
@@ -226,7 +236,7 @@
     }
 
     .row + .row {
-        border-top: 1px solid var(--border, #3e3e3e);
+        border-top: 1px solid var(--border, var(--line));
     }
 
     .cell {
@@ -239,10 +249,10 @@
     .key {
         min-width: 12em;
         padding: 5px 12px;
-        border: 1px solid var(--border-strong, #4a4a4a);
+        border: 1px solid var(--border-strong, var(--line-strong));
         border-radius: 7px;
-        background: var(--surface, #2f2f2f);
-        color: var(--text, #dcdcdc);
+        background: var(--surface, var(--input-bg));
+        color: var(--text, var(--text-strong));
         font-family: ui-monospace, Consolas, monospace;
         font-size: 12px;
         text-align: center;
@@ -250,27 +260,27 @@
     }
 
     .key:hover {
-        border-color: #6a6a6a;
+        border-color: var(--line-strong);
     }
 
     /* 捕获中：高亮，提示「正在听你按键」 */
     .key.capturing {
-        border-color: var(--accent, #4c8dff);
-        color: var(--accent, #4c8dff);
+        border-color: var(--);
+        color: var(--);
     }
 
     .reset {
         padding: 0;
         border: none;
         background: none;
-        color: var(--text-dim, #7a7a7a);
+        color: var(--);
         font: inherit;
         font-size: 11px;
         cursor: pointer;
     }
 
     .reset:hover {
-        color: var(--accent, #4c8dff);
+        color: var(--);
         text-decoration: underline;
     }
 
@@ -281,7 +291,7 @@
 
     .error {
         margin: 6px 0 0;
-        color: #e5484d;
+        color: var(--danger);
         font-size: 12px;
     }
 
@@ -290,13 +300,13 @@
     .fixed {
         margin-top: 18px;
         padding-top: 12px;
-        border-top: 1px solid var(--border, #3e3e3e);
+        border-top: 1px solid var(--border, var(--line));
     }
 
     .fixed-title {
         display: block;
         margin-bottom: 8px;
-        color: var(--text-dim, #8e8e8e);
+        color: var(--text-dim, var(--text-faint));
         font-size: 12px;
     }
 
@@ -306,12 +316,12 @@
         gap: 4px 16px;
         margin: 0;
         font-size: 12px;
-        color: var(--text-dim, #9a9a9a);
+        color: var(--);
     }
 
     .fixed-list dt {
         font-family: ui-monospace, Consolas, monospace;
-        color: var(--text, #dcdcdc);
+        color: var(--text, var(--text-strong));
     }
 
     .fixed-list dd {

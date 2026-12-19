@@ -833,12 +833,12 @@
     /* 顶部补出顶栏高度（nav 是 `position: fixed`，不占文档流） */
     padding: calc(var(--nav-height) + 12px) 3em 1em;
     box-sizing: border-box;
-    background-color: #2b2b2b;
+    background-color: var(--page-bg);
     background-image: url(../../static/icon.svg);
     background-size: contain;
     background-position: center;
     background-repeat: no-repeat;
-    color: #e6e6e6;
+    color: var(--text);
 
     /* 隐藏滚动条（仍可滚），和设置页一致 */
     scrollbar-width: none;
@@ -850,10 +850,10 @@
   }
 
   .nav-button {
-    background: #343434;
-    border: 1px solid #3e3e3e;
+    background: var(--card-bg);
+    border: 1px solid var(--line);
     border-radius: 8px;
-    color: #dcdcdc;
+    color: var(--text-strong);
     font: inherit;
     font-size: 16px;
     padding: 10px 20px;
@@ -867,8 +867,8 @@
   }
 
   .nav-button:hover {
-    background: #3d3d3d;
-    border-color: #525252;
+    background: var(--card-hover);
+    border-color: var(--line-soft);
   }
 
   #content {
@@ -886,7 +886,7 @@
   #content > p {
     margin: 0.2em 0;
     font-size: 13px;
-    color: #9a9a9a;
+    color: var(--text-dim);
   }
 
   .empty {
@@ -898,12 +898,12 @@
     left: 0;
     bottom: 0;
     padding: 4px 10px;
-    background: rgba(43, 43, 43, 0.94);
-    border: 1px solid #3e3e3e;
+    background: var(--overlay-bg);
+    border: 1px solid var(--line);
     border-bottom-right-radius: 3px;
     border-top-left-radius: 3px;
     border-top-right-radius: 7px;
-    color: #8e8e8e;
+    color: var(--text-faint);
     font-size: 12px;
   }
 
@@ -961,7 +961,7 @@
     padding: 8px;
     border: 1px solid transparent;
     border-radius: 10px;
-    background: #343434;
+    background: var(--card-bg);
     cursor: pointer;
     flex: none;
 
@@ -998,12 +998,12 @@
   }
 
   .chart-item:hover {
-    background: #3a3a3a;
+    background: var(--card-hover);
   }
 
   .chart-item.selected {
-    background: #2f3948;
-    border-color: var(--accent, #4c8dff);
+    background: var(--selected-bg);
+    border-color: var(--);
   }
 
   .thumb {
@@ -1012,7 +1012,7 @@
     flex-shrink: 0;
     border-radius: 6px;
     overflow: hidden;
-    background: #2b2b2b;
+    background: var(--page-bg);
   }
 
   .thumb :global(img) {
@@ -1031,7 +1031,7 @@
 
   .name {
     font-size: 14px;
-    color: #e6e6e6;
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1056,7 +1056,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
-    color: #8e8e8e;
+    color: var(--text-faint);
   }
 
   .open-folder {
@@ -1064,14 +1064,14 @@
     padding: 0;
     border: none;
     background: none;
-    color: #8e8e8e;
+    color: var(--text-faint);
     font: inherit;
     font-size: 11px;
     cursor: pointer;
   }
 
   .open-folder:hover {
-    color: var(--accent, #4c8dff);
+    color: var(--);
     text-decoration: underline;
   }
 
@@ -1087,9 +1087,9 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    border: 1px solid #3e3e3e;
+    border: 1px solid var(--line);
     border-radius: 12px;
-    background: #343434;
+    background: var(--card-bg);
     overflow: hidden;
   }
 
@@ -1159,10 +1159,10 @@
   .actions a {
     flex: 1;
     padding: 10px 16px;
-    border: 1px solid #3e3e3e;
+    border: 1px solid var(--line);
     border-radius: 8px;
-    background: #343434;
-    color: #dcdcdc;
+    background: var(--card-bg);
+    color: var(--text-strong);
     font-size: 14px;
     text-align: center;
     text-decoration: none;
@@ -1172,28 +1172,28 @@
   }
 
   .actions a:hover {
-    background: #3d3d3d;
-    border-color: #525252;
+    background: var(--card-hover);
+    border-color: var(--line-soft);
   }
 
   .actions a.danger {
-    color: #ff8b8f;
-    border-color: #5a3234;
+    color: var(--danger);
+    border-color: var(--danger-border);
   }
 
   .actions a.danger:hover {
-    background: #4a2b2d;
-    border-color: #7a3d40;
+    background: var(--danger-bg);
+    border-color: var(--danger-border-strong);
   }
 
   /* 「删除」现在是 button（内联确认），样式和 a 对齐 */
   .actions > button:not(.kpa-btn) {
     flex: 1;
     padding: 10px 16px;
-    border: 1px solid #3e3e3e;
+    border: 1px solid var(--line);
     border-radius: 8px;
-    background: #343434;
-    color: #dcdcdc;
+    background: var(--card-bg);
+    color: var(--text-strong);
     font: inherit;
     font-size: 14px;
     cursor: pointer;
@@ -1203,18 +1203,18 @@
   }
 
   .actions > button:not(.kpa-btn):hover:not(:disabled) {
-    background: #3d3d3d;
-    border-color: #525252;
+    background: var(--card-hover);
+    border-color: var(--line-soft);
   }
 
   .actions > button.danger {
-    color: #ff8b8f;
-    border-color: #5a3234;
+    color: var(--danger);
+    border-color: var(--danger-border);
   }
 
   .actions > button.danger:hover:not(:disabled) {
-    background: #4a2b2d;
-    border-color: #7a3d40;
+    background: var(--danger-bg);
+    border-color: var(--danger-border-strong);
   }
 
   /* 删除进行中：两个按钮都变暗且不可点 */
@@ -1233,7 +1233,7 @@
     flex: 1;
     min-width: 0;
     font-size: 14px;
-    color: #ff8b8f;
+    color: var(--danger);
     line-height: 1.4;
   }
 
@@ -1241,7 +1241,7 @@
     display: block;
     margin-top: 2px;
     font-size: 12px;
-    color: #a0a0a0;
+    color: var(--text-soft);
   }
 
   /* ===== 骨架屏 ===== */
@@ -1259,7 +1259,7 @@
   .skeleton-line,
   .skeleton-fill,
   .skeleton-btn {
-    background: linear-gradient(90deg, #343434 25%, #3f3f3f 37%, #343434 63%);
+    background: linear-gradient(90deg, var(--card-bg) 25%, var(--card-hover) 37%, var(--card-bg) 63%);
     background-size: 200% 100%;
     animation: shimmer 1.4s ease-in-out infinite;
     border-radius: 6px;
@@ -1271,7 +1271,7 @@
   }
 
   .chart-item.skeleton:hover {
-    background: #343434;
+    background: var(--card-bg);
   }
 
   .skeleton .thumb {
@@ -1315,10 +1315,10 @@
     width: min(520px, 100%);
     max-height: min(80vh, 720px);
     box-sizing: border-box;
-    border: 1px solid #3e3e3e;
+    border: 1px solid var(--line);
     border-radius: 14px;
-    background: #2f2f2f;
-    color: #e6e6e6;
+    background: var(--input-bg);
+    color: var(--text);
     box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
     overflow: hidden;
   }
@@ -1329,7 +1329,7 @@
     align-items: center;
     gap: 12px;
     padding: 14px 16px;
-    border-bottom: 1px solid #3e3e3e;
+    border-bottom: 1px solid var(--line);
   }
 
   .dialog-head h2 {
@@ -1346,7 +1346,7 @@
     border: none;
     border-radius: 8px;
     background: none;
-    color: #9a9a9a;
+    color: var(--text-dim);
     font: inherit;
     font-size: 20px;
     line-height: 1;
@@ -1357,8 +1357,8 @@
   }
 
   .dialog-close:hover {
-    background: #3d3d3d;
-    color: #e6e6e6;
+    background: var(--card-hover);
+    color: var(--text);
   }
 
   .dialog-body {

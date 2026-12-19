@@ -72,22 +72,22 @@
     gap: 8px;
     box-sizing: border-box;
     padding: 10px 12px;
-    border: 1px solid #3e3e3e;
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #2d2d2d;
+    background: var(--control-bg);
     cursor: pointer;
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .respack:hover {
-    background: #333;
-    border-color: #4a4a4a;
+    background: var(--footer-bg);
+    border-color: var(--line-strong);
 }
 
 /* 选中：靠边框强调色，不再浮起 + 投影 */
 .respack.selected {
-    border-color: var(--accent, #4c8dff);
-    background: #2f3948;
+    border-color: var(--);
+    background: var(--selected-bg);
 }
 
 .head {
@@ -100,7 +100,7 @@
 
 .name {
     font-size: 14px;
-    color: #e0e0e0;
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

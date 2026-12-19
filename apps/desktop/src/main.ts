@@ -1,4 +1,5 @@
 import '#/app.css';
+import '#/theme';
 
 import { createRouter } from '@graints/runtime';
 import routes from 'grain:routes';

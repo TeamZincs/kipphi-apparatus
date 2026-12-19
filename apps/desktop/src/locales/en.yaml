@@ -46,6 +46,7 @@ settings:
   playerSection: Player
   canvasSection: Canvas & Timing
   language: Language
+  lightTheme: Light theme
   useRpeEasingId: Use RPE Easing ID
   useRpeEasingIdWarning: Using RPE Easing ID will disable EaseInOutQuint and EaseInOutExpo.
   autosaveEnabled: Enable Autosave
@@ -58,11 +59,19 @@ settings:
   joke: Just kidding, hotkeys don't support customization. This is just a tutorial (lol)
   hotkeys:
     playpause: Play/Pause
-    placeNode: (Event Sequence Editor) Place event node pair
+    placeNode: (Event Sequence Editor) Place event node pair / (Notes Editor) Place Hold
     placeNote: (Notes Editor) Place note (Tap/Drag/Flick/Hold)
     toLines: Switch to Judge Line List
     scrollTime: Scroll Timeline
     switchLine: Switch Judge Line
+    zoom: Zoom In / Out
+    selectScope: Box Select
+    nudge: Nudge Selected Notes
+    cancel: Cancel Placement / Preview
+    undo: Undo
+    redo: Redo
+    deleteSelected: Delete Selected
+    chartInfo: Open Chart Info
     save: Save Chart
     switchSeq: Switch to Next Sequence
     switchSeqPrev: Switch to Previous Sequence

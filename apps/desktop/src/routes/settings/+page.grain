@@ -16,6 +16,8 @@
     } from "#/background";
     import { KPASettings } from "#/settings";
     import HotkeySettings from "#/components/HotkeySettings.grain";
+    import HoldKeyModeSetting from "#/components/settings/HoldKeyModeSetting.grain";
+    import ThemeSetting from "#/components/settings/ThemeSetting.grain";
     import Respack from "./Respack.grain";
 
     let respackList = $state<RespackEntry[]>([]);
@@ -94,6 +96,7 @@
                     {/for}
                 </select>
             </div>
+            <ThemeSetting></ThemeSetting>
         </section>
 
         <section>
@@ -162,21 +165,7 @@
                     }}
                 />
             </div>
-            <div class="row">
-                <span>
-                    {_("settings.holdKeyMode")}
-                    <Tooltip>{_("settings.holdKeyModeHint")}</Tooltip>
-                </span>
-                <Segmented
-                    options={[
-                        [0, _("settings.holdKeyModeRpe")],
-                        [1, _("settings.holdKeyModeDrag")]
-                    ]}
-                    bind:value={get: () => KPASettings.holdKeyMode === "drag" ? 1 : 0, set: (value: number) => {
-                        KPASettings.holdKeyMode = value === 1 ? "drag" : "rpe";
-                    }}
-                />
-            </div>
+            <HoldKeyModeSetting></HoldKeyModeSetting>
         </section>
 
         <section>
@@ -282,9 +271,9 @@
  * 主页的文字也跟着变白。挂在 scoped 的 `.container` 上只作用于本页子树。
  */
 .container {
-    --color-foreground: #e6e6e6;
+    --color-foreground: var(--text);
     height: 100%;
-    background: #2b2b2b;
+    background: var(--page-bg);
     color: var(--color-foreground);
     overflow-y: auto;
     box-sizing: border-box;
@@ -325,7 +314,7 @@ h1 {
 }
 
 section {
-    background: #343434;
+    background: var(--card-bg);
     border-radius: 12px;
     padding: 0 16px;
     margin-bottom: 14px;
@@ -337,7 +326,7 @@ h2 {
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;
-    color: #8e8e8e;
+    color: var(--text-faint);
 }
 
 /* 一行设置：左标签 + 右控件 */
@@ -351,7 +340,7 @@ h2 {
 }
 
 .row + .row {
-    border-top: 1px solid #3e3e3e;
+    border-top: 1px solid var(--line);
 }
 
 /* 档位行紧跟在输入框下面，不要再画一条分隔线 */
@@ -371,17 +360,17 @@ h2 {
 select.field {
     min-width: 150px;
     padding: 6px 10px;
-    border: 1px solid #4a4a4a;
+    border: 1px solid var(--line-strong);
     border-radius: 8px;
-    background: #2d2d2d;
-    color: #e6e6e6;
+    background: var(--control-bg);
+    color: var(--text);
     font: inherit;
     font-size: 13px;
 }
 
 select.field:focus {
     outline: none;
-    border-color: var(--accent, #4c8dff);
+    border-color: var(--);
 }
 
 .respack-list {
@@ -406,12 +395,12 @@ select.field:focus {
     align-items: center;
     gap: 10px;
     padding: 10px 0 16px;
-    border-top: 1px solid #3e3e3e;
+    border-top: 1px solid var(--line);
 }
 
 .actions .picked {
     font-size: 12px;
-    color: #8e8e8e;
+    color: var(--text-faint);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

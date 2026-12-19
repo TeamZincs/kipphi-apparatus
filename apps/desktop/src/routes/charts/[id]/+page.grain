@@ -21,8 +21,9 @@ import TextSwitchButton from "#/components/IconButtons/TextSwitchButton.grain";
 import NumField from "@kpa/ui/NumField.grain";
 import Segmented from "@kpa/ui/Segmented.grain";
 import Switch from "@kpa/ui/Switch.grain";
-import Tooltip from "#/components/Tooltip.grain";
 import HotkeySettings from "#/components/HotkeySettings.grain";
+import HoldKeyModeSetting from "#/components/settings/HoldKeyModeSetting.grain";
+import ThemeSetting from "#/components/settings/ThemeSetting.grain";
 import VideoDialog from "@kpa/ui/VideoDialog.grain";
 import FunctionPanel from "./FunctionPanel.grain";
 
@@ -606,12 +607,7 @@ function applyEdgeScroll(value: boolean): void {
     if (eventSequenceEditors) eventSequenceEditors.edgeScrollEnabled = value;
 }
 
-let holdKeyModeValue = $state<"rpe" | "drag">(KPASettings.holdKeyMode);
-
 function applyHoldKeyMode(value: "rpe" | "drag"): void {
-    holdKeyModeValue = value;
-    KPASettings.holdKeyMode = value;
-
     if (notesEditor) notesEditor.holdKeyMode = value;
 }
 
@@ -1540,6 +1536,7 @@ function updateTip() {
                     />
                 </div>
                 <h3 class="group-title">{_("settings.canvasSection")}</h3>
+                <ThemeSetting></ThemeSetting>
                 <div class="setting">
                     <span>{_("main.sidebar.timeDivisor.term")}</span>
                     <NumField
@@ -1660,21 +1657,7 @@ function updateTip() {
                         }}
                     />
                 </div>
-                <div class="setting">
-                    <span>
-                        {_("settings.holdKeyMode")}
-                        <Tooltip>{_("settings.holdKeyModeHint")}</Tooltip>
-                    </span>
-                    <Segmented
-                        options={[
-                            [0, _("settings.holdKeyModeRpe")],
-                            [1, _("settings.holdKeyModeDrag")]
-                        ]}
-                        bind:value={get: () => holdKeyModeValue === "drag" ? 1 : 0, set: (value: number) => {
-                            applyHoldKeyMode(value === 1 ? "drag" : "rpe");
-                        }}
-                    />
-                </div>
+                <HoldKeyModeSetting onchange={applyHoldKeyMode}></HoldKeyModeSetting>
 
                 <!--
                     快捷键配置也放一份在这里（和全局设置页共用同一个组件、
@@ -1830,12 +1813,12 @@ function updateTip() {
   --bottom-bar-height: 11vh;
   --bottom-tips-height: 4vh;
   --player-width: calc(100vw - 50vh);
-  --color-foreground: white;
   display: grid;
   grid-template-columns: auto 1fr 1fr;
   grid-template-rows: var(--player-height) var(--bottom-bar-height) var(--bottom-tips-height);
   width: 100%;
-  background-color: #444;
+  background-color: var(--chart-shell-bg);
+  color: var(--text);
 }
 #inner {
   --aspect-ratio: calc(3 / 2);
@@ -1851,13 +1834,13 @@ function updateTip() {
   align-items: center;
   padding: 0 2vh;
   gap: 1vh;
-  background-color: #333;
+  background-color: var(--footer-bg);
 }
 #secondary-footer {
   grid-row: 3 / 4;
   grid-column: 1 / 4;
-  background-color: #333;
-  color: white;
+  background-color: var(--footer-bg);
+  color: var(--text);
   display: flex;
 }
 #secondary-footer #tips {
@@ -1898,7 +1881,7 @@ input[type="range"] {
   width: 50vh;
   right: 0;
   top: 0;
-  background-color: #555;
+  background-color: var(--sidebar-bg);
   /* 搬过来的移动端组件按 `--text` 写字，不给就是浏览器默认的黑色 */
   color: var(--text);
   z-index: 1;
@@ -1956,8 +1939,8 @@ input[type="range"] {
   width: 100%;
   padding: 0;
   margin: 0;
-  background: #3c3c3c;
-  border-bottom: 1px solid #555;
+  background: var(--sidebar-tabs-bg);
+  border-bottom: 1px solid var(--line);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -1974,14 +1957,14 @@ input[type="range"] {
   padding: 10px 10px;
   font: inherit;
   font-size: 13px;
-  color: #999;
+  color: var(--text-dim);
   white-space: nowrap;
   cursor: pointer;
 }
 .tab.active {
-  color: #4c8dff;
+  color: var(--accent);
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 #4c8dff;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 /*
  * 设置页一行：左边标签、右边控件。
@@ -1998,8 +1981,8 @@ input[type="range"] {
   width: 100%;
   padding: 10px 0 4px;
   font-size: 14px;
-  color: #ddd;
-  border-bottom: 1px solid #666;
+  color: var(--text);
+  border-bottom: 1px solid var(--line);
 }
 
 .setting > :first-child {
@@ -2079,28 +2062,28 @@ input[type="range"] {
 .op {
     padding: 5px 8px;
     border-radius: 6px;
-    color: var(--text, #ddd);
+    color: var(--text, var(--text-strong));
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .op.undone {
-    color: var(--text-dim, #888);
+    color: var(--text-dim, var(--text-faint));
     text-decoration: line-through;
 }
 
 .op-sep {
     height: 0;
     margin: 5px 0;
-    border-top: 1px dashed var(--border, #666);
+    border-top: 1px dashed var(--);
 }
 /* 错误页（照搬移动端） */
 .errors-empty {
   margin: 0;
   padding: 16px 0;
   font-size: 13px;
-  color: #999;
+  color: var(--text-dim);
 }
 .error-line {
   display: flex;
@@ -2108,7 +2091,7 @@ input[type="range"] {
   gap: 8px;
   width: 100%;
   padding: 8px 0;
-  border-bottom: 1px solid #5a5a5a;
+  border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -2117,14 +2100,14 @@ input[type="range"] {
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 11px;
-  background: #a33;
+  background: var(--error-bg);
   color: #fff;
 }
 .error-tag.fixed {
-  background: #3a7;
+  background: var(--ok-bg);
 }
 .error-text {
-  color: #ddd;
+  color: var(--text-strong);
   word-break: break-word;
 }
 .monaco-sidebar {

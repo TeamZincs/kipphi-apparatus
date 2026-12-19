@@ -46,6 +46,7 @@ settings:
   playerSection: 播放器
   canvasSection: 畫布與時間
   language: 語言
+  lightTheme: 亮色主題
   useRpeEasingId: 使用 RPE 緩動 ID
   useRpeEasingIdWarning: 使用 RPE 緩動 ID 將無法使用 EaseInOutQuint 和 EaseInOutExpo。
   autosaveEnabled: 啟用自動保存
@@ -58,11 +59,19 @@ settings:
   joke: 騙你的，熱鍵不支持客製化，這只是教程（笑
   hotkeys:
     playpause: 播放/暫停
-    placeNode: （事件序列編輯器）放置事件節點對
+    placeNode: （事件序列編輯器）放置事件節點對 / （音符配置編輯器）放置 Hold
     placeNote: （音符配置編輯器）放置音符（藍黃紅長）
     toLines: 切換至判定線列表
     scrollTime: 滾動時間軸
     switchLine: 切換判定線
+    zoom: 放大 / 縮小畫面
+    selectScope: 框選
+    nudge: 方向鍵微調選取音符
+    cancel: 取消放置 / 關閉預覽
+    undo: 復原
+    redo: 重做
+    deleteSelected: 刪除選取項
+    chartInfo: 開啟譜面資訊
     save: 保存譜面
     switchSeq: 切換下個序列
     switchSeqPrev: 切換上個序列

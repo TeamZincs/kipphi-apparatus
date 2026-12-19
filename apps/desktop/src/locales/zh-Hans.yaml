@@ -56,6 +56,7 @@ settings:
   aspectRatio: 宽高比
   canvasSection: 画布与时间
   language: 语言
+  lightTheme: 亮色主题
   useRpeEasingId: 使用RPE缓动ID
   useRpeEasingIdWarning: 使用RPE缓动ID将无法使用EaseInOutQuint和EaseInOutExpo。
   autosaveEnabled: 启用自动保存
@@ -68,11 +69,19 @@ settings:
   joke: 骗你的，热键不支持定制化，这只是教程（笑
   hotkeys:
     playpause: 播放/暂停
-    placeNode: （事件序列编辑器）放置事件节点对
+    placeNode: （事件序列编辑器）放置事件节点对 / （音符配置编辑器）放置 Hold
     placeNote: （音符配置编辑器）放置音符（蓝黄红长）
     toLines: 切换至判定线列表
     scrollTime: 滚动时间轴
     switchLine: 切换判定线
+    zoom: 放大 / 缩小画面
+    selectScope: 框选
+    nudge: 方向键微调选中音符
+    cancel: 取消放置 / 关闭预览
+    undo: 撤销
+    redo: 重做
+    deleteSelected: 删除选中项
+    chartInfo: 打开谱面信息
     save: 保存谱面
     switchSeq: 切换下个序列
     switchSeqPrev: 切换上个序列

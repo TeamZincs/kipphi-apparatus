@@ -1,0 +1,16 @@
+<script>
+    import Switch from "@kpa/ui/Switch.grain";
+    import { _ } from "#/i18n";
+    import { theme } from "#/theme";
+
+    function setLightTheme(value: boolean): void {
+        theme.set(value ? "light" : "dark");
+    }
+</script>
+
+<div class="settings-row">
+    <span>{_("settings.lightTheme")}</span>
+    <Switch
+        bind:checked={get: () => theme.get() === "light", set: setLightTheme}
+    />
+</div>

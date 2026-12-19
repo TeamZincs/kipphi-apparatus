@@ -432,7 +432,7 @@
         display: flex;
         gap: 2px;
         overflow-x: auto;
-        border-bottom: 1px solid var(--border-strong, #4a4a4a);
+        border-bottom: 1px solid var(--border-strong, var(--line-strong));
         padding: 0 2px;
     }
 
@@ -447,19 +447,19 @@
         border-bottom: none;
         border-radius: 6px 6px 0 0;
         background: transparent;
-        color: var(--text-dim, #888);
+        color: var(--text-dim, var(--text-faint));
         font: inherit;
         cursor: pointer;
     }
 
     .tab:hover {
-        background: var(--surface-hover, #3a3a3a);
+        background: var(--surface-hover, var(--card-hover));
     }
 
     .tab.active {
-        background: var(--surface, #303030);
-        border-color: var(--border-strong, #4a4a4a);
-        color: var(--text, #ddd);
+        background: var(--surface, var(--input-bg));
+        border-color: var(--border-strong, var(--line-strong));
+        color: var(--text, var(--text-strong));
     }
 
     .tab > span:first-child {
@@ -475,13 +475,13 @@
         width: 16px;
         height: 16px;
         border-radius: 3px;
-        color: var(--text-dim, #888);
+        color: var(--text-dim, var(--text-faint));
         line-height: 1;
     }
 
     .close:hover {
-        background: var(--surface-hover, #4a4a4a);
-        color: var(--text, #ddd);
+        background: var(--surface-hover, var(--line-strong));
+        color: var(--text, var(--text-strong));
     }
 
     .tab-body {
@@ -497,7 +497,7 @@
 
     .menu-hint {
         margin: 0 0 2px;
-        color: var(--text-dim, #888);
+        color: var(--text-dim, var(--text-faint));
         font-size: 11px;
     }
 
@@ -506,21 +506,21 @@
         align-items: center;
         justify-content: space-between;
         padding: 8px 10px;
-        border: 1px solid var(--border-strong, #4a4a4a);
+        border: 1px solid var(--border-strong, var(--line-strong));
         border-radius: 5px;
-        background: var(--surface, #303030);
-        color: var(--text, #ddd);
+        background: var(--surface, var(--input-bg));
+        color: var(--text, var(--text-strong));
         font: inherit;
         text-align: left;
         cursor: pointer;
     }
 
     .menu-item:hover {
-        background: var(--surface-hover, #3a3a3a);
+        background: var(--surface-hover, var(--card-hover));
     }
 
     .chevron {
-        color: var(--text-dim, #888);
+        color: var(--text-dim, var(--text-faint));
     }
 
     .panel {
@@ -550,17 +550,17 @@
     }
 
     .field > span {
-        color: var(--text-dim, #888);
+        color: var(--text-dim, var(--text-faint));
     }
 
     select,
     input[type="text"] {
         min-width: 0;
         padding: 3px 5px;
-        border: 1px solid var(--border-strong, #4a4a4a);
+        border: 1px solid var(--border-strong, var(--line-strong));
         border-radius: 4px;
-        background: var(--surface, #303030);
-        color: var(--text, #ddd);
+        background: var(--surface, var(--input-bg));
+        color: var(--text, var(--text-strong));
         font: inherit;
         font-size: 12px;
     }
@@ -568,11 +568,11 @@
     .hint,
     .preview {
         margin: 0;
-        color: var(--text-dim, #888);
+        color: var(--text-dim, var(--text-faint));
         font-size: 11px;
     }
 
     .error {
-        color: #e5484d;
+        color: var(--danger);
     }
 </style>

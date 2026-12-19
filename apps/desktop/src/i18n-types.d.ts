@@ -57,6 +57,7 @@ export interface I18nMapping {
 "settings.aspectRatio": never;
 "settings.canvasSection": never;
 "settings.language": never;
+"settings.lightTheme": never;
 "settings.useRpeEasingId": never;
 "settings.useRpeEasingIdWarning": never;
 "settings.autosaveEnabled": never;
@@ -71,6 +72,14 @@ export interface I18nMapping {
 "settings.hotkeys.toLines": never;
 "settings.hotkeys.scrollTime": never;
 "settings.hotkeys.switchLine": never;
+"settings.hotkeys.zoom": never;
+"settings.hotkeys.selectScope": never;
+"settings.hotkeys.nudge": never;
+"settings.hotkeys.cancel": never;
+"settings.hotkeys.undo": never;
+"settings.hotkeys.redo": never;
+"settings.hotkeys.deleteSelected": never;
+"settings.hotkeys.chartInfo": never;
 "settings.hotkeys.save": never;
 "settings.hotkeys.switchSeq": never;
 "settings.hotkeys.switchSeqPrev": never;

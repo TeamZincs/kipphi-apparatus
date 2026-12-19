@@ -69,7 +69,7 @@ input:focus {
   position: absolute;
   right: 3vh;
   bottom: 0;
-  color: #888;
+  color: var(--text-faint);
   pointer-events: none;
   user-select: none;
   font-size: var(--font-size-medium);

@@ -351,7 +351,7 @@
         margin: 0;
         font-size: 12px;
         line-height: 1.6;
-        color: #8e8e8e;
+        color: var(--text-faint);
         word-break: break-all;
     }
 
@@ -364,7 +364,7 @@
 
     label {
         font-size: 13px;
-        color: #b0b0b0;
+        color: var(--text-soft);
         white-space: nowrap;
     }
 
@@ -373,10 +373,10 @@
         width: 100%;
         box-sizing: border-box;
         padding: 8px 10px;
-        border: 1px solid #3e3e3e;
+        border: 1px solid var(--line);
         border-radius: 8px;
-        background: #262626;
-        color: #e6e6e6;
+        background: var(--input-bg);
+        color: var(--text);
         font: inherit;
         font-size: 13px;
         transition: border-color 0.15s ease;
@@ -385,22 +385,22 @@
     input[type="text"]:focus,
     input[type="number"]:focus {
         outline: none;
-        border-color: var(--accent, #4c8dff);
+        border-color: var(--);
     }
 
     input[type="file"] {
         font-size: 12px;
-        color: #b0b0b0;
+        color: var(--text-soft);
     }
 
     /* 原生 file 输入自带的按钮，统一成深色小按钮 */
     input[type="file"]::file-selector-button {
         margin-right: 10px;
         padding: 6px 12px;
-        border: 1px solid #3e3e3e;
+        border: 1px solid var(--line);
         border-radius: 7px;
-        background: #343434;
-        color: #dcdcdc;
+        background: var(--card-bg);
+        color: var(--text-strong);
         font: inherit;
         font-size: 12px;
         cursor: pointer;
@@ -410,8 +410,8 @@
     }
 
     input[type="file"]::file-selector-button:hover {
-        background: #3d3d3d;
-        border-color: #525252;
+        background: var(--card-hover);
+        border-color: var(--line-soft);
     }
 
     .state {
@@ -423,7 +423,7 @@
     .ok {
         margin: 0;
         font-size: 13px;
-        color: var(--accent, #4c8dff);
+        color: var(--);
     }
 
     .submit-row {
@@ -436,7 +436,7 @@
         padding: 0;
         border: none;
         background: none;
-        color: var(--accent, #4c8dff);
+        color: var(--);
         font: inherit;
         font-size: 12px;
         cursor: pointer;

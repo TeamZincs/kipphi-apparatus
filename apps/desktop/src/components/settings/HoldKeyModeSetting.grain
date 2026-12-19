@@ -1,0 +1,33 @@
+<script>
+    import Segmented from "@kpa/ui/Segmented.grain";
+    import Tooltip from "#/components/Tooltip.grain";
+    import { _ } from "#/i18n";
+    import { KPASettings } from "#/settings";
+
+    let { onchange }: { onchange?: (value: "rpe" | "drag") => void } =
+        $props();
+
+    let mode = $state<"rpe" | "drag">(KPASettings.holdKeyMode);
+
+    function applyHoldKeyMode(value: number): void {
+        const next = value === 1 ? "drag" : "rpe";
+
+        mode = next;
+        KPASettings.holdKeyMode = next;
+        onchange?.(next);
+    }
+</script>
+
+<div class="settings-row">
+    <span>
+        {_("settings.holdKeyMode")}
+        <Tooltip>{_("settings.holdKeyModeHint")}</Tooltip>
+    </span>
+    <Segmented
+        options={[
+            [0, _("settings.holdKeyModeRpe")],
+            [1, _("settings.holdKeyModeDrag")]
+        ]}
+        bind:value={get: () => mode === "drag" ? 1 : 0, set: applyHoldKeyMode}
+    />
+</div>

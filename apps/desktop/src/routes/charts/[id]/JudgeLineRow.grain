@@ -363,7 +363,7 @@
 }
 
 .action.settings {
-    background: #6b7280;
+    background: var(--text-dim);
 }
 
 .action.danger {
@@ -371,7 +371,7 @@
 }
 
 .action.danger.disabled {
-    background: #9aa1ab;
+    background: var(--text-dim);
 }
 
 .row {

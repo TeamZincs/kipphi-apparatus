@@ -1,4 +1,3 @@
-
 :root {
     --input-border-color: #bbb;
     --input-border-width: 1px;
@@ -10,11 +9,7 @@
     --font-size-small: 2vh;
     --font-size-smaller: 1.5vh;
 
-    /*
-     * 从移动端搬过来的那批组件（`NoteSheet` / `JudgeLineList` / `Segmented` …）
-     * 用的是这一套色板。桌面端原来没有这些名字，缺了就落到浏览器默认
-     *（字是黑的、背景是白的），所以在这里补齐。
-     */
+    /* 搬过来的移动端组件（NoteSheet / JudgeLineList / Segmented …）用的这套色板 */
     --bg: #3c3c3c;
     --surface: #444;
     --surface-2: #4a4a4a;
@@ -22,4 +17,76 @@
     --text: #eee;
     --text-dim: #999;
     --accent: #4c8dff;
+
+    /* 桌面端页面与侧栏 */
+    --page-bg: #2b2b2b;
+    --card-bg: #343434;
+    --card-hover: #3a3a3a;
+    --control-bg: #2d2d2d;
+    --input-bg: #2f2f2f;
+    --panel-bg: #3f3f3f;
+    --line: #3e3e3e;
+    --line-strong: #4a4a4a;
+    --line-soft: #525252;
+    --text-strong: #dcdcdc;
+    --text-soft: #b0b0b0;
+    --text-faint: #8e8e8e;
+    --nav-bg: #222;
+    --selected-bg: #2f3948;
+    --overlay-bg: rgba(43, 43, 43, 0.94);
+    --link: #6df;
+    --link-hover: #6fd;
+    --danger: #ff8b8f;
+    --danger-bg: #4a2b2d;
+    --danger-border: #5a3234;
+    --danger-border-strong: #7a3d40;
+    --chart-shell-bg: #444;
+    --sidebar-bg: #555;
+    --sidebar-tabs-bg: #3c3c3c;
+    --footer-bg: #333;
+    --error-bg: #a33;
+    --ok-bg: #3a7;
+    --color-foreground: #e6e6e6;
+}
+
+:root[data-theme="light"] {
+    --input-border-color: #cbd5e1;
+    --color-selected-li: #e8f0ff;
+
+    --bg: #eaeef3;
+    --surface: #ffffff;
+    --surface-2: #e2e8f0;
+    --border: #cbd5e1;
+    --text: #1a1d21;
+    --text-dim: #64748b;
+    --accent: #2f6fed;
+
+    --page-bg: #f4f6f8;
+    --card-bg: #ffffff;
+    --card-hover: #f1f5f9;
+    --control-bg: #ffffff;
+    --input-bg: #ffffff;
+    --panel-bg: #ffffff;
+    --line: #e2e8f0;
+    --line-strong: #cbd5e1;
+    --line-soft: #d7dee8;
+    --text-strong: #1f2937;
+    --text-soft: #334155;
+    --text-faint: #64748b;
+    --nav-bg: #ffffff;
+    --selected-bg: #e8f0ff;
+    --overlay-bg: rgba(255, 255, 255, 0.94);
+    --link: #2563eb;
+    --link-hover: #1d4ed8;
+    --danger: #c62828;
+    --danger-bg: #fdecea;
+    --danger-border: #f5c2c0;
+    --danger-border-strong: #e69b98;
+    --chart-shell-bg: #eef2f7;
+    --sidebar-bg: #ffffff;
+    --sidebar-tabs-bg: #f1f5f9;
+    --footer-bg: #e8edf4;
+    --error-bg: #c62828;
+    --ok-bg: #2e7d32;
+    --color-foreground: #1a1d21;
 }
