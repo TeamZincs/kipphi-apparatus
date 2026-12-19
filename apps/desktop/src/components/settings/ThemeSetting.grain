@@ -3,14 +3,25 @@
     import { _ } from "#/i18n";
     import { theme } from "#/theme";
 
+    let isLight = $state(theme.get() === "light");
+
     function setLightTheme(value: boolean): void {
+        isLight = value;
         theme.set(value ? "light" : "dark");
     }
+
+    function syncTheme(value: "light" | "dark"): void {
+        const next = value === "light";
+
+        if (next !== isLight) isLight = next;
+    }
+</script>
+
+<script onmount>
+    return theme.subscribe(syncTheme);
 </script>
 
 <div class="settings-row">
     <span>{_("settings.lightTheme")}</span>
-    <Switch
-        bind:checked={get: () => theme.get() === "light", set: setLightTheme}
-    />
+    <Switch bind:checked={get: () => isLight, set: setLightTheme} />
 </div>

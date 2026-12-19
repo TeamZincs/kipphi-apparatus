@@ -362,7 +362,7 @@ select.field {
     padding: 6px 10px;
     border: 1px solid var(--line-strong);
     border-radius: 8px;
-    background: var(--control-bg);
+    background: var(--input-bg);
     color: var(--text);
     font: inherit;
     font-size: 13px;

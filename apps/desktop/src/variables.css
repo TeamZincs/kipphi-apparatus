@@ -17,13 +17,14 @@
     --text: #eee;
     --text-dim: #999;
     --accent: #4c8dff;
+    --input-bg: #3c3c3c;
+    --step-bg: #444;
 
     /* 桌面端页面与侧栏 */
-    --page-bg: #2b2b2b;
+    --page-bg: #282828;
     --card-bg: #343434;
     --card-hover: #3a3a3a;
     --control-bg: #2d2d2d;
-    --input-bg: #2f2f2f;
     --panel-bg: #3f3f3f;
     --line: #3e3e3e;
     --line-strong: #4a4a4a;
@@ -57,19 +58,20 @@
     --input-border-color: #cbd5e1;
     --color-selected-li: #e8f0ff;
 
-    --bg: #eaeef3;
+    --bg: #f4f6f8;
     --surface: #ffffff;
-    --surface-2: #e2e8f0;
-    --border: #cbd5e1;
+    --surface-2: #eaeef3;
+    --border: #d9dee6;
     --text: #1a1d21;
-    --text-dim: #64748b;
+    --text-dim: #6b7280;
     --accent: #2f6fed;
+    --input-bg: #f8f8f8;
+    --step-bg: #ffffff;
 
     --page-bg: #f4f6f8;
     --card-bg: #ffffff;
     --card-hover: #f1f5f9;
     --control-bg: #ffffff;
-    --input-bg: #ffffff;
     --panel-bg: #ffffff;
     --line: #e2e8f0;
     --line-strong: #cbd5e1;
@@ -86,7 +88,7 @@
     --danger-bg: #fdecea;
     --danger-border: #f5c2c0;
     --danger-border-strong: #e69b98;
-    --chart-shell-bg: #eef2f7;
+    --chart-shell-bg: #f4f6f8;
     /* 判定线列表保留白色，其余侧栏标签页跟移动端浅色背景一致 */
     --sidebar-bg: #ffffff;
     --sidebar-panel-bg: #f4f6f8;

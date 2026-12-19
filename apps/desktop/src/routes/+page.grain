@@ -1317,7 +1317,7 @@
     box-sizing: border-box;
     border: 1px solid var(--line);
     border-radius: 14px;
-    background: var(--input-bg);
+    background: var(--card-bg);
     color: var(--text);
     box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
     overflow: hidden;

@@ -376,6 +376,19 @@ import Button from "@kpa/ui/Button.grain";
 
     /** 页面卸载标记：异步 boot 还没跑完就退出时，别再继续建播放器 */
     let disposed = false;
+    /** 主题开关的本地响应式状态：Switch 的外部绑定需要它才会刷新外观 */
+    let lightTheme = $state(theme.get() === "light");
+
+    function syncLightTheme(name: string): void {
+        const next = name === "light";
+
+        if (next !== lightTheme) lightTheme = next;
+    }
+
+    function setLightTheme(value: boolean): void {
+        lightTheme = value;
+        theme.set(value ? "light" : "dark");
+    }
     /** 播放器实际持有的 `<audio>`；清理时要停掉并断开 Blob */
     let audioEl: HTMLAudioElement | null = null;
     /** 无音源示例谱面的离线时钟 rAF */
@@ -926,7 +939,10 @@ import Button from "@kpa/ui/Button.grain";
         eventEditors?.setBackgroundColor(background);
     }
 
-    theme.subscribe(applyCanvasTheme);
+    const unsubscribeTheme = theme.subscribe((name) => {
+        applyCanvasTheme(name);
+        syncLightTheme(name);
+    });
 
     //#region 画布设置
     /*
@@ -1833,6 +1849,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
         disposed = true;
 
         stopAutoSave();
+        unsubscribeTheme();
         unsubscribeSelectedLine?.();
         unsubscribeOps?.();
 
@@ -2098,9 +2115,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
                     <div class="setting">
                         <span>亮色主题</span>
                         <Switch
-                            bind:checked={get: () => theme.get() === "light", set: (value: boolean) => {
-                                theme.set(value ? "light" : "dark");
-                            }}
+                            bind:checked={get: () => lightTheme, set: setLightTheme}
                         />
                     </div>
 
@@ -3101,7 +3116,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
     padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: var(--bg);
+    background: var(--input-bg);
     color: var(--text);
     font: inherit;
     /* 自实现的数字框：不要浏览器那对上下箭头 */

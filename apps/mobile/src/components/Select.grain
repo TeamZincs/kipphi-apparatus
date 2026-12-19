@@ -92,7 +92,7 @@
     padding: 7px 10px;
     border: 1px solid var(--border);
     border-radius: 0;
-    background: var(--surface);
+    background: var(--input-bg);
     color: var(--text);
     font-size: 13px;
     line-height: 1.2;

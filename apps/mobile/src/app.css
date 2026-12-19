@@ -18,6 +18,8 @@
     --text-dim: #6b7280;
     --accent: #2f6fed;
     --border: #d9dee6;
+    --input-bg: #f8f8f8;
+    --step-bg: #ffffff;
     --shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
     --overlay: rgba(255, 255, 255, 0.92);
 }
@@ -35,6 +37,8 @@
     --text-dim: #98a0ac;
     --accent: #5b9bff;
     --border: rgb(72, 72, 72);
+    --input-bg: #3c3c3c;
+    --step-bg: #444;
     --shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
     --overlay: rgba(40, 40, 40, 0.92);
 }

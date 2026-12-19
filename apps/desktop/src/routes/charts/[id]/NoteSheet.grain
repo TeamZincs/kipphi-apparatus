@@ -643,7 +643,7 @@
         padding: 8px 10px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: var(--bg);
+        background: var(--input-bg);
         color: var(--text);
         font: inherit;
         /* 自实现的数字框：不要浏览器那对上下箭头 */

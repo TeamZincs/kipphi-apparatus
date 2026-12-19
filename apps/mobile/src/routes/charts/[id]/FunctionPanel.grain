@@ -556,7 +556,7 @@
         padding: 3px 5px;
         border: 1px solid var(--border-strong, #4a4a4a);
         border-radius: 4px;
-        background: var(--surface, #303030);
+        background: var(--input-bg);
         color: var(--text, #ddd);
         font: inherit;
         font-size: 12px;

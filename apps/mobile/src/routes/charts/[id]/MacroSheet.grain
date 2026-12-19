@@ -265,7 +265,7 @@
         padding: 6px 10px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: var(--bg);
+        background: var(--input-bg);
         color: var(--text);
         font-size: 12px;
         word-break: break-all;
@@ -277,7 +277,7 @@
         padding: 8px 10px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: var(--bg);
+        background: var(--input-bg);
         color: var(--text);
         font: inherit;
         font-size: 13px;

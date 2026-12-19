@@ -35,6 +35,8 @@
   box-sizing: border-box;
   font-size: var(--font-size-medium);
   min-width: 3em;
+  background: var(--input-bg);
+  color: var(--text);
 }
 .unit-input input:focus {
   font-family: 'Consolas', monospace;
@@ -46,7 +48,7 @@
   grid-column: 1 / 3;
 }
 .unit {
-  color: white;
+  color: var(--text);
 }
 .unit {
   font-size: var(--font-size-medium);

@@ -1295,7 +1295,7 @@
         padding: 8px 6px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: var(--bg);
+        background: var(--input-bg);
         color: var(--text);
         font: inherit;
         text-align: center;
@@ -1351,7 +1351,7 @@
         padding: 8px 10px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: var(--bg);
+        background: var(--input-bg);
         color: var(--text);
         font: inherit;
         appearance: none;

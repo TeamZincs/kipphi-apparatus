@@ -79,7 +79,7 @@
     /** 主题跟着 `app.css` 的变量走，亮 / 暗色自动切换 */
     const theme = EditorView.theme({
         "&": {
-            backgroundColor: "var(--surface)",
+            backgroundColor: "var(--input-bg, var(--surface))",
             color: "var(--text)",
             border: "1px solid var(--border)",
             borderRadius: "8px",

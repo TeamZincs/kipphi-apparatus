@@ -139,6 +139,8 @@ input {
   min-width: 0;
   box-sizing: border-box;
   font-size: var(--font-size-medium);
+  background: var(--input-bg);
+  color: var(--text);
 }
 input:focus {
   font-family: 'Consolas', monospace;
@@ -152,6 +154,8 @@ textarea {
   padding-inline: 0.25em;
   min-width: 0;
   box-sizing: border-box;
+  background: var(--input-bg);
+  color: var(--text);
 }
 textarea:focus {
   font-family: 'Consolas', monospace;

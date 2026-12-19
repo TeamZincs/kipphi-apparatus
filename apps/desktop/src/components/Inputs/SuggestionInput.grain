@@ -69,6 +69,8 @@ onfocusout={() => setTimeout(() => {
   min-width: 3em;
   width: 100%;
   box-sizing: border-box;
+  background: var(--input-bg);
+  color: var(--text);
 }
 .suggestion-input:focus {
   font-family: 'Consolas', monospace;
@@ -85,7 +87,8 @@ onfocusout={() => setTimeout(() => {
   margin: 0;
   display: flex;
   flex-direction: column;
-  background-color: white;
+  background-color: var(--surface);
+  color: var(--text);
   box-shadow: var(--box-shadow);
   padding-block: var(--border-radius);
   padding-inline: 0;

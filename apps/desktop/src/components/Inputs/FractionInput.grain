@@ -79,6 +79,8 @@
   font-size: var(--font-size-smaller);
   box-sizing: border-box;
   padding: 0.1em;
+  background: var(--input-bg);
+  color: var(--text);
 }
 .input-cell:focus {
   font-family: 'Consolas', monospace;
@@ -91,7 +93,7 @@
 .divider {
   grid-column: 2;
   grid-row: 2 / 3;
-  border-bottom: 2px solid #eee;
+  border-bottom: 2px solid var(--border);
   width: 90%;
   margin: 0 auto;
 }

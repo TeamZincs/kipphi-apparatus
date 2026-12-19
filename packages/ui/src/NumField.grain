@@ -125,7 +125,7 @@
         padding: 8px 10px;
         border: 1px solid var(--border);
         border-radius: 8px 0 0 8px;
-        background: var(--bg);
+        background: var(--input-bg, var(--bg));
         color: var(--text);
         font: inherit;
         /* 不要浏览器那对上下箭头 */
@@ -146,7 +146,7 @@
         border-radius: 0;
         /* 和左边那格共用一条边框，不然接缝处会double 成 2px */
         margin-left: -1px;
-        background: var(--surface);
+        background: var(--step-bg, var(--surface));
         color: var(--text);
         font: inherit;
         line-height: 1;
