@@ -9,6 +9,7 @@ import {
     NoteType,
     TC,
     TimeCalculator,
+    beatsToTimeT,
     type NNNOrTail,
     type NNOrTail,
     type NoteDataKPA,
@@ -71,6 +72,41 @@ const DRAWS_NN = true;
 const COLOR_1 = "#66ccff";
 const COLOR_2 = "#ffcc66";
 const OFFSCREEN_HINT_OFFSET = 50;
+
+/** 画布里的预览音符（拖动 / 粘贴 / 曲线填充 / 放置都用同一套字段） */
+interface NoteGhost {
+    type: NoteType;
+    time: TimeT;
+    /** hold 才有：结束时间 */
+    endTime?: TimeT;
+    positionX: number;
+}
+
+/** 放置中的音符预览：比普通 ghost 多一个“尾是否跟指针”的状态 */
+interface PreviewGhost extends NoteGhost {
+    holdFollow?: boolean;
+}
+
+/** 拖动开始时记录的音符原点 */
+interface DragOrigin {
+    positionX: number;
+    startTime: TimeT;
+}
+
+/** `planMove` 计算出的单个音符目标 */
+interface NoteMoveTarget {
+    note: Note;
+    positionX: number;
+    startTime: TimeT;
+    /** hold 才有 */
+    endTime?: TimeT;
+}
+
+/** 拖动当前指针的原始坐标（中段拖动按抓取点做网格量化） */
+interface DragPointer {
+    x: number;
+    beats: number;
+}
 
 export class KPAEvent extends Event {
     constructor(type: string) {
@@ -169,6 +205,7 @@ export class NotesEditor extends EventTarget {
     set target(line: JudgeLine) {
         if (this._target === line) return;
 
+        this.clearBodyDragState();
         this._target = line;
         // 切换判定线后回到 `*`（显示该线全部音符）
         this.targetNNList = null;
@@ -356,22 +393,16 @@ export class NotesEditor extends EventTarget {
      * 「自己的起点 + 同一个偏移」走，不能各自累加（那样间距会被拉歪）。
      * `null` 表示这次只拖一个。
      */
-    private dragGroupStart: Map<
-        Note,
-        { x: number; beats: number }
-    > | null = null;
+    private dragGroupStart: Map<Note, DragOrigin> | null = null;
 
     /**
-     * 拖动期间的**预览位置**（ghost）：音符 -> 目标 `{ x, beats }`。
+     * 拖动期间的**预览位置**（ghost）：音符 -> 目标 `NoteGhost`。
      *
      * 拖动时**不提交操作**，只在 `draw` 里按这张表画半透明副本、并隐藏真实
      * 音符；松手时一次性发 `ComplexOperation`。每帧都提交会让撤销栈里塞进
      * 几百条，撤销一次只挪一像素。
      */
-    private dragGhost: Map<
-        Note,
-        { x: number; beats: number; endBeats?: number }
-    > | null = null;
+    private dragGhost: Map<Note, NoteGhost> | null = null;
 
     /** 放大镜：按住音符时放大主视图 + 侧边局部视图 */
     readonly magnifier = new Magnifier();
@@ -563,8 +594,147 @@ export class NotesEditor extends EventTarget {
     ): void {
         super.addEventListener(type, listener, options);
     }
+
+    // 中段以抓取点为原点，头尾仍沿用各自的拖动逻辑。
+    private bodyGrip: { x: number; y: number } | null = null;
+    private wholeHold: Note | null = null;
+
+    private clearBodyDragState(): void {
+        this.wholeHold = null;
+        this.bodyGrip = null;
+        this.dragGhost = null;
+        this.dragGroupStart = null;
+    }
+
+    private planMove(
+        notes: readonly Note[],
+        dx: number,
+        ticks: number,
+    ): NoteMoveTarget[] {
+        if ((!dx && !ticks) || notes.length === 0) return [];
+
+        const divisor = this.timeDivisor * this.gridSubdivision();
+        if (!(divisor > 0)) return [];
+
+        const step: TimeT = TC.validateIp([
+            0,
+            Math.abs(ticks) * this.timeGridSpan,
+            divisor,
+        ]);
+        const shift = (time: TimeT): TimeT =>
+            ticks < 0 ? TC.vsub(time, step) : TC.vadd(time, step);
+        const moves: NoteMoveTarget[] = [];
+
+        for (const note of notes) {
+            const list = note.parentNode?.parentSeq;
+            if (
+                !list ||
+                list.parentLine !== this.target ||
+                (this.targetNNList && list !== this.targetNNList)
+            )
+                return [];
+
+            const startTime = shift(note.startTime);
+            const isHold = note.type === NoteType.hold;
+            const endTime = isHold ? shift(note.endTime) : startTime;
+
+            // 整组选区一起拒绝，避免部分越界时破坏相对位置。
+            if (
+                TC.toBeats(startTime) < 0 ||
+                TC.toBeats(endTime) > this.operationList.chart.effectiveBeats
+            )
+                return [];
+
+            moves.push({
+                note,
+                positionX: note.positionX + dx,
+                startTime,
+                ...(isHold ? { endTime } : {}),
+            });
+        }
+
+        return moves;
+    }
+
+    private ghostMapFromMoves(
+        moves: readonly NoteMoveTarget[],
+    ): Map<Note, NoteGhost> {
+        const ghosts = new Map<Note, NoteGhost>();
+
+        for (const move of moves) {
+            ghosts.set(move.note, {
+                type: move.note.type,
+                time: move.startTime,
+                ...(move.endTime ? { endTime: move.endTime } : {}),
+                positionX: move.positionX,
+            });
+        }
+
+        return ghosts;
+    }
+
+    private applyMove(moves: readonly NoteMoveTarget[]): void {
+        if (moves.length === 0) return;
+
+        const operations: O.Operation[] = [];
+        for (const move of moves) {
+            if (move.positionX !== move.note.positionX) {
+                operations.push(
+                    new O.NotePropChangeOperation(
+                        move.note,
+                        "positionX",
+                        move.positionX,
+                    ),
+                );
+            }
+        }
+
+        // 纯横移不必重建音符时间索引。
+        const shiftsTime = moves.some(
+            (m) =>
+                !TC.eq(m.startTime, m.note.startTime) ||
+                (m.endTime !== undefined && !TC.eq(m.endTime, m.note.endTime)),
+        );
+        this.submitMoves(operations, shiftsTime ? moves : []);
+        this.draw(this.lastBeats);
+    }
+
+    private moveByKey(e: KeyboardEvent): void {
+        if (
+            e.repeat ||
+            e.isComposing ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey ||
+            e.shiftKey ||
+            !this.canvas.isConnected ||
+            this.pan ||
+            this.toolbarPressed ||
+            this.preview ||
+            this.pendingPaste ||
+            this.dragPlaceType ||
+            this.dragGhost ||
+            (this.state !== NotesEditorState.select &&
+                this.state !== NotesEditorState.selectScope)
+        )
+            return;
+
+        const step = this.positionGridSpan / this.gridSubdivision();
+        const dx =
+            e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const ticks = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+
+        // 有单选就调单选；没有单选才退回到框选集合。
+        const notes = this.selectedNote
+            ? [this.selectedNote]
+            : [...this.notesSelection];
+
+        this.applyMove(this.planMove(notes, dx, ticks));
+    }
+
     keyDownHandler(e: KeyboardEvent) {
         console.log("Key down:", e.key);
+        if (e.key.startsWith("Arrow") && e.defaultPrevented) return;
         if (!this.mouseIn) {
             return;
         }
@@ -629,6 +799,11 @@ export class NotesEditor extends EventTarget {
 
             this.draw();
 
+            return;
+        }
+
+        if (e.key.startsWith("Arrow")) {
+            this.moveByKey(e);
             return;
         }
 
@@ -784,62 +959,108 @@ export class NotesEditor extends EventTarget {
                 }
 
                 // 只更新预览，**不提交** —— 松手时 `commitDrag` 一次性发操作
-                this.updateDragGhost(timeT);
+                this.updateDragGhost(
+                    timeT,
+                    !!this.bodyGrip,
+                    { x, beats: accurateBeats },
+                );
         }
     }
 
     /**
      * 把当前指针位置换算成 ghost（预览位置），不碰真实数据。
      *
-     * 多选时每个音符 = **自己的起点** + 同一个偏移（各自累加会把间距拖歪）。
-     * 单拖就是"只有自己在集合里"那种情况。
+     * 普通拖动：多选时每个音符 = **自己的起点** + 同一个偏移；
+     * 中段拖动（`bodyDrag`）：以抓取点为原点整体平移。
      */
-    private updateDragGhost(timeT: TimeT): void {
+    private updateDragGhost(
+        timeT: TimeT,
+        bodyDrag = false,
+        pointer?: DragPointer,
+    ): void {
         const note = this.selectedNote;
 
         if (!note) return;
 
         const group = this.dragGroupStart;
-        const base = group?.get(note) ?? {
-            x: note.positionX,
-            beats: TC.toBeats(note.startTime),
-        };
-        const deltaX = this.pointedPositionX - base.x;
-        const deltaBeats = timeT ? TC.toBeats(timeT) - base.beats : 0;
 
-        const ghost = new Map<
-            Note,
-            { x: number; beats: number; endBeats?: number }
-        >();
+        if (bodyDrag) {
+            const grip = this.bodyGrip;
+            if (!grip) return;
+
+            const sub = this.gridSubdivision();
+            const positionStep = this.positionGridSpan / sub;
+            const rawX = pointer?.x ?? this.pointedPositionX;
+            const rawBeats =
+                pointer?.beats ??
+                (timeT ? TC.toBeats(timeT) : grip.y);
+            const dx =
+                Math.round((rawX - grip.x) / positionStep) * positionStep;
+            const ticks = Math.round(
+                ((rawBeats - grip.y) * this.timeDivisor * sub) /
+                    this.timeGridSpan,
+            );
+            const notes = group ? [...group.keys()] : [note];
+
+            this.dragGhost = this.ghostMapFromMoves(
+                this.planMove(notes, dx, ticks),
+            );
+
+            return;
+        }
+
+        const base: DragOrigin = group?.get(note) ?? {
+            positionX: note.positionX,
+            startTime: note.startTime,
+        };
+        const deltaX = this.pointedPositionX - base.positionX;
+        const anchorTime = this.selectingTail ? note.endTime : base.startTime;
+        const deltaBeats = timeT
+            ? TC.toBeats(timeT) - TC.toBeats(anchorTime)
+            : 0;
+        const shiftTime = (from: TimeT, delta: number): TimeT =>
+            delta === 0 ? from : TC.vadd(from, beatsToTimeT(delta));
+
+        const ghost = new Map<Note, NoteGhost>();
 
         if (this.selectingTail) {
-            // 拖尾巴：整条不动，只改结束时刻
-            ghost.set(note, {
-                x: base.x,
-                beats: base.beats,
-                endBeats: timeT ? TC.toBeats(timeT) : undefined,
-            });
-        } else {
-            const entries = group ?? new Map([[note, base]]);
+            const entries =
+                group ?? new Map<Note, DragOrigin>([[note, base]]);
 
             for (const [target, start] of entries) {
                 const isHold = target.type === NoteType.hold;
 
-                /*
-                 * hold 的尾（endTime）：
-                 * - 单拖头：尾不动，ghost 不能保持原长度（长度随头变化）
-                 * - 批量拖动：头尾应用同一个时间偏移
-                 */
-                const endBeats = isHold
-                    ? group
-                        ? TC.toBeats(target.endTime) + deltaBeats
-                        : TC.toBeats(target.endTime)
-                    : undefined;
+                if (isHold) {
+                    // 拖尾只动尾：头、X 都不动
+                    ghost.set(target, {
+                        type: target.type,
+                        time: start.startTime,
+                        endTime: shiftTime(target.endTime, deltaBeats),
+                        positionX: start.positionX,
+                    });
+                } else {
+                    // 普通音符没有单独的尾，作为整体跟同一时间偏移走的只有时间
+                    ghost.set(target, {
+                        type: target.type,
+                        time: shiftTime(start.startTime, deltaBeats),
+                        positionX: start.positionX,
+                    });
+                }
+            }
+        } else {
+            const entries =
+                group ?? new Map<Note, DragOrigin>([[note, base]]);
 
+            for (const [target, start] of entries) {
+                const isHold = target.type === NoteType.hold;
+                const startTime = shiftTime(start.startTime, deltaBeats);
+
+                // 拖头只动头：无论单选还是多选，Hold 的尾都保持不动
                 ghost.set(target, {
-                    x: start.x + deltaX,
-                    beats: start.beats + deltaBeats,
-                    ...(endBeats !== undefined ? { endBeats } : {}),
+                    type: target.type,
+                    time: startTime,
+                    ...(isHold ? { endTime: target.endTime } : {}),
+                    positionX: start.positionX + deltaX,
                 });
             }
         }
@@ -850,43 +1071,52 @@ export class NotesEditor extends EventTarget {
     /**
      * 松手：把 ghost 一次性落成操作。
      *
-     * 按**时间倒序**提交 —— `NoteTimeChangeOperation` 会改 NN 结构，
-     * 从前往后改的话后面那些 `getNodeOf` 会算到已经被挪动过的树上。
+     * 普通拖动和中段拖动共用同一条提交路径。
      */
     private commitDrag(): void {
         const ghost = this.dragGhost;
 
         this.dragGhost = null;
         this.dragGroupStart = null;
+        this.bodyGrip = null;
 
         if (!ghost || ghost.size === 0) return;
 
-        const entries = [...ghost].sort((a, b) => b[1].beats - a[1].beats);
+        const entries = [...ghost].sort(
+            (a, b) => TC.toBeats(b[1].time) - TC.toBeats(a[1].time),
+        );
         const operations: O.Operation[] = [];
-        const timeMoves: { note: Note; startTime: TimeT; endTime?: TimeT }[] = [];
+        const timeMoves: { note: Note; startTime: TimeT; endTime?: TimeT }[] =
+            [];
 
         for (const [note, target] of entries) {
-            operations.push(
-                new O.NotePropChangeOperation(note, "positionX", target.x),
-            );
-
-            const startTime = [target.beats, 0, 1] as TimeT;
-            const endTime =
-                note.type === NoteType.hold
-                    ? ([
-                          target.endBeats ?? TC.toBeats(note.endTime),
-                          0,
-                          1,
-                      ] as TimeT)
-                    : undefined;
+            if (target.positionX !== note.positionX) {
+                operations.push(
+                    new O.NotePropChangeOperation(
+                        note,
+                        "positionX",
+                        target.positionX,
+                    ),
+                );
+            }
 
             timeMoves.push({
                 note,
-                startTime,
-                ...(endTime ? { endTime } : {}),
+                startTime: target.time,
+                ...(note.type === NoteType.hold
+                    ? { endTime: target.endTime ?? note.endTime }
+                    : {}),
             });
         }
 
+        this.submitMoves(operations, timeMoves);
+    }
+
+    // 普通拖动、中段平移和键盘微调共用同一个原子操作，撤销时一起还原。
+    private submitMoves(
+        operations: O.Operation[],
+        timeMoves: readonly { note: Note; startTime: TimeT; endTime?: TimeT }[],
+    ): void {
         if (timeMoves.length > 0) {
             // 头尾一起原子移动：批量拖动时不会因为先移头导致 end < start 被判无效
             operations.push(new O.MultiNoteTimeMoveOperation(timeMoves));
@@ -1148,6 +1378,7 @@ export class NotesEditor extends EventTarget {
     private setTargetNNList(list: NNList | null): void {
         if (this.targetNNList === list) return;
 
+        this.clearBodyDragState();
         this.targetNNList = list;
         this.draw(this.lastBeats);
     }
@@ -1299,7 +1530,7 @@ export class NotesEditor extends EventTarget {
             return;
         }
 
-        const anchor = {
+        const anchor = this.bodyGrip ?? {
             x: note.positionX,
             y: TC.toBeats(note.startTime),
         };
@@ -1818,6 +2049,7 @@ export class NotesEditor extends EventTarget {
     }
 
     private selectNote(note: Note): void {
+        this.clearBodyDragState();
         this.selectedNote = note;
         this.selectingTail = note.type === NoteType.hold;
         this.dispatchEvent(new KPANoteSelectedEvent(note));
@@ -1831,19 +2063,7 @@ export class NotesEditor extends EventTarget {
      *   · 按住音符类型按钮拖出（拖到画布上松手）。
      * 松手时才 `commitPreview()` 真正 `createNote()`。
      */
-    private preview: {
-        type: NoteType;
-        time: TimeT;
-        /** hold 才有：结束时间（尾是虚拟的，只表示 hold 的 endTime） */
-        endTime?: TimeT;
-        positionX: number;
-        /**
-         * hold 预览是否“头固定、尾跟指针”：
-         * true 用于按下放头、松开放尾 / RPE 两段式；
-         * false 用于从 HLD 按钮拖出（保持原行为：整个音符跟着指针、长度固定）。
-         */
-        holdFollow?: boolean;
-    } | null = null;
+    private preview: PreviewGhost | null = null;
 
     /** 开始预览（拿不到指针时间就算了） */
     private beginPreview(type: NoteType): void {
@@ -1909,13 +2129,7 @@ export class NotesEditor extends EventTarget {
      * `paste()` 的对齐规则是"最早的那个对齐到指针时间、各自 X 不变"，
      * 这里照抄同一套（`clone(offset)` 只改时间）。
      */
-    private pasteGhosts: {
-        type: NoteType;
-        time: TimeT;
-        /** hold 才有：结束时间，用来画那条 HOLD_BODY */
-        endTime?: TimeT;
-        positionX: number;
-    }[] = [];
+    private pasteGhosts: NoteGhost[] = [];
 
     /**
      * 曲线填充的预览落点。
@@ -1924,13 +2138,7 @@ export class NotesEditor extends EventTarget {
      * 不复用 `pasteGhosts` 是因为两者可能同时存在（用户开着面板又按了粘贴），
      * 分开存、粘贴优先 —— 粘贴是正在进行的即时交互，不该被面板预览盖掉。
      */
-    curveFillGhosts: {
-        type: NoteType;
-        time: TimeT;
-        /** hold 才有：结束时间 */
-        endTime?: TimeT;
-        positionX: number;
-    }[] = [];
+    curveFillGhosts: NoteGhost[] = [];
 
     /**
      * 设置曲线填充的 ghost 预览，并重画一帧。
@@ -2120,7 +2328,40 @@ export class NotesEditor extends EventTarget {
         this.draw(this.lastBeats);
     }
 
-    /** 画预览（半透明的音符贴图，跟着指针走） */
+    /** 画一个半透明 ghost（拖动、粘贴、曲线填充、放置预览共用） */
+    private drawGhostNote(ghost: NoteGhost): void {
+        const context = this.context;
+        const { matrix, respack, timeRatio } = this;
+        const width = this.noteWidth;
+        const height = this.noteHeight;
+        const start = TC.toBeats(ghost.time) - this.matrixBeats;
+        const { x, y } = new Coordinate(ghost.positionX, start).mul(matrix);
+
+        if (
+            ghost.type === NoteType.hold &&
+            ghost.endTime !== undefined &&
+            TC.gt(ghost.endTime, ghost.time)
+        ) {
+            const end = TC.toBeats(ghost.endTime) - this.matrixBeats;
+
+            context.drawImage(
+                respack.HOLD_BODY,
+                x - width / 2,
+                -end * timeRatio,
+                width,
+                Math.max((end - start) * timeRatio - height / 2, 0),
+            );
+        }
+
+        context.drawImage(
+            respack.getNoteFromType(ghost.type),
+            x - width / 2,
+            y - height / 2,
+            width,
+            height,
+        );
+    }
+
     /**
      * 拖动预览：把 `dragGhost` 里的音符按目标位置画成半透明副本。
      *
@@ -2132,49 +2373,17 @@ export class NotesEditor extends EventTarget {
 
         if (!ghost || ghost.size === 0) return;
 
-        const context = this.context;
-        const { matrix, respack, timeRatio } = this;
-        const W = this.noteWidth;
-        const H = this.noteHeight;
+        this.context.save();
+        this.context.globalAlpha = 0.55;
 
-        context.save();
-        context.globalAlpha = 0.55;
-
-        for (const [note, target] of ghost) {
-            // 拖尾巴时只改了结束时刻，长度要按 ghost 的 `endBeats` 算
-            const spanBeats =
-                target.endBeats !== undefined
-                    ? target.endBeats - target.beats
-                    : TC.toBeats(note.endTime) - TC.toBeats(note.startTime);
-            const start = target.beats - this.matrixBeats;
-            const end = start + spanBeats;
-            const { x: posX, y: posY } = new Coordinate(target.x, start).mul(
-                matrix,
-            );
-
-            if (note.type === NoteType.hold && spanBeats > 0) {
-                context.drawImage(
-                    respack.HOLD_BODY,
-                    posX - W / 2,
-                    -end * timeRatio,
-                    W,
-                    Math.max((end - start) * timeRatio - H / 2, 0),
-                );
-            }
-
-            context.drawImage(
-                respack.getNoteFromType(note.type),
-                posX - W / 2,
-                posY - H / 2,
-                W,
-                H,
-            );
+        for (const target of ghost.values()) {
+            this.drawGhostNote(target);
         }
 
-        context.restore();
+        this.context.restore();
     }
 
-    private drawPreview(beats: number): void {
+    private drawPreview(_beats: number): void {
         /*
          * 粘贴优先：那是正在进行的拖拽交互，不能被「功能」面板的静态预览盖掉。
          * 没有粘贴预览时才画曲线填充的 ghost。
@@ -2186,49 +2395,11 @@ export class NotesEditor extends EventTarget {
 
         // 粘贴 / 曲线填充：整串一起画（只画第一个看不到排列）
         if (ghosts.length > 0) {
-            const width = this.noteWidth;
-            const height = this.noteHeight;
-
             this.context.save();
             this.context.globalAlpha = 0.55;
 
             for (const ghost of ghosts) {
-                const start = TC.toBeats(ghost.time) - this.matrixBeats;
-                const { x, y } = new Coordinate(ghost.positionX, start).mul(
-                    this.matrix,
-                );
-
-                /*
-                 * hold 要先画 HOLD_BODY（算法和 `drawGhosts` 一致）：
-                 * 它是从**头**延伸到**尾**的一整条，画在贴图后面当背景。
-                 * ghost 没带 endTime 就退化成零长度，不会画。
-                 */
-                if (
-                    ghost.type === NoteType.hold &&
-                    ghost.endTime !== undefined
-                ) {
-                    const end =
-                        TC.toBeats(ghost.endTime) - this.matrixBeats;
-
-                    this.context.drawImage(
-                        this.respack.HOLD_BODY,
-                        x - width / 2,
-                        -end * this.timeRatio,
-                        width,
-                        Math.max(
-                            (end - start) * this.timeRatio - height / 2,
-                            0,
-                        ),
-                    );
-                }
-
-                this.context.drawImage(
-                    this.respack.getNoteFromType(ghost.type),
-                    x - width / 2,
-                    y - height / 2,
-                    width,
-                    height,
-                );
+                this.drawGhostNote(ghost);
             }
 
             this.context.restore();
@@ -2240,40 +2411,9 @@ export class NotesEditor extends EventTarget {
 
         if (!preview) return;
 
-        const start = TC.toBeats(preview.time) - this.matrixBeats;
-        const { x, y } = new Coordinate(preview.positionX, start).mul(
-            this.matrix,
-        );
-
-        const width = this.noteWidth;
-        const height = this.noteHeight;
-
         this.context.save();
         this.context.globalAlpha = 0.55;
-
-        if (
-            preview.type === NoteType.hold &&
-            preview.endTime !== undefined &&
-            TC.gt(preview.endTime, preview.time)
-        ) {
-            const end = TC.toBeats(preview.endTime) - this.matrixBeats;
-
-            this.context.drawImage(
-                this.respack.HOLD_BODY,
-                x - width / 2,
-                -end * this.timeRatio,
-                width,
-                Math.max((end - start) * this.timeRatio - height / 2, 0),
-            );
-        }
-
-        this.context.drawImage(
-            this.respack.getNoteFromType(preview.type),
-            x - width / 2,
-            y - height / 2,
-            width,
-            height,
-        );
+        this.drawGhostNote(preview);
         this.context.restore();
     }
 
@@ -2350,6 +2490,8 @@ export class NotesEditor extends EventTarget {
                     ? NotesEditorState.select
                     : NotesEditorState.selecting;
                 if (snote) {
+                    // 点空白不清除选择；只有真的点到音符才换拖动目标
+                    this.clearBodyDragState();
                     const tar = snote.target;
                     const isTail = (this.selectingTail =
                         tar instanceof HoldTail);
@@ -2358,8 +2500,8 @@ export class NotesEditor extends EventTarget {
                     /*
                      * 多选联动：按下的音符在框选集合里 → 整批一起拖。
                      *
-                     * 记下每个音符**自己的**起点，之后所有音符加同一个偏移；
-                     * 各自累加会把间距拉歪。
+                     * 记下每个音符**自己的**位置，之后所有音符加同一个偏移；
+                     * 各自累加会把间距拖歪。
                      */
                     this.dragGroupStart =
                         this.notesSelection.size > 1 &&
@@ -2368,14 +2510,22 @@ export class NotesEditor extends EventTarget {
                                   [...this.notesSelection].map((note) => [
                                       note,
                                       {
-                                          x: note.positionX,
-                                          beats: TC.toBeats(note.startTime),
+                                          positionX: note.positionX,
+                                          startTime: note.startTime,
                                       },
                                   ]),
                               )
                             : null;
 
-                    // 放大镜以这个音符为中心（松手才收起）
+                    if (
+                        !isTail &&
+                        "left" in snote &&
+                        this.selectedNote.type === NoteType.hold
+                    ) {
+                        this.wholeHold = this.selectedNote;
+                        this.bodyGrip = { x, y: y + this.lastBeats };
+                    }
+                    // 拖动中段时以抓取点为锚，避免视野跳到头部。
                     this.focusMagnifier();
                     // 按住不动也得把局部视图画出来 —— 否则要等下一次 move 才看得见
                     this.draw(this.lastBeats);
@@ -2517,7 +2667,10 @@ export class NotesEditor extends EventTarget {
                         (note: Note) => !!note.parentNode,
                     ),
                 );
-                // console.log("bp")
+                this.clearBodyDragState();
+                // 框选完成进入“批选状态”：清掉之前的单选，方向键才会落到批选上
+                this.selectedNote = null;
+                this.selectingTail = false;
                 if (this.notesSelection.size !== 0) {
                     this.dispatchEvent(
                         new KPANoteScopselectedEvent(this.notesSelection),
@@ -3327,7 +3480,18 @@ export class NotesEditor extends EventTarget {
                 );
             }
 
-            if (this.selectedNote === note && this.selectingTail && isHold) {
+            if (this.wholeHold === note && isHold) {
+                context.save();
+                context.strokeStyle = "#65e4ff";
+                context.lineWidth = 2;
+                context.strokeRect(
+                    posLeft,
+                    -end * timeRatio,
+                    NOTE_WIDTH,
+                    (end - start) * timeRatio + NOTE_HEIGHT / 2,
+                );
+                context.restore();
+            } else if (this.selectedNote === note && this.selectingTail && isHold) {
                 // 选中的是尾：单独标记在尾端（头标不再绘制）
                 context.drawImage(
                     Images.SELECT_NOTE,
