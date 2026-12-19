@@ -150,6 +150,7 @@
   justify-content: center;
   cursor: pointer;
   background-color: #f0f0f0;
+  color: #1a1d21;
   border-radius: 8px;
   transition: background-color 0.2s ease;
   position: relative;
@@ -162,7 +163,7 @@
   height: 5vh;
 }
 .trigger-button:hover {
-  background-color: var(--text);
+  background-color: #e0e0e0;
 }
 .default-button-content {
   display: flex;
