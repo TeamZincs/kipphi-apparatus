@@ -248,6 +248,64 @@ describe("NotesEditor 拖动 ghost / 提交", () => {
         expect(beats(hold.endTime)).toBe(4);
     });
 
+    it("Hold ghost 非法（start >= end）时保留上一份合法 dragGhost", () => {
+        const { ops, line, hold } = setup();
+        const editor = makeEditor(line, ops);
+
+        editor.selectedNote = hold;
+        editor.selectingTail = false;
+        editor.pointedPositionX = hold.positionX;
+
+        editor.updateDragGhost([3, 0, 1], false, { x: 0, beats: 3 });
+        const validGhost = editor.dragGhost;
+        expect(beats((validGhost!.get(hold) as { time: TimeT }).time)).toBe(3);
+
+        // 拖头越过尾：start(5) >= end(4)，新 ghost 不生效，继续用旧的
+        editor.updateDragGhost([5, 0, 1], false, { x: 0, beats: 5 });
+        expect(editor.dragGhost).toBe(validGhost);
+        const ghost = editor.dragGhost!.get(hold) as {
+            time: TimeT;
+            endTime?: TimeT;
+        };
+        expect(beats(ghost.time)).toBe(3);
+        expect(beats(ghost.endTime!)).toBe(4);
+
+        editor.commitDrag();
+        expect(beats(hold.startTime)).toBe(3);
+        expect(beats(hold.endTime)).toBe(4);
+    });
+
+    it("多选拖动中出现非法 Hold ghost 时，整份新 ghost 丢弃", () => {
+        const { ops, line, hold, tap } = setup();
+        const editor = makeEditor(line, ops);
+
+        editor.selectedNote = hold;
+        editor.selectingTail = false;
+        editor.dragGroupStart = new Map([
+            [hold, { positionX: hold.positionX, startTime: hold.startTime }],
+            [tap, { positionX: tap.positionX, startTime: tap.startTime }],
+        ]);
+        editor.pointedPositionX = hold.positionX;
+
+        editor.updateDragGhost([3, 0, 1], false, { x: 0, beats: 3 });
+        const validGhost = editor.dragGhost;
+        expect(
+            beats((validGhost!.get(tap) as { time: TimeT }).time),
+        ).toBe(6);
+
+        // Hold 头越界，整份 ghost（含 tap）都保留旧值
+        editor.updateDragGhost([5, 0, 1], false, { x: 0, beats: 5 });
+        expect(editor.dragGhost).toBe(validGhost);
+        expect(
+            beats((editor.dragGhost!.get(tap) as { time: TimeT }).time),
+        ).toBe(6);
+
+        editor.commitDrag();
+        expect(beats(hold.startTime)).toBe(3);
+        expect(beats(hold.endTime)).toBe(4);
+        expect(beats(tap.startTime)).toBe(6);
+    });
+
     it("单拖 Hold 头横向移动：时间不变，positionX 改变", () => {
         const { ops, line, hold } = setup();
         const editor = makeEditor(line, ops);
@@ -338,5 +396,33 @@ describe("NotesEditor 拖动 ghost / 提交", () => {
         expect(hold.positionX).toBe(0.25);
         expect(beats(tap.startTime)).toBe(6);
         expect(tap.positionX).toBe(0.5);
+    });
+
+    it("批量拖尾越界时保留上一份合法 ghost", () => {
+        const { ops, line, hold, tap } = setup();
+        const editor = makeEditor(line, ops);
+
+        editor.selectedNote = hold;
+        editor.selectingTail = true;
+        editor.dragGroupStart = new Map([
+            [hold, { positionX: hold.positionX, startTime: hold.startTime }],
+            [tap, { positionX: tap.positionX, startTime: tap.startTime }],
+        ]);
+        editor.pointedPositionX = hold.positionX;
+
+        editor.updateDragGhost([5, 0, 1], false, { x: 0, beats: 5 });
+        const validGhost = editor.dragGhost;
+        expect(beats((validGhost!.get(hold) as { endTime: TimeT }).endTime)).toBe(5);
+
+        // 往回拖过 Hold 头：end(1) <= start(2)，整份新 ghost 丢弃
+        editor.updateDragGhost([1, 0, 1], false, { x: 0, beats: 1 });
+        expect(editor.dragGhost).toBe(validGhost);
+        expect(beats((editor.dragGhost!.get(hold) as { endTime: TimeT }).endTime)).toBe(5);
+        expect(beats((editor.dragGhost!.get(tap) as { time: TimeT }).time)).toBe(6);
+
+        editor.commitDrag();
+        expect(beats(hold.startTime)).toBe(2);
+        expect(beats(hold.endTime)).toBe(5);
+        expect(beats(tap.startTime)).toBe(6);
     });
 });

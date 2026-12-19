@@ -673,6 +673,29 @@ export class NotesEditor extends EventTarget {
         return ghosts;
     }
 
+    /** 生成的 ghost 里任何 Hold 出现 start >= end 就整份丢弃 */
+    private isValidDragGhost(ghost: Map<Note, NoteGhost>): boolean {
+        for (const target of ghost.values()) {
+            if (target.type !== NoteType.hold) continue;
+
+            if (
+                target.endTime === undefined ||
+                !TC.gt(target.endTime, target.time)
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** 非法 ghost 不覆盖旧的 `dragGhost`，保持上一次合法预览 */
+    private applyDragGhost(ghost: Map<Note, NoteGhost>): void {
+        if (!this.isValidDragGhost(ghost)) return;
+
+        this.dragGhost = ghost;
+    }
+
     private applyMove(moves: readonly NoteMoveTarget[]): void {
         if (moves.length === 0) return;
 
@@ -1002,8 +1025,8 @@ export class NotesEditor extends EventTarget {
             );
             const notes = group ? [...group.keys()] : [note];
 
-            this.dragGhost = this.ghostMapFromMoves(
-                this.planMove(notes, dx, ticks),
+            this.applyDragGhost(
+                this.ghostMapFromMoves(this.planMove(notes, dx, ticks)),
             );
 
             return;
@@ -1065,7 +1088,7 @@ export class NotesEditor extends EventTarget {
             }
         }
 
-        this.dragGhost = ghost;
+        this.applyDragGhost(ghost);
     }
 
     /**
