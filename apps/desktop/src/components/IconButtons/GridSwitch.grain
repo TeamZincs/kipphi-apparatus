@@ -18,7 +18,11 @@
         viewBox="0 0 200 200"
         xmlns="http://www.w3.org/2000/svg"
     >
-        <g transform-origin="center" transform="scale(0.75, 0.75)" stroke={checked ? '#5f9' : '#f8f9fa'}>
+        <g
+            transform-origin="center"
+            transform="scale(0.75, 0.75)"
+            style="stroke: {checked ? 'var(--icon-active)' : 'var(--icon-color)'}"
+        >
             <path stroke-width="16" stroke-linecap="round" class="grid-line horizontal" d="M20,100 H180" />
             <path stroke-width="16" stroke-linecap="round" class="grid-line horizontal" d="M20,20 H180" />
             <path stroke-width="16" stroke-linecap="round" class="grid-line horizontal" d="M20,180 H180" />

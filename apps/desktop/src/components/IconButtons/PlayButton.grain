@@ -1,10 +1,42 @@
 <script>
-    import IconSwitchButton from './IconSwitchButton.grain';
-
     let { onchange, checked = $bindable(false) } = $props<{
         onchange?: (checked: boolean) => void;
         checked?: boolean;
     }>();
+
+    function toggle(): void {
+        checked = !checked;
+        onchange?.(checked);
+    }
 </script>
 
-<IconSwitchButton onImgSrc="/icons/pause.svg" offImgSrc="/icons/play.svg" onchange={onchange} bind:checked />
+<div
+    class="icon-button play-button {checked ? 'checked' : ''}"
+    role="button"
+    onclick={toggle}
+>
+    <!-- 内联 SVG 才能跟着主题变量改颜色；原来的白色 SVG 图片在浅色底上几乎看不见 -->
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+        {#if checked}
+            <rect x="25" y="20" width="20" height="60" fill="currentColor" />
+            <rect x="55" y="20" width="20" height="60" fill="currentColor" />
+        {:else}
+            <path d="M30,20 L30,80 L80,50 Z" fill="currentColor" />
+        {/if}
+    </svg>
+</div>
+
+<style>
+    .play-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--icon-color);
+    }
+
+    .play-button svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+</style>

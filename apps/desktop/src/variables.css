@@ -46,6 +46,8 @@
     --footer-bg: #333;
     --error-bg: #a33;
     --ok-bg: #3a7;
+    --icon-color: #f8f9fa;
+    --icon-active: #55ff99;
     --color-foreground: #e6e6e6;
 }
 
@@ -88,5 +90,7 @@
     --footer-bg: #e8edf4;
     --error-bg: #c62828;
     --ok-bg: #2e7d32;
+    --icon-color: #6b7280;
+    --icon-active: #4b5563;
     --color-foreground: #1a1d21;
 }
