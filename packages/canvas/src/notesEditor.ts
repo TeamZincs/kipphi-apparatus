@@ -2846,9 +2846,12 @@ export class NotesEditor extends EventTarget {
         const upperEnd = Math.ceil(rightWorld / positionStep) * positionStep;
         const lowerEnd = Math.ceil(leftWorld / positionStep) * positionStep;
 
+        context.save();
         context.strokeStyle = context.fillStyle = this.positionGridColor;
         context.lineWidth = 1;
         context.textAlign = "center";
+        // 这里之前沿用标题的 30px 字号，数字会顶出画布上沿；单独用小一号
+        context.font = `${scaleFont(16, this.canvas.width)}px Phigros`;
 
         for (
             let value = lowerEnd;
@@ -2866,10 +2869,11 @@ export class NotesEditor extends EventTarget {
                 context.fillText(
                     Math.round(value) + "",
                     positionX,
-                    screenTop + padding,
+                    screenTop + padding + 6,
                 );
             }
         }
+        context.restore();
         context.textAlign = "right";
 
         context.strokeStyle = this.timeGridColor;
