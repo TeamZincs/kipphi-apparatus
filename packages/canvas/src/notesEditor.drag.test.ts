@@ -321,6 +321,41 @@ describe("NotesEditor 拖动 ghost / 提交", () => {
         expect(beats(hold.endTime)).toBe(4);
     });
 
+    it("单拖 Hold 头向前移动整数拍：负整数偏移仍只改头", () => {
+        const { ops, line, hold } = setup();
+        const editor = makeEditor(line, ops);
+
+        editor.selectedNote = hold;
+        editor.selectingTail = false;
+        editor.pointedPositionX = hold.positionX;
+        editor.updateDragGhost([1, 0, 1], false, { x: 0, beats: 1 });
+
+        const ghost = editor.dragGhost!.get(hold) as {
+            time: TimeT;
+            endTime?: TimeT;
+        };
+        expect(beats(ghost.time)).toBe(1);
+        expect(beats(ghost.endTime!)).toBe(4);
+
+        editor.commitDrag();
+        expect(beats(hold.startTime)).toBe(1);
+        expect(beats(hold.endTime)).toBe(4);
+    });
+
+    it("单拖 Hold 尾向前移动整数拍：负整数偏移仍只改尾", () => {
+        const { ops, line, hold } = setup();
+        const editor = makeEditor(line, ops);
+
+        editor.selectedNote = hold;
+        editor.selectingTail = true;
+        editor.pointedPositionX = hold.positionX;
+        editor.updateDragGhost([3, 0, 1], false, { x: 0, beats: 3 });
+        editor.commitDrag();
+
+        expect(beats(hold.startTime)).toBe(2);
+        expect(beats(hold.endTime)).toBe(3);
+    });
+
     it("单拖 Hold 头同时改变 X 与时间：尾仍不动", () => {
         const { ops, line, hold } = setup();
         const editor = makeEditor(line, ops);
