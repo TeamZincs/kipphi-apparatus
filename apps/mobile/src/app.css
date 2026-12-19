@@ -18,6 +18,7 @@
     --text-dim: #6b7280;
     --accent: #2f6fed;
     --border: #d9dee6;
+    --input-border: #d9dee6;
     --border-strong: #c2cbd8;
     --surface-hover: #edf1f6;
     --input-bg: #f8f8f8;
@@ -39,6 +40,7 @@
     --text-dim: #98a0ac;
     --accent: #5b9bff;
     --border: rgb(72, 72, 72);
+    --input-border: #666;
     --border-strong: #4a4a4a;
     --surface-hover: #3a3a3a;
     --input-bg: #3c3c3c;

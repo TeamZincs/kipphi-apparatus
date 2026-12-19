@@ -81,7 +81,7 @@
         "&": {
             backgroundColor: "var(--input-bg, var(--surface))",
             color: "var(--text)",
-            border: "1px solid var(--border)",
+            border: "1px solid var(--input-border, var(--border))",
             borderRadius: "8px",
             fontSize: "13px"
         },

@@ -557,7 +557,7 @@
     input[type="text"] {
         min-width: 0;
         padding: 3px 5px;
-        border: 1px solid var(--border-strong, var(--line-strong));
+        border: 1px solid var(--input-border, var(--border-strong, var(--line-strong)));
         border-radius: 4px;
         background: var(--input-bg);
         color: var(--text, var(--text-strong));

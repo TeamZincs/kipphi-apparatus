@@ -142,7 +142,7 @@
         width: 100%;
         min-width: 0;
         padding: 8px 10px;
-        border: 1px solid var(--border, var(--input-border-color, #3e3e3e));
+        border: 1px solid var(--input-border, var(--border, var(--input-border-color, #3e3e3e)));
         border-radius: var(--border-radius, 7px);
         background: var(--input-bg, var(--bg, var(--surface, #1e1e1e)));
         color: var(--text, #e6e6e6);

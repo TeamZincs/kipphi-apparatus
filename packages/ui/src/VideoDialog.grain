@@ -197,7 +197,7 @@
         box-sizing: border-box;
         width: 100%;
         padding: 8px 10px;
-        border: 1px solid var(--border, #3e3e3e);
+        border: 1px solid var(--input-border, var(--border, #3e3e3e));
         border-radius: 7px;
         background: var(--input-bg, var(--bg, #1e1e1e));
         color: var(--text, #e6e6e6);

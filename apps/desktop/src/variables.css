@@ -14,6 +14,7 @@
     --surface: #444;
     --surface-2: #4a4a4a;
     --border: #666;
+    --input-border: #666;
     --text: #eee;
     --text-dim: #999;
     --accent: #4c8dff;
@@ -62,6 +63,7 @@
     --surface: #ffffff;
     --surface-2: #eaeef3;
     --border: #d9dee6;
+    --input-border: #d9dee6;
     --text: #1a1d21;
     --text-dim: #6b7280;
     --accent: #2f6fed;

@@ -360,7 +360,7 @@ h2 {
 select.field {
     min-width: 150px;
     padding: 6px 10px;
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--input-border, var(--border));
     border-radius: 8px;
     background: var(--input-bg);
     color: var(--text);
