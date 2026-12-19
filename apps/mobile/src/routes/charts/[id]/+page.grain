@@ -639,8 +639,12 @@ import Button from "@kpa/ui/Button.grain";
             ready = true;
 
             startClock();
+            /*
+             * 默认状态可能没有变化，订阅回调未必触发；主动渲染首帧，
+             * 沿用 `drawn` 同步播放器画面和当前画布（和桌面端 PR #6 一致）。
+             */
+            player.render();
             syncProgress();
-            drawEditors(player.renderingBeats);
         } catch (error) {
             playerError = `${error instanceof Error ? error.message : String(error)}（曲绘：${
                 illustration === null ? "null" : (illustration as unknown as object)?.constructor?.name ?? "?"
