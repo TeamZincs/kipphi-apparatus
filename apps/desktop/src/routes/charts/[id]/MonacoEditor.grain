@@ -49,6 +49,7 @@
     // 新按钮（`@kpa/ui`）：圆角 + 主题色，不再是 `.kpa-button` 那套白底
     import Button from "@kpa/ui/Button.grain";
     import { _ } from "#/i18n";
+    import { theme } from "#/theme";
     import {
         buildScriptBody,
         buildScriptTypes,
@@ -406,6 +407,9 @@
 </script>
 
 <script onmount>
+    const monacoTheme = (value: "light" | "dark"): string =>
+        value === "light" ? "vs" : "vs-dark";
+
     M.typescript.javascriptDefaults.setDiagnosticsOptions({
             noSemanticValidation: false,
             noSyntaxValidation: false,
@@ -419,11 +423,15 @@
             inlayHints: {
                 enabled: 'on'
             },
-            theme: 'vs-dark',
+            theme: monacoTheme(theme.get()),
             "semanticHighlighting.enabled": true
         });
-        
-        
+
+        // 主题切换时同步 Monaco 内置主题（浅色 vs / 深色 vs-dark）
+        const unsubscribeTheme = theme.subscribe((value) => {
+            M.editor.setTheme(monacoTheme(value));
+        });
+
         M.typescript.javascriptDefaults.addExtraLib(KIPPHI_TYPES, "file:///kipphi.d.ts");
 
         // 首次注入类型；之后切到这一页时由 `_typesSync` 再补一遍
@@ -455,6 +463,10 @@
          * 恢复上次脚本时下拉框就停在第一项。选项都建好之后在这里补一次。
          */
         scriptSelect.value = activeScriptId;
+
+        return () => {
+            unsubscribeTheme();
+        };
             </script>
 
 <!-- 侧栏内容：容器撑满，编辑器吃掉剩余高度 -->
