@@ -16,6 +16,14 @@ chartIndex:
   subscribe: "Please bookmark our website: https://pgrfm.miraheze.org/!"
 settings:
   language: Language
+  groupInterface: Interface
+  groupEditor: Editor
+  playerSection: Player
+  lightTheme: Light theme
+  holdKeyMode: R key Hold placement
+  holdKeyModeHint: "RPE: press R to place the head, press R again to place the tail. Hold-drag: hold R, press mouse for head, release for tail."
+  holdKeyModeRpe: RPE
+  holdKeyModeDrag: Hold + drag
   useRpeEasingId: Use RPE Easing ID
   useRpeEasingIdWarning: Using RPE Easing ID will disable EaseInOutQuint and EaseInOutExpo.
   autosaveEnabled: Enable Autosave

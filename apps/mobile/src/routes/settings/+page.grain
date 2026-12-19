@@ -1,0 +1,240 @@
+<script>
+    import { navigate } from "@graints/runtime";
+
+    import { _i18n, locale, localeLangNames } from "#/i18n";
+    import { KPASettings } from "#/settings";
+    import { theme } from "#/theme";
+    import {
+        playerHitEffectNoFollows,
+        playerShowsCurve,
+        playerShowsLineID,
+        playerShowsUI,
+    } from "#/store";
+
+    import Segmented from "@kpa/ui/Segmented.grain";
+    import Switch from "@kpa/ui/Switch.grain";
+
+    /*
+     * 响应式取词：换语言时 `_i18n` 换新函数，模板里所有 `_("...")` 跟着重算。
+     * 写法和谱面页一致，必须手写 `get`，不能直接用 `$read`。
+     */
+    const _ = $node({
+        get: () => _i18n.get(),
+        listen: (update: (fn: unknown) => void) => _i18n.subscribe(update),
+    });
+
+    const LANGUAGES = Object.keys(localeLangNames) as (keyof typeof localeLangNames)[];
+
+    let lang = $state(KPASettings.lang);
+
+    function setLang(value: string): void {
+        lang = value;
+        locale.set(value);
+    }
+
+    let isLight = $state(theme.get() === "light");
+
+    function setLightTheme(value: boolean): void {
+        isLight = value;
+        theme.set(value ? "light" : "dark");
+    }
+
+    function syncTheme(value: "light" | "dark"): void {
+        const next = value === "light";
+
+        if (next !== isLight) isLight = next;
+    }
+
+    let holdMode = $state<"rpe" | "drag">(KPASettings.holdKeyMode);
+
+    function setHoldMode(value: number): void {
+        const next = value === 1 ? "drag" : "rpe";
+
+        holdMode = next;
+        KPASettings.holdKeyMode = next;
+    }
+
+    function back(): void {
+        navigate("/");
+    }
+</script>
+
+<script onmount>
+    return theme.subscribe(syncTheme);
+</script>
+
+<main class="settings-page">
+    <header class="bar">
+        <button class="back" onclick={back} aria-label="返回">‹</button>
+        <h1>{_("chartIndex.nav.settings")}</h1>
+    </header>
+
+    <section class="body">
+        <h2>{_("settings.groupInterface")}</h2>
+        <div class="row">
+            <span>{_("settings.language")}</span>
+            <select
+                class="field-select"
+                bind:value={
+                    get: () => lang,
+                    set: (value: string) => {
+                        setLang(value);
+                    }
+                }
+            >
+                {#for name of LANGUAGES with key = name}
+                    <option value={name}>{localeLangNames[name]}</option>
+                {/for}
+            </select>
+        </div>
+        <div class="row">
+            <span>{_("settings.lightTheme")}</span>
+            <Switch bind:checked={get: () => isLight, set: setLightTheme} />
+        </div>
+
+        <h2>{_("settings.playerSection")}</h2>
+        <div class="row">
+            <span>{_("main.player.showsUI")}</span>
+            <Switch
+                bind:checked={get: () => playerShowsUI.get(), set: (value: boolean) => {
+                    playerShowsUI.set(value);
+                }}
+            />
+        </div>
+        <div class="row">
+            <span>{_("main.player.showsLineID")}</span>
+            <Switch
+                bind:checked={get: () => playerShowsLineID.get(), set: (value: boolean) => {
+                    playerShowsLineID.set(value);
+                }}
+            />
+        </div>
+        <div class="row">
+            <span>{_("main.player.hitEffectNoFollows")}</span>
+            <Switch
+                bind:checked={get: () => playerHitEffectNoFollows.get(), set: (value: boolean) => {
+                    playerHitEffectNoFollows.set(value);
+                }}
+            />
+        </div>
+        <div class="row">
+            <span>{_("main.player.showsCurve")}</span>
+            <Switch
+                bind:checked={get: () => playerShowsCurve.get(), set: (value: boolean) => {
+                    playerShowsCurve.set(value);
+                }}
+            />
+        </div>
+
+        <h2>{_("settings.groupEditor")}</h2>
+        <div class="row">
+            <span>{_("settings.holdKeyMode")}</span>
+            <Segmented
+                options={[
+                    [0, _("settings.holdKeyModeRpe")],
+                    [1, _("settings.holdKeyModeDrag")]
+                ]}
+                bind:value={get: () => holdMode === "drag" ? 1 : 0, set: setHoldMode}
+            />
+        </div>
+        <p class="hint">{_("settings.holdKeyModeHint")}</p>
+    </section>
+</main>
+
+<style>
+    .settings-page {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+    }
+
+    .bar {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .back {
+        width: 32px;
+        height: 32px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: var(--text);
+        font-size: 22px;
+        line-height: 1;
+    }
+
+    h1 {
+        flex: 1;
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+    }
+
+    .body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 14px 16px calc(24px + env(safe-area-inset-bottom));
+    }
+
+    h2 {
+        margin: 18px 0 4px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-dim);
+    }
+
+    h2:first-child {
+        margin-top: 2px;
+    }
+
+    /* 和谱内设置页同一套行布局：左标签、右控件对齐 */
+    .row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 210px;
+        align-items: center;
+        column-gap: 12px;
+        padding: 10px 0 6px;
+        font-size: 14px;
+        color: var(--text);
+        border-bottom: 1px solid var(--border);
+    }
+
+    .row > span:first-child {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .row > :last-child {
+        justify-self: end;
+    }
+
+    .field-select {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid var(--input-border, var(--border));
+        border-radius: 8px;
+        background: var(--input-bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+    }
+
+    .hint {
+        margin: 8px 0 0;
+        font-size: 12px;
+        line-height: 1.6;
+        color: var(--text-dim);
+    }
+</style>

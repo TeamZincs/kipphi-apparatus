@@ -16,6 +16,14 @@ chartIndex:
   subscribe: 請收藏我們的網址：https://pgrfm.miraheze.org/！
 settings:
   language: 語言
+  groupInterface: 介面
+  groupEditor: 編輯器
+  playerSection: 播放器
+  lightTheme: 亮色主題
+  holdKeyMode: R 鍵放 Hold
+  holdKeyModeHint: RPE 式：按一下 R 放 Hold 頭，再按一下 R 放尾；按住拖放：按住 R 後滑鼠按下放頭，鬆開放尾。
+  holdKeyModeRpe: RPE 式
+  holdKeyModeDrag: 按住拖放
   useRpeEasingId: 使用 RPE 緩動 ID
   useRpeEasingIdWarning: 使用 RPE 緩動 ID 將無法使用 EaseInOutQuint 和 EaseInOutExpo。
   autosaveEnabled: 啟用自動保存

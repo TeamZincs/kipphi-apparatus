@@ -17,6 +17,14 @@ export interface I18nMapping {
 "chartIndex.licenseDeclaration": never;
 "chartIndex.subscribe": never;
 "settings.language": never;
+"settings.groupInterface": never;
+"settings.groupEditor": never;
+"settings.playerSection": never;
+"settings.lightTheme": never;
+"settings.holdKeyMode": never;
+"settings.holdKeyModeHint": never;
+"settings.holdKeyModeRpe": never;
+"settings.holdKeyModeDrag": never;
 "settings.useRpeEasingId": never;
 "settings.useRpeEasingIdWarning": never;
 "settings.autosaveEnabled": never;

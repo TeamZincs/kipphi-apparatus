@@ -3,6 +3,7 @@
 
     import { queryCharts } from "#/background";
     import { createChart, importChartFile } from "#/chart-ops";
+    import { _ } from "#/i18n";
     import {
         initialImportProgress,
         type ImportProgress,
@@ -319,13 +320,14 @@
             class="action"
             onclick={startCreate}
             disabled={busy !== null || importDialog}
-        >新建</button>
+        >{_("chartIndex.nav.create")}</button>
         <button
             class="action primary"
             onclick={startImport}
             disabled={busy !== null || importDialog}
-        >导入</button>
-        <button class="action" onclick={() => navigate("/about")}>关于</button>
+        >{_("chartIndex.nav.import")}</button>
+        <button class="action" onclick={() => navigate("/settings")}>{_("chartIndex.nav.settings")}</button>
+        <button class="action" onclick={() => navigate("/about")}>{_("about.title")}</button>
     </div>
 
     {#if busy}
