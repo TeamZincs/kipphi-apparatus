@@ -277,6 +277,18 @@
 </script>
 
 <main class="home">
+    <header class="topbar">
+        <span class="app-title">Kipphi Mobile</span>
+        <div class="top-actions">
+            <button class="top-button" onclick={() => navigate("/settings")}>
+                {_("chartIndex.nav.settings")}
+            </button>
+            <button class="top-button" onclick={() => navigate("/about")}>
+                {_("about.title")}
+            </button>
+        </div>
+    </header>
+
     <div class="scroll">
         {#if loading}
             <p class="hint">正在读取谱面…</p>
@@ -326,8 +338,6 @@
             onclick={startImport}
             disabled={busy !== null || importDialog}
         >{_("chartIndex.nav.import")}</button>
-        <button class="action" onclick={() => navigate("/settings")}>{_("chartIndex.nav.settings")}</button>
-        <button class="action" onclick={() => navigate("/about")}>{_("about.title")}</button>
     </div>
 
     {#if busy}
@@ -472,8 +482,44 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    padding: 0 0 env(safe-area-inset-bottom);
     position: relative;
+}
+
+.topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.app-title {
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.top-actions {
+    flex: none;
+    display: flex;
+    gap: 8px;
+}
+
+.top-button {
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
 }
 
 .scroll {
