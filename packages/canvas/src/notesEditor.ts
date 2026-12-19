@@ -1014,9 +1014,6 @@ export class NotesEditor extends EventTarget {
             startTime: note.startTime,
         };
         const deltaX = this.pointedPositionX - base.positionX;
-
-        // 选尾时单拖以尾为锚；多选时整组仍以抓到的尾为锚一起平移
-        const tailOnly = this.selectingTail && !group;
         const anchorTime = this.selectingTail ? note.endTime : base.startTime;
         const deltaBeats = timeT
             ? TC.toBeats(timeT) - TC.toBeats(anchorTime)
@@ -1026,14 +1023,30 @@ export class NotesEditor extends EventTarget {
 
         const ghost = new Map<Note, NoteGhost>();
 
-        if (tailOnly) {
-            // 单拖尾巴：整条不动，只改结束时刻
-            ghost.set(note, {
-                type: note.type,
-                time: note.startTime,
-                endTime: timeT ?? note.endTime,
-                positionX: base.positionX,
-            });
+        if (this.selectingTail) {
+            const entries =
+                group ?? new Map<Note, DragOrigin>([[note, base]]);
+
+            for (const [target, start] of entries) {
+                const isHold = target.type === NoteType.hold;
+
+                if (isHold) {
+                    // 拖尾只动尾：头、X 都不动
+                    ghost.set(target, {
+                        type: target.type,
+                        time: start.startTime,
+                        endTime: shiftTime(target.endTime, deltaBeats),
+                        positionX: start.positionX,
+                    });
+                } else {
+                    // 普通音符没有单独的尾，作为整体跟同一时间偏移走的只有时间
+                    ghost.set(target, {
+                        type: target.type,
+                        time: shiftTime(start.startTime, deltaBeats),
+                        positionX: start.positionX,
+                    });
+                }
+            }
         } else {
             const entries =
                 group ?? new Map<Note, DragOrigin>([[note, base]]);
@@ -1042,21 +1055,11 @@ export class NotesEditor extends EventTarget {
                 const isHold = target.type === NoteType.hold;
                 const startTime = shiftTime(start.startTime, deltaBeats);
 
-                /*
-                 * hold 的尾（endTime）：
-                 * - 拖动头：无论单选还是多选，都只动头，尾保持不动
-                 * - 拖动尾（多选整组平移）：尾跟整组一起动
-                 */
-                const endTime = isHold
-                    ? group && this.selectingTail
-                        ? shiftTime(target.endTime, deltaBeats)
-                        : target.endTime
-                    : undefined;
-
+                // 拖头只动头：无论单选还是多选，Hold 的尾都保持不动
                 ghost.set(target, {
                     type: target.type,
                     time: startTime,
-                    ...(endTime ? { endTime } : {}),
+                    ...(isHold ? { endTime: target.endTime } : {}),
                     positionX: start.positionX + deltaX,
                 });
             }
