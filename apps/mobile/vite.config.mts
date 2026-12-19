@@ -224,6 +224,17 @@ export default defineConfig(() => ({
         // 桌面端占 1420，移动端让开
         port: 1422,
         strictPort: true,
-        host: true
+        host: true,
+        watch: {
+            /*
+             * 文件写入不是原子的：agent/编辑器保存 `.grain` 时会先截断再写。
+             * 等文件大小稳定后再触发变更，避免监听在中途读到空内容并把
+             * 空编译结果缓存住（之后 F5 一直 304 都是空的）。
+             */
+            awaitWriteFinish: {
+                stabilityThreshold: 120,
+                pollInterval: 30
+            }
+        }
     }
 }));

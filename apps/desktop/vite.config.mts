@@ -683,7 +683,16 @@ export default defineConfig(({ mode }) => {
             hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
             watch: {
                 // 3. tell Vite to ignore watching `src-tauri`
-                ignored: ['**/src-tauri/**']
+                ignored: ['**/src-tauri/**'],
+                /*
+                 * 文件写入不是原子的：agent/编辑器保存 `.grain` 时会先截断再写。
+                 * 等文件大小稳定后再触发变更，避免监听在中途读到空内容并把
+                 * 空编译结果缓存住（之后 F5 一直 304 都是空的）。
+                 */
+                awaitWriteFinish: {
+                    stabilityThreshold: 120,
+                    pollInterval: 30
+                }
             }
         },
         define: {
