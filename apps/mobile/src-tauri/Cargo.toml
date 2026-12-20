@@ -1,6 +1,6 @@
 [package]
 name = "kipphi-mobile"
-version = "2.2.0"
+version = "3.0.0-beta.1"
 description = "Kipphi Apparatus - mobile (portrait)"
 authors = ["TeamZincs"]
 edition = "2021"
