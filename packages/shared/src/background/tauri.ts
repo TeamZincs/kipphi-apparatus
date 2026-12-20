@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, dirname, join } from "@tauri-apps/api/path";
 import { exists, readDir, readTextFile, mkdir, readFile, writeFile, rename, remove, writeTextFile } from "@tauri-apps/plugin-fs";
-import { openPath as topenPath } from "@tauri-apps/plugin-opener";
 
 import YAML from "yaml";
 
@@ -56,23 +55,77 @@ let TRASH_DIR: string;
 let RESPACK_DIR: string;
 let DOWNLOAD_DIR: string;
 
+/** 当前谱面根目录：优先读取 Rust 保存的自定义路径，失败则回退默认目录 */
+async function resolveChartRoot(appData: string): Promise<string> {
+    try {
+        const root = await invoke<string>("chart_root_get");
+
+        if (root) return root;
+    } catch (error) {
+        console.warn("[fs] 读取谱面目录失败，使用默认目录", error);
+    }
+
+    return await join(appData, "charts");
+}
+
 /**
  * 查询应用数据目录、谱面目录和谱面回收站目录。
  * @returns 
  */
 export async function queryMeta() {
-    if (typeof APP_DATA_DIR === "string") {
-         return { APP_DATA_DIR, CHART_DIR, TRASH_DIR };
-    } else {
+    if (typeof APP_DATA_DIR !== "string") {
         APP_DATA_DIR = await appDataDir();
-        CHART_DIR = await join(APP_DATA_DIR, "charts");
         TRASH_DIR = await join(APP_DATA_DIR, "trash");
         RESPACK_DIR = await join(APP_DATA_DIR, "respack");
         DOWNLOAD_DIR = await join(APP_DATA_DIR, "downloads");
     }
+
+    if (typeof CHART_DIR !== "string") {
+        CHART_DIR = await resolveChartRoot(APP_DATA_DIR);
+    }
+
     return {
         APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR
     }
+}
+
+/** 让谱面根目录、列表缓存和 textures 扁平化缓存失效 */
+function resetChartRootCache(): void {
+    CHART_DIR = undefined;
+    chartsCache = null;
+    flattenedCharts.clear();
+}
+
+/** 当前谱面根目录 */
+export async function getChartRoot(): Promise<string> {
+    return (await queryMeta()).CHART_DIR;
+}
+
+/** 选择自定义谱面根目录；用户取消时返回 null */
+export async function pickChartRoot(): Promise<string | null> {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const selected = await open({ directory: true, multiple: false });
+
+    if (typeof selected === "string") return selected;
+    if (Array.isArray(selected)) return selected[0] ?? null;
+
+    return null;
+}
+
+/** 设置自定义谱面根目录（Rust 侧负责持久化并扩展 fs scope） */
+export async function setChartRoot(path: string): Promise<string> {
+    const root = await invoke<string>("chart_root_set", { path });
+    resetChartRootCache();
+    CHART_DIR = root;
+    return root;
+}
+
+/** 恢复默认谱面根目录 */
+export async function resetChartRoot(): Promise<string> {
+    const root = await invoke<string>("chart_root_reset");
+    resetChartRootCache();
+    CHART_DIR = root;
+    return root;
 }
 
 /**
@@ -254,8 +307,11 @@ export async function queryCharts(
     const charts = await readDir(CHART_DIR);
     const chartInfos: ChartInfo[] = [];
     for (const chart of charts) {
-        if (chart.isDirectory) {
-            const name = chart.name;
+        if (!chart.isDirectory) continue;
+
+        const name = chart.name;
+
+        try {
             const metadata = await readTextFile(`${CHART_DIR}/${name}/metadata.json`);
             const history = await queryChartHistory(name);
             const metadataJson = JSON.parse(metadata) as ChartMetadata;
@@ -271,6 +327,9 @@ export async function queryCharts(
                 type: metadataJson.type,
                 lastModified: history?.[history.length - 1]?.time ?? 0
             });
+        } catch (error) {
+            // 自定义谱面根目录里可能有普通文件夹（或缺少 metadata 的目录），跳过即可
+            console.warn(`[charts] 跳过无法识别的目录: ${name}`, error);
         }
     }
     chartInfos.sort((a, b) => b.lastModified - a.lastModified);
@@ -528,6 +587,23 @@ export function parseRawInfoTxt(raw: Uint8Array | ArrayBuffer) {
 }
 
 
+async function copyDirectory(src: string, dest: string): Promise<void> {
+    await mkdir(dest, { recursive: true });
+
+    const entries = await readDir(src);
+
+    for (const entry of entries) {
+        const from = `${src}/${entry.name}`;
+        const to = `${dest}/${entry.name}`;
+
+        if (entry.isDirectory) {
+            await copyDirectory(from, to);
+        } else if (entry.isFile) {
+            await writeFile(to, await readFile(from));
+        }
+    }
+}
+
 /**
  * 将一张谱面移入回收站。
  * @param identifier 
@@ -536,10 +612,25 @@ export async function disposeChart(identifier: string) {
     const CHART_DIRECTORY = CHART_DIR || (await queryMeta()).CHART_DIR;
     const TRASH_DIRECTORY = TRASH_DIR || (await queryMeta()).TRASH_DIR;
     if (!await exists(TRASH_DIRECTORY)) {
-        await mkdir(TRASH_DIRECTORY);
+        await mkdir(TRASH_DIRECTORY, { recursive: true });
     }
     const chartPath = await join(CHART_DIRECTORY, identifier);
-    await rename(chartPath, await join(TRASH_DIRECTORY, identifier));
+    const trashPath = await join(TRASH_DIRECTORY, identifier);
+
+    try {
+        await rename(chartPath, trashPath);
+    } catch (error) {
+        /*
+         * 自定义谱面根目录可能和 appdata 不在同一个分区，rename 会报跨卷错误。
+         * 退回到递归复制再删除源目录。
+         */
+        try {
+            await copyDirectory(chartPath, trashPath);
+            await remove(chartPath, { recursive: true });
+        } catch {
+            throw error;
+        }
+    }
 }
 
 export async function getTextures(identifier: string): Promise<string[]> {
@@ -728,7 +819,7 @@ export async function downloadFile(filename: string, file: Uint8Array, opens: bo
         await mkdir(downloadDirectory);
     }
     await writeFile(await join(downloadDirectory, filename), file);
-    if (opens) topenPath(downloadDirectory);
+    if (opens) openPath(downloadDirectory);
 }
 
 // ============== 谱面创建/导入函数 ==============
@@ -946,5 +1037,7 @@ export async function loadChartImage<RT extends _ReturnType = _ReturnType.blob>(
 }
 
 export function openPath(path: string, openWith?: string) {
-    topenPath(path, openWith);
+    void invoke("open_path", { path, with: openWith ?? null }).catch((error) => {
+        console.warn("[open_path] 打开路径失败", error);
+    });
 }

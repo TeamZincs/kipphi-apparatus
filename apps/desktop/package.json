@@ -92,14 +92,15 @@
     "license": "MIT",
     "dependencies": {
         "@graints/runtime": "link:@graints/runtime",
+        "@kpa/canvas": "workspace:*",
         "@kpa/shared": "workspace:*",
         "@tauri-apps/api": "^2.12.4",
+        "@tauri-apps/plugin-dialog": "^2.9.0",
         "@tauri-apps/plugin-fs": "^2.7.1",
         "@tauri-apps/plugin-opener": "^2.7.2",
         "electron-updater": "^6.8.3",
         "jszip": "^3.10.1",
         "kipphi": "link:kipphi",
-        "@kpa/canvas": "workspace:*",
         "kipphi-player": "link:kipphi-player",
         "mime": "^4.1.0",
         "yaml": "^2.8.2"

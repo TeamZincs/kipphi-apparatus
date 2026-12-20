@@ -6,6 +6,7 @@
   "permissions": [
     "core:default",
     "mcp-bridge:default",
+    "dialog:allow-open",
     "fs:allow-exists",
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",

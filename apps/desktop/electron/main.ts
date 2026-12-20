@@ -4,7 +4,7 @@ import * as fs from "fs/promises";
 import YAML from "yaml";
 import JSZip from "jszip";
 import { autoUpdater } from "electron-updater";
-import { existsSync } from "fs";
+import { existsSync, readFileSync, writeFileSync, rmSync } from "fs";
 import { spawn, spawnSync } from "node:child_process";
 
 let mainWindow = null;
@@ -158,14 +158,51 @@ let TRASH_DIR: string;
 let RESPACK_DIR: string;
 let DOWNLOAD_DIR: string;
 
+let customChartRoot: string | null = null;
+let chartRootLoaded = false;
+
+function chartRootConfigPath(): string {
+    return path.join(app.getPath("userData"), "chart-root.json");
+}
+
+function loadChartRootConfig(): void {
+    if (chartRootLoaded) return;
+    chartRootLoaded = true;
+
+    try {
+        const raw = JSON.parse(readFileSync(chartRootConfigPath(), "utf-8"));
+        if (typeof raw.chartRoot === "string" && raw.chartRoot.trim() && existsSync(raw.chartRoot)) {
+            customChartRoot = raw.chartRoot;
+        }
+    } catch {
+        // 没有配置或配置损坏时使用默认目录
+    }
+}
+
+function saveChartRootConfig(root: string | null): void {
+    const file = chartRootConfigPath();
+
+    try {
+        if (root) {
+            writeFileSync(file, JSON.stringify({ chartRoot: root }, null, 2), "utf-8");
+        } else {
+            rmSync(file, { force: true });
+        }
+    } catch (error) {
+        console.error("[chart-root] 保存谱面目录配置失败:", error);
+    }
+}
+
 function getAppDataDir() {
     if (!APP_DATA_DIR) {
         APP_DATA_DIR = path.join(app.getPath("userData"));
-        CHART_DIR = path.join(APP_DATA_DIR, "charts");
         TRASH_DIR = path.join(APP_DATA_DIR, "trash");
         RESPACK_DIR = path.join(APP_DATA_DIR, "respack");
         DOWNLOAD_DIR = path.join(APP_DATA_DIR, "downloads");
     }
+
+    loadChartRootConfig();
+    CHART_DIR = customChartRoot || path.join(APP_DATA_DIR, "charts");
     return { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR };
 }
 
@@ -302,6 +339,43 @@ async function ensureTexturesFlattened(chartId: string): Promise<void> {
 ipcMain.handle("fs:queryMeta", async () => {
     const { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR } = getAppDataDir();
     return { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR };
+});
+
+// 谱面保存根目录
+ipcMain.handle("fs:chartRootGet", async () => {
+    return getAppDataDir().CHART_DIR;
+});
+
+ipcMain.handle("fs:chartRootSet", async (_, requestedPath) => {
+    const target = path.resolve(String(requestedPath ?? ""));
+    await ensureDir(target);
+    const stat = await fs.stat(target);
+
+    if (!stat.isDirectory()) {
+        throw new Error("选择的路径不是目录");
+    }
+
+    customChartRoot = target;
+    saveChartRootConfig(target);
+    CHART_DIR = target;
+    flattenedCharts.clear();
+    return target;
+});
+
+ipcMain.handle("fs:chartRootReset", async () => {
+    customChartRoot = null;
+    saveChartRootConfig(null);
+    const { CHART_DIR: defaultRoot } = getAppDataDir();
+    await ensureDir(defaultRoot);
+    flattenedCharts.clear();
+    return defaultRoot;
+});
+
+ipcMain.handle("fs:pickChartRoot", async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ["openDirectory", "createDirectory"],
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
 });
 
 // 查询谱面列表
@@ -505,8 +579,21 @@ ipcMain.handle("fs:saveAFileToChart", async (_, identifier, filename, data) => {
 // 移入回收站
 ipcMain.handle("fs:disposeChart", async (_, identifier) => {
     const { CHART_DIR, TRASH_DIR } = getAppDataDir();
+    const source = path.join(CHART_DIR, identifier);
+    const target = path.join(TRASH_DIR, identifier);
     await ensureDir(TRASH_DIR);
-    await fs.rename(path.join(CHART_DIR, identifier), path.join(TRASH_DIR, identifier));
+
+    try {
+        await fs.rename(source, target);
+    } catch (error) {
+        // 自定义谱面目录可能位于另一个磁盘，跨卷 rename 失败时退回复制后删除
+        try {
+            await fs.cp(source, target, { recursive: true });
+            await fs.rm(source, { recursive: true, force: true });
+        } catch {
+            throw error;
+        }
+    }
 });
 
 // 获取纹理列表

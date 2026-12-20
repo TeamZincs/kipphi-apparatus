@@ -86,6 +86,28 @@ export async function queryMeta(): ReturnType<typeof import("./background-tauri.
     return metaPromise;
 }
 
+export async function getChartRoot(): Promise<string> {
+    return ipcCall<string>("chartRootGet");
+}
+
+export async function pickChartRoot(): Promise<string | null> {
+    return ipcCall<string | null>("pickChartRoot");
+}
+
+export async function setChartRoot(targetPath: string): Promise<string> {
+    const root = await ipcCall<string>("chartRootSet", targetPath);
+    metaPromise = null;
+    chartsCache = null;
+    return root;
+}
+
+export async function resetChartRoot(): Promise<string> {
+    const root = await ipcCall<string>("chartRootReset");
+    metaPromise = null;
+    chartsCache = null;
+    return root;
+}
+
 export async function getPathOfChart(chartIdentifier: string) {
     const { CHART_DIR } = await queryMeta();
     return `${CHART_DIR}/${chartIdentifier}`;

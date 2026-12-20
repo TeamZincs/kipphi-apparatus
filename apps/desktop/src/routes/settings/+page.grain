@@ -10,7 +10,11 @@
     import { _, localeLangNames, locale } from "#/i18n";
     import { notify } from "#/notify";
     import {
+        pickChartRoot,
+        queryMeta,
         queryRespackList,
+        resetChartRoot,
+        setChartRoot,
         uploadRespack,
         type RespackEntry,
     } from "#/background";
@@ -23,6 +27,45 @@
     let respackList = $state<RespackEntry[]>([]);
     let pickedFile = $state<File | null>(null);
     let respackInput: HTMLInputElement;
+    let chartRoot = $state("");
+    let chartRootBusy = $state(false);
+
+    async function chooseChartRoot(): Promise<void> {
+        if (chartRootBusy) return;
+
+        if (!confirm(_("settings.chartPathPickConfirm"))) return;
+
+        chartRootBusy = true;
+
+        try {
+            const selected = await pickChartRoot();
+
+            if (!selected) return;
+
+            chartRoot = await setChartRoot(selected);
+            notify(_("settings.chartPathChanged"), "info");
+        } catch (error) {
+            notify(error instanceof Error ? error.message : String(error), "error");
+        } finally {
+            chartRootBusy = false;
+        }
+    }
+
+    async function restoreDefaultChartRoot(): Promise<void> {
+        if (chartRootBusy) return;
+        if (!confirm(_("settings.chartPathResetConfirm"))) return;
+
+        chartRootBusy = true;
+
+        try {
+            chartRoot = await resetChartRoot();
+            notify(_("settings.chartPathResetDone"), "info");
+        } catch (error) {
+            notify(error instanceof Error ? error.message : String(error), "error");
+        } finally {
+            chartRootBusy = false;
+        }
+    }
 
     /** 画布高度的常用档位（输入框里可以填任意值） */
     const HEIGHT_PRESETS: [number, string][] = [
@@ -67,6 +110,7 @@
 <script onmount>
     void (async () => {
         respackList = await queryRespackList();
+        chartRoot = (await queryMeta()).CHART_DIR;
     })();
 
 </script>
@@ -166,6 +210,25 @@
                 />
             </div>
             <HoldKeyModeSetting></HoldKeyModeSetting>
+        </section>
+
+        <section>
+            <h2>{_("settings.groupStorage")}</h2>
+            <div class="row chart-path-row">
+                <span>
+                    {_("settings.chartPath")}
+                    <Tooltip>{_("settings.chartPathHint")}</Tooltip>
+                </span>
+                <span class="chart-path">{chartRoot || "…"}</span>
+            </div>
+            <div class="actions">
+                <Button variant="plain" disabled={chartRootBusy} onclick={() => void chooseChartRoot()}>
+                    {_("settings.chartPathPick")}
+                </Button>
+                <Button variant="plain" disabled={chartRootBusy} onclick={() => void restoreDefaultChartRoot()}>
+                    {_("settings.chartPathReset")}
+                </Button>
+            </div>
         </section>
 
         <section>
@@ -355,6 +418,21 @@ h2 {
     display: flex;
     align-items: center;
     gap: 6px;
+}
+
+.chart-path-row {
+    grid-template-columns: 1fr minmax(0, 460px);
+    align-items: start;
+}
+
+.row > .chart-path {
+    display: block;
+    padding: 12px 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-faint);
+    text-align: right;
+    overflow-wrap: anywhere;
 }
 
 select.field {

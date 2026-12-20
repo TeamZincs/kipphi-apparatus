@@ -66,6 +66,10 @@ export const saveChartProject = impl.saveChartProject;
 export const checkChartDirExists = impl.checkChartDirExists;
 export const loadChartImage = impl.loadChartImage;
 export const openPath = impl.openPath;
+export const getChartRoot = impl.getChartRoot;
+export const pickChartRoot = impl.pickChartRoot;
+export const setChartRoot = impl.setChartRoot;
+export const resetChartRoot = impl.resetChartRoot;
 
 export async function fetchVideo(chartId: string, name: string) {
     /*

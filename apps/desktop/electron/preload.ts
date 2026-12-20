@@ -5,6 +5,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     // 文件系统操作
     fs: {
         queryMeta: () => ipcRenderer.invoke("fs:queryMeta"),
+        chartRootGet: () => ipcRenderer.invoke("fs:chartRootGet"),
+        chartRootSet: (targetPath) => ipcRenderer.invoke("fs:chartRootSet", targetPath),
+        chartRootReset: () => ipcRenderer.invoke("fs:chartRootReset"),
+        pickChartRoot: () => ipcRenderer.invoke("fs:pickChartRoot"),
         queryCharts: () => ipcRenderer.invoke("fs:queryCharts"),
         queryChartMeta: (chartId) => ipcRenderer.invoke("fs:queryChartMeta", chartId),
         queryChartHistory: (chartId) => ipcRenderer.invoke("fs:queryChartHistory", chartId),
@@ -83,6 +87,10 @@ declare global {
         electronAPI: {
             fs: {
                 queryMeta: () => Promise<any>;
+                chartRootGet: () => Promise<string>;
+                chartRootSet: (targetPath: string) => Promise<string>;
+                chartRootReset: () => Promise<string>;
+                pickChartRoot: () => Promise<string | null>;
                 queryCharts: () => Promise<any[]>;
                 queryChartMeta: (chartId: string) => Promise<any>;
                 queryChartHistory: (chartId: string) => Promise<any[]>;

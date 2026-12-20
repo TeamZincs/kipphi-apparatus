@@ -23,6 +23,15 @@ export interface I18nMapping {
 "settings.groupEditor": never;
 "settings.groupCanvas": never;
 "settings.groupVideo": never;
+"settings.groupStorage": never;
+"settings.chartPath": never;
+"settings.chartPathHint": never;
+"settings.chartPathPick": never;
+"settings.chartPathReset": never;
+"settings.chartPathChanged": never;
+"settings.chartPathResetDone": never;
+"settings.chartPathPickConfirm": never;
+"settings.chartPathResetConfirm": never;
 "settings.videoBufferSize": never;
 "settings.videoBufferSizeHint": never;
 "settings.videoLookahead": never;

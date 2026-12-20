@@ -16,6 +16,15 @@ chartIndex:
   subscribe: "Please bookmark our website: https://pgrfm.miraheze.org/!"
 settings:
   groupVideo: Video
+  groupStorage: Chart Storage
+  chartPath: Save Location
+  chartPathHint: Custom chart root directory. After switching, only charts in the new directory are listed; charts in the old directory are not migrated automatically.
+  chartPathPick: Choose Folder
+  chartPathReset: Reset to Default
+  chartPathChanged: Chart save location updated.
+  chartPathResetDone: Restored the default chart save location.
+  chartPathPickConfirm: After switching, only charts in the new directory are listed; charts in the old directory are not migrated automatically. Continue?
+  chartPathResetConfirm: Restore the default chart save location?
   videoBufferSize: Decode queue depth
   videoBufferSizeHint: Encoded chunks allowed to queue. Too small starves the decoder; too large only grows the chunk queue, not output textures.
   videoLookahead: Decode lookahead

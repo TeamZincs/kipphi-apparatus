@@ -5,6 +5,8 @@ use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 
 use tauri::Manager;
+use tauri_plugin_fs::FsExt;
+use tauri_plugin_opener::OpenerExt;
 
 /// EBML 容器头（WebM / MKV）
 const EBML_MAGIC: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
@@ -278,6 +280,132 @@ fn video_mask_path(app: tauri::AppHandle, chart_dir: String, name: String) -> Op
     None
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct ChartRootConfig {
+    #[serde(rename = "chartRoot")]
+    chart_root: Option<String>,
+}
+
+fn default_chart_root(app: &tauri::AppHandle) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join("charts"))
+        .unwrap_or_else(|_| PathBuf::from("charts"))
+}
+
+fn chart_root_config_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("chart-root.json"))
+}
+
+fn read_custom_chart_root(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let file = chart_root_config_file(app)?;
+    let content = std::fs::read_to_string(file).ok()?;
+    let config: ChartRootConfig = serde_json::from_str(&content).ok()?;
+    let raw = config.chart_root?.trim().to_string();
+
+    if raw.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(raw))
+    }
+}
+
+fn write_custom_chart_root(app: &tauri::AppHandle, root: Option<&Path>) -> Result<(), String> {
+    let file = chart_root_config_file(app)
+        .ok_or_else(|| "无法获取应用配置目录".to_string())?;
+    let dir = file
+        .parent()
+        .ok_or_else(|| "无法获取应用配置目录".to_string())?;
+
+    std::fs::create_dir_all(dir).map_err(|e| format!("无法创建配置目录: {e}"))?;
+
+    match root {
+        Some(path) => {
+            let config = ChartRootConfig {
+                chart_root: Some(path.to_string_lossy().to_string()),
+            };
+            let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+
+            std::fs::write(&file, json).map_err(|e| format!("无法写入配置: {e}"))
+        }
+        None => {
+            if file.exists() {
+                std::fs::remove_file(&file).map_err(|e| format!("无法删除配置: {e}"))?;
+            }
+
+            Ok(())
+        }
+    }
+}
+
+fn allow_chart_root(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
+    app.fs_scope()
+        .allow_directory(root, true)
+        .map_err(|e| format!("无法授权谱面目录访问: {e}"))
+}
+
+/// 当前谱面根目录：用户配置的自定义目录存在则用它，否则回退到默认目录。
+#[tauri::command]
+fn chart_root_get(app: tauri::AppHandle) -> String {
+    if let Some(custom) = read_custom_chart_root(&app) {
+        if custom.is_dir() {
+            return custom.to_string_lossy().to_string();
+        }
+    }
+
+    default_chart_root(&app).to_string_lossy().to_string()
+}
+
+/// 设置自定义谱面根目录，同时扩展运行时 fs scope 并持久化。
+#[tauri::command]
+fn chart_root_set(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let trimmed = path.trim();
+
+    if trimmed.is_empty() {
+        return Err("谱面保存路径不能为空".to_string());
+    }
+
+    let raw = PathBuf::from(trimmed);
+
+    if !raw.exists() {
+        std::fs::create_dir_all(&raw).map_err(|e| format!("无法创建目录: {e}"))?;
+    }
+
+    if !raw.is_dir() {
+        return Err("选择的路径不是目录".to_string());
+    }
+
+    let canonical = std::fs::canonicalize(&raw).map_err(|e| format!("无法解析目录: {e}"))?;
+
+    allow_chart_root(&app, &canonical)?;
+    write_custom_chart_root(&app, Some(&canonical))?;
+
+    Ok(canonical.to_string_lossy().to_string())
+}
+
+/// 恢复默认谱面根目录。
+#[tauri::command]
+fn chart_root_reset(app: tauri::AppHandle) -> Result<String, String> {
+    write_custom_chart_root(&app, None)?;
+
+    let default_root = default_chart_root(&app);
+    let _ = std::fs::create_dir_all(&default_root);
+    let _ = allow_chart_root(&app, &default_root);
+
+    Ok(default_root.to_string_lossy().to_string())
+}
+
+/// 绕过 opener 的静态路径白名单，供自定义谱面目录的「打开文件夹」使用。
+#[tauri::command]
+fn open_path(app: tauri::AppHandle, path: String, with: Option<String>) -> Result<(), String> {
+    app.opener()
+        .open_path(path, with)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
@@ -303,7 +431,29 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![video_mask_path])
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let handle = app.handle();
+
+            if let Ok(data_dir) = handle.path().app_data_dir() {
+                let _ = std::fs::create_dir_all(data_dir.join("charts"));
+            }
+
+            if let Some(custom) = read_custom_chart_root(handle) {
+                if custom.is_dir() {
+                    let _ = allow_chart_root(handle, &custom);
+                }
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            video_mask_path,
+            chart_root_get,
+            chart_root_set,
+            chart_root_reset,
+            open_path
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
