@@ -82,11 +82,28 @@ cd apps/mobile && bun x tauri android init && bun x tauri android build --apk --
 
 ### 2.3 CI 密钥与权限
 
-以下仓库的 Actions secrets 需要配置 `NPM_TOKEN`（具备对应包的 npm 发布权限；不要在文档或提交里记录值）：
+npm 发布统一使用 **Trusted Publishing（GitHub OIDC）**，不再需要 `NPM_TOKEN` secret：
 
-- `kipphi`
-- `kipphi-player`
-- `grain`
+- 三个发布仓库（`kipphi`、`kipphi-player`、`grain`）的 publish workflow 已声明 `permissions: id-token: write`，发布前会把 npm 升级到 `>= 11.5.1`；
+- 发布步骤不配置 `NODE_AUTH_TOKEN`，npm 会自动通过 OIDC 鉴权，公开仓库 + 公开包会自动附带 provenance，不需要 `--provenance`。
+
+首次发布前，需要在 npmjs.com 给每个包配置 Trusted Publisher（包页面 → Settings → Trusted publishing → GitHub Actions）：
+
+| npm 包 | Organization / User | Repository | Workflow filename | Allowed actions |
+| --- | --- | --- | --- | --- |
+| `kipphi` | `TeamZincs` | `Kipphi` | `publish.yml` | `npm publish` |
+| `kipphi-player` | `TeamZincs` | `kipphi-player` | `publish.yml` | `npm publish` |
+| `@graints/runtime` | `Zes-MinKey-Young` | `grain` | `publish.yml` | `npm publish` |
+| `@graints/vite-plugin` | `Zes-MinKey-Young` | `grain` | `publish.yml` | `npm publish` |
+| `@graints/create-grain` | `Zes-MinKey-Young` | `grain` | `publish.yml` | `npm publish` |
+
+注意事项：
+
+- Workflow filename 只填文件名（`publish.yml`），必须与 `.github/workflows/` 下的文件名完全一致，区分大小写；
+- Allowed actions 里要勾选允许 `npm publish`（默认只允许 `npm stage publish`）；
+- 新建的 Trusted Publisher 配置必须在 **2 天内完成首次发布**，否则会过期，需要删除后重新创建；
+- 包 `package.json` 的 `repository.url` 必须与 GitHub 仓库一致（`grain` 三个包已补齐）；
+- 配置完成并验证发布成功后，可在 npm 包设置里关闭 token 发布权限并吊销旧的 `NPM_TOKEN`，trusted publishing 不受影响。
 
 `kipphi-apparatus` 的 release workflow 默认只使用自带的 `GITHUB_TOKEN`（workflow 已声明 `permissions: contents: write`）。
 
@@ -158,9 +175,9 @@ bun scripts/release.mjs 3.0.0-beta.1
 
 本地一次性推完所有 tag 后，各仓库 workflow 并行启动，依赖关系由 workflow 内等待步骤保证：
 
-1. `kipphi` publish：校验 tag 与 `package.json` 版本一致 → `bun install` → `bun run types` 并检查 `index.d.ts` 已同步 → `bun test` → 发布 `kipphi`。
-2. `kipphi-player` publish：等待 `kipphi@<dependencies.kipphi>` 在 npm registry 可查 → 发布 `kipphi-player`。
-3. `grain` publish：校验三个包版本一致且与 tag 匹配 → `pnpm packages:build` → 依次发布 `@graints/runtime`、`@graints/vite-plugin`、`@graints/create-grain`。
+1. `kipphi` publish：校验 tag 与 `package.json` 版本一致 → `bun install` → `bun run types` 并检查 `index.d.ts` 已同步 → `bun test` → 通过 Trusted Publishing（OIDC）发布 `kipphi`。
+2. `kipphi-player` publish：等待 `kipphi@<dependencies.kipphi>` 在 npm registry 可查 → 通过 Trusted Publishing 发布 `kipphi-player`。
+3. `grain` publish：校验三个包版本一致且与 tag 匹配 → `pnpm packages:build` → 通过 Trusted Publishing 依次发布 `@graints/runtime`、`@graints/vite-plugin`、`@graints/create-grain`。
 4. `kipphi-apparatus` release：
    - `prepare`：校验 tag 与版本一致，运行 `scripts/wait-npm.mjs` 挂起等待 `.github/release-deps.json` 里的四个包全部可查；
    - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端；
