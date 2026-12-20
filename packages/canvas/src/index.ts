@@ -1,3 +1,4 @@
+import "./polyfillSet"; // side-effect only
 import "./extendImages"; // side-effect only
 
 export { NotesEditor, NotesEditorState, SelectState } from "./notesEditor";

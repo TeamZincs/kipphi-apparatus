@@ -19,6 +19,7 @@ import {
     NNNode,
     NoteNode,
 } from "kipphi";
+import "./polyfillSet";
 import {
     Coordinate,
     drawLine,

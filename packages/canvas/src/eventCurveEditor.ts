@@ -1,3 +1,4 @@
+import "./polyfillSet";
 import {
     Coordinate,
     drawLine,
