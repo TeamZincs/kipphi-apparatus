@@ -2465,16 +2465,29 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
     border-radius: 0;
 }
 
-/* 全屏时铺满整块屏幕（此时宽高比已被切成 16:9） */
+/*
+ * 全屏时容器铺满整块屏幕，画布本身固定 16:9 居中。
+ * 手机横屏长宽比通常大于 16:9，左右多出来的部分露出容器的纯黑底。
+ */
 .player:fullscreen {
     width: 100vw;
     height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .player-canvas {
     width: 100%;
     height: 100%;
     display: block;
+}
+
+.player:fullscreen .player-canvas {
+    width: auto;
+    height: 100%;
+    aspect-ratio: 16 / 9;
+    flex: none;
 }
 
 .placeholder {
