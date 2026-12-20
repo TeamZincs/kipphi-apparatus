@@ -22,7 +22,8 @@
         "build:electron": "cd apps/desktop && bun run build:electron",
         "ele": "cd apps/desktop && bun run ele",
         "test": "bun test",
-        "fix:bom": "bun scripts/fix-bom.ts"
+        "fix:bom": "bun scripts/fix-bom.ts",
+        "release": "bun scripts/release.mjs"
     },
     "license": "MIT",
     "dependencies": {

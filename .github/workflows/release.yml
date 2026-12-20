@@ -1,0 +1,281 @@
+name: release
+
+# 发布 tag 为 app-v<version>（由 scripts/release.mjs 打 tag 并推送）。
+# 也保留 electron 分支的手动/开发构建（生成 draft release）。
+on:
+  push:
+    tags:
+      - 'app-v*'
+    branches:
+      - electron
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kpa-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      is_release: ${{ steps.meta.outputs.is_release }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(bun -e "console.log(require('./package.json').version)")
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            IS_RELEASE=true
+            TAG="$GITHUB_REF_NAME"
+            EXPECTED="app-v$VERSION"
+            if [[ "$TAG" != "$EXPECTED" ]]; then
+              echo "tag $TAG 与 package.json 版本不一致（应为 $EXPECTED）"
+              exit 1
+            fi
+          else
+            IS_RELEASE=false
+            TAG="dev-$(date +%Y%m%d-%H%M%S)"
+          fi
+
+          if [[ "$VERSION" == *-* ]]; then
+            PRE=true
+          else
+            PRE=false
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION tag=$TAG is_release=$IS_RELEASE prerelease=$PRE"
+
+      # KPA 构建依赖 kipphi / kipphi-player / @graints/* 三个仓库先发布到 npm。
+      # 上游 workflow 和这里可能同时被触发，所以挂起等待 registry 可查。
+      - name: Wait for npm dependencies
+        run: bun scripts/wait-npm.mjs
+
+  build-tauri:
+    needs: prepare
+    if: needs.prepare.outputs.is_release == 'true'
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            id: macos-aarch64
+            args: '--target aarch64-apple-darwin'
+          - platform: macos-latest
+            id: macos-x64
+            args: '--target x86_64-apple-darwin'
+          - platform: ubuntu-22.04
+            id: linux-x64
+            args: ''
+          - platform: ubuntu-22.04-arm
+            id: linux-arm64
+            args: ''
+          - platform: windows-latest
+            id: windows-x64
+            args: ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install dependencies (ubuntu only)
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          # 两端共用仓库根的 target 目录（见 .cargo/config.toml）
+          workspaces: 'apps/desktop/src-tauri -> ../../../target'
+
+      - name: Install frontend dependencies
+        run: |
+          bun scripts/prepare-ci-deps.mjs
+          bun install --no-frozen-lockfile
+        env:
+          BUN_CONFIG_REGISTRY: 'https://registry.npmjs.org/'
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      - name: Build Tauri app
+        working-directory: apps/desktop
+        run: bun x tauri build ${{ matrix.args }}
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      - name: Upload bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: kpa-tauri-${{ matrix.id }}
+          if-no-files-found: error
+          path: |
+            target/release/bundle/**/*.exe
+            target/release/bundle/**/*.deb
+            target/release/bundle/**/*.rpm
+            target/release/bundle/**/*.AppImage
+            target/release/bundle/**/*.dmg
+            target/*/release/bundle/**/*.exe
+            target/*/release/bundle/**/*.deb
+            target/*/release/bundle/**/*.rpm
+            target/*/release/bundle/**/*.AppImage
+            target/*/release/bundle/**/*.dmg
+
+  build-electron:
+    needs: prepare
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            id: macos-x64
+            target: mac
+            arch: x64
+          - platform: macos-latest
+            id: macos-arm64
+            target: mac
+            arch: arm64
+          - platform: ubuntu-22.04
+            id: linux-x64
+            target: linux
+            arch: x64
+          - platform: ubuntu-22.04-arm
+            id: linux-arm64
+            target: linux
+            arch: arm64
+          - platform: windows-latest
+            id: windows-x64
+            target: win
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install Linux dependencies
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libnotify-dev libnss3 libxss1 libasound2 libfuse2
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install frontend dependencies
+        run: |
+          bun scripts/prepare-ci-deps.mjs
+          bun install --no-frozen-lockfile
+        env:
+          BUN_CONFIG_REGISTRY: 'https://registry.npmjs.org/'
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      - name: Build Electron
+        run: bun --smol run build:electron
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      - name: Build distributable
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          # electron 被 hoist 到仓库根 node_modules，electron-builder 在包目录里找不到
+          # 版本号；依赖写的是 ^42.1.0，只能显式传 -c.electronVersion。
+          ELECTRON_VERSION=$(bun -e "console.log(require('electron/package.json').version)")
+          bunx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish=never -c.electronVersion="$ELECTRON_VERSION"
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kpa-electron-${{ matrix.id }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+            apps/desktop/release/win-unpacked/resources/app.asar
+
+  create-release:
+    needs: [prepare, build-tauri, build-electron]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-electron.result == 'success' && (needs.build-tauri.result == 'success' || needs.build-tauri.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kpa-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: ${{ needs.prepare.outputs.is_release == 'true' && format('KPA v{0}', needs.prepare.outputs.version) || format('KPA (dev build {0})', needs.prepare.outputs.tag) }}
+          body: ${{ needs.prepare.outputs.is_release == 'true' && '如果你是Windows用户且是小白，直接选下面的.exe文件进行安装。' || '这是从非 release 分支构建的开发版本，可能不稳定。' }}
+          draft: ${{ needs.prepare.outputs.is_release != 'true' }}
+          prerelease: ${{ needs.prepare.outputs.is_release != 'true' || needs.prepare.outputs.prerelease == 'true' }}
+          files: |
+            dist/*.exe
+            dist/*.msi
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.blockmap
+            dist/latest*.yml
+            dist/*.asar
+            dist/**/*.exe
+            dist/**/*.msi
+            dist/**/*.dmg
+            dist/**/*.zip
+            dist/**/*.AppImage
+            dist/**/*.deb
+            dist/**/*.rpm
+            dist/**/*.blockmap
+            dist/**/latest*.yml
+            dist/**/*.asar
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

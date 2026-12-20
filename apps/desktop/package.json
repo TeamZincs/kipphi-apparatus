@@ -16,7 +16,6 @@
         "tauri": "tauri",
         "watchLocales": "bun scripts/type-i18n --watch",
         "locales": "bun scripts/type-i18n",
-        "release": "py scripts/release.py",
         "ele": "bun run build:electron && py scripts/build_local.py",
         "build:tauri": "bun scripts/build-if-needed.mjs"
     },
