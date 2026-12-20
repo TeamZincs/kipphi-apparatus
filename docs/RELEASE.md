@@ -17,7 +17,7 @@ kipphi-apparatus ──▶ GitHub Release（依赖 kipphi / kipphi-player / @gra
 | `kipphi` | npm `kipphi` | `v<version>` | `.github/workflows/publish.yml` | 无 |
 | `kipphi-player` | npm `kipphi-player` | `v<version>` | `.github/workflows/publish.yml` | `kipphi@dependencies.kipphi` |
 | `grain` | npm `@graints/runtime`、`@graints/vite-plugin`、`@graints/create-grain` | `v<version>` | `.github/workflows/publish.yml` | 无 |
-| `kipphi-apparatus` | GitHub Release（Tauri + Electron 安装包） | `app-v<version>` | `.github/workflows/release.yml` | `.github/release-deps.json` 中的全部版本 |
+| `kipphi-apparatus` | GitHub Release（Tauri + Electron 桌面安装包、Android APK） | `app-v<version>` | `.github/workflows/release.yml` | `.github/release-deps.json` 中的全部版本 |
 
 四个仓库的本地入口都是 `bun scripts/release.mjs`。
 
@@ -75,6 +75,9 @@ bun test
 bun run build
 cd apps/mobile && bun run build && bun run typecheck
 cd apps/desktop && bun run build:electron
+
+# 需要验证 Android 构建时（debug 包）
+cd apps/mobile && bun x tauri android init && bun x tauri android build --apk --ci --debug
 ```
 
 ### 2.3 CI 密钥与权限
@@ -85,7 +88,15 @@ cd apps/desktop && bun run build:electron
 - `kipphi-player`
 - `grain`
 
-`kipphi-apparatus` 的 release workflow 只使用自带的 `GITHUB_TOKEN`（workflow 已声明 `permissions: contents: write`），不需要额外密钥。
+`kipphi-apparatus` 的 release workflow 默认只使用自带的 `GITHUB_TOKEN`（workflow 已声明 `permissions: contents: write`）。
+
+如需发布**正式签名**的 Android APK，在 `kipphi-apparatus` 仓库额外配置以下 secrets（缺省时会退回构建 debug 签名 APK，文件名带 `-debug`）：
+
+- `ANDROID_KEY_BASE64`：keystore 文件的 base64 编码
+- `ANDROID_KEY_ALIAS`：key alias
+- `ANDROID_KEY_PASSWORD`：keystore / key 密码
+
+CI 会在 `tauri android init` 之后用 `scripts/android-signing.mjs` 把签名配置注入生成的 `app/build.gradle.kts`，`gen/` 目录本身仍保持被忽略。
 
 ## 3. 发布操作
 
@@ -154,6 +165,7 @@ bun scripts/release.mjs 3.0.0-beta.1
    - `prepare`：校验 tag 与版本一致，运行 `scripts/wait-npm.mjs` 挂起等待 `.github/release-deps.json` 里的四个包全部可查；
    - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端；
    - `build-electron`：5 个平台矩阵构建 Electron 备份版本；
+   - `build-android`：安装 Android SDK 37 / NDK 26.3 / JDK 21，`tauri android init` 后构建 APK（有签名 secrets 时构建 release 签名 APK，否则构建 debug 签名 APK）；
    - `create-release`：收集全部产物创建 GitHub Release，`app-v<version>`；版本号带 `-` 时自动标记为 prerelease。
 
 CI 上的 `bun install` 前会运行 `scripts/prepare-ci-deps.mjs`，把工作区里本地开发用的 `link:` 依赖按 `release-deps.json` 改写成 npm 版本（只改 runner 上的文件，不提交；`@graints/compiler` 仅测试使用，CI 构建时移除）。本地开发继续保留 `link:`，不要手动把 `link:` 改成版本号提交。
@@ -180,7 +192,7 @@ npm view kipphi-player dist-tags
 ```
 
 - 确认四个仓库的 Actions 全部成功。
-- 打开 GitHub Releases 确认 `app-v<version>` 下同时有 Tauri 和 Electron 的 Windows / macOS / Linux 产物；预发布版本应勾选 prerelease。
+- 打开 GitHub Releases 确认 `app-v<version>` 下同时有 Tauri 和 Electron 的 Windows / macOS / Linux 产物，以及 `kipphi-mobile-<version>-android.apk`（或 `-debug.apk`）；预发布版本应勾选 prerelease。
 - 抽查安装包能启动、能打开谱面；需要时用新版本在干净目录跑一次 `bun add` 验证 npm 包可安装。
 
 ## 6. 回滚与注意事项
@@ -189,5 +201,4 @@ npm view kipphi-player dist-tags
 - 已推送的 tag 不要强推重写；需要重发时升版本号。
 - 本次发布链**不包含**：
   - `kpp-render`（`kipphi-player/render` 的 `package.json` 会随版本更新，但 publish workflow 不自动发布它）；
-  - `grain-vscode` 扩展（单独走 VS Code Marketplace 发布）；
-  - Android APK（目前需要本地用 Tauri Android 工具链构建，未接入 CI）。
+  - `grain-vscode` 扩展（单独走 VS Code Marketplace 发布）。

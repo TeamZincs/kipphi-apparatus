@@ -235,9 +235,121 @@ jobs:
             apps/desktop/release/latest*.yml
             apps/desktop/release/win-unpacked/resources/app.asar
 
+  build-android:
+    needs: prepare
+    if: needs.prepare.outputs.is_release == 'true'
+    runs-on: ubuntu-22.04
+    env:
+      ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK" ]]; then
+            echo "找不到 Android SDK（ANDROID_HOME / ANDROID_SDK_ROOT 均未设置）"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "ndk;26.3.11579264"
+
+          echo "NDK_HOME=$SDK/ndk/26.3.11579264" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      - name: install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'apps/mobile/src-tauri -> ../../../target'
+
+      - name: Install frontend dependencies
+        run: |
+          bun scripts/prepare-ci-deps.mjs
+          bun install --no-frozen-lockfile
+        env:
+          BUN_CONFIG_REGISTRY: 'https://registry.npmjs.org/'
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      - name: Initialize Android project
+        working-directory: apps/mobile
+        run: bun x tauri android init --ci --skip-targets-install
+
+      # gen/android 是生成目录，不能提交签名配置；有 keystore secret 时临时注入
+      - name: Setup Android signing
+        if: env.ANDROID_KEY_BASE64 != ''
+        shell: bash
+        run: |
+          cd apps/mobile/src-tauri/gen/android
+          printf 'keyAlias=%s\npassword=%s\nstoreFile=%s\n' \
+            "$ANDROID_KEY_ALIAS" \
+            "$ANDROID_KEY_PASSWORD" \
+            "$RUNNER_TEMP/keystore.jks" > keystore.properties
+          printf '%s' "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          node "$GITHUB_WORKSPACE/scripts/android-signing.mjs" app/build.gradle.kts
+
+      - name: Build Android APK
+        working-directory: apps/mobile
+        shell: bash
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+        run: |
+          if [[ -n "$ANDROID_KEY_BASE64" ]]; then
+            bun x tauri android build --apk --ci
+            SUFFIX=""
+          else
+            echo "未配置 ANDROID_KEY_BASE64，改为构建 debug 签名 APK"
+            bun x tauri android build --apk --ci --debug
+            SUFFIX="-debug"
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/android-artifacts"
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | sort | head -n 1)
+          if [[ -z "$APK" ]]; then
+            echo "没有找到 APK 产物"
+            exit 1
+          fi
+          OUT="$GITHUB_WORKSPACE/android-artifacts/kipphi-mobile-${{ needs.prepare.outputs.version }}-android${SUFFIX}.apk"
+          cp "$APK" "$OUT"
+          ls -lh "$OUT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kpa-android
+          if-no-files-found: error
+          path: android-artifacts/*.apk
+
   create-release:
-    needs: [prepare, build-tauri, build-electron]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-electron.result == 'success' && (needs.build-tauri.result == 'success' || needs.build-tauri.result == 'skipped') }}
+    needs: [prepare, build-tauri, build-electron, build-android]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-electron.result == 'success' && (needs.build-tauri.result == 'success' || needs.build-tauri.result == 'skipped') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -252,7 +364,7 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: ${{ needs.prepare.outputs.is_release == 'true' && format('KPA v{0}', needs.prepare.outputs.version) || format('KPA (dev build {0})', needs.prepare.outputs.tag) }}
-          body: ${{ needs.prepare.outputs.is_release == 'true' && '如果你是Windows用户且是小白，直接选下面的.exe文件进行安装。' || '这是从非 release 分支构建的开发版本，可能不稳定。' }}
+          body: ${{ needs.prepare.outputs.is_release == 'true' && 'Windows 用户直接选下面的 .exe 安装，Android 用户选 .apk 安装。' || '这是从非 release 分支构建的开发版本，可能不稳定。' }}
           draft: ${{ needs.prepare.outputs.is_release != 'true' }}
           prerelease: ${{ needs.prepare.outputs.is_release != 'true' || needs.prepare.outputs.prerelease == 'true' }}
           files: |
@@ -266,6 +378,7 @@ jobs:
             dist/*.blockmap
             dist/latest*.yml
             dist/*.asar
+            dist/*.apk
             dist/**/*.exe
             dist/**/*.msi
             dist/**/*.dmg
@@ -276,6 +389,7 @@ jobs:
             dist/**/*.blockmap
             dist/**/latest*.yml
             dist/**/*.asar
+            dist/**/*.apk
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
