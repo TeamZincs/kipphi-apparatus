@@ -1331,8 +1331,8 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
 
         if (movedBy < DRAG_THRESHOLD) return;
 
-        // 真的开始拖了才暂停
-        if (!pausedByDrag) {
+        // 真的开始拖了才暂停；记下是这次拖动暂停的，松手后好恢复播放
+        if (!pausedByDrag && playing) {
             pause();
             pausedByDrag = true;
         }
@@ -1369,6 +1369,10 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
         seekHint = "";
         timeDelta = 0;
 
+        // 滑动前正在播放的话，松手后接着播
+        const resume = pausedByDrag;
+        pausedByDrag = false;
+
         // 位移没到阈值 → 当点击（单击显隐控制条 / 双击播放暂停）
         if (movedBy < DRAG_THRESHOLD) {
             const now = Date.now();
@@ -1385,6 +1389,11 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
             lastTapAt = now;
 
             return;
+        }
+
+        if (resume && player) {
+            player.play();
+            playing = true;
         }
 
         showControls();
