@@ -469,6 +469,32 @@ export class NotesEditor extends EventTarget {
     // 私有属性我全给写后边了，请翻到最末尾
     // 你问我为啥？我也不知道（
 
+    /** 编辑器的逻辑宽高：按钮、字体和 clippingRect 都使用这个坐标系 */
+    private get logicalWidth(): number {
+        return this.clippingRect[2];
+    }
+
+    private get logicalHeight(): number {
+        return this.clippingRect[3];
+    }
+
+    /**
+     * 位图分辨率 / 逻辑分辨率。
+     *
+     * 页面把 canvas.width 设为逻辑宽 × DPR 后，这里自动得到 DPR；
+     * 没设置时（例如测试环境）为 1，行为与原来一致。
+     */
+    private get pixelRatio(): number {
+        return this.logicalWidth > 0 ? this.canvas.width / this.logicalWidth : 1;
+    }
+
+    /** 把 context 复位到逻辑屏幕坐标系（绘制按钮 / 放大镜等屏幕空间 UI） */
+    private setScreenTransform(): void {
+        const ratio = this.pixelRatio;
+
+        this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+
     constructor(
         public canvas: HTMLCanvasElement,
         public clippingRect: LTWH,
@@ -1859,7 +1885,7 @@ export class NotesEditor extends EventTarget {
         if (!this.context) return;
 
         this.context.save();
-        this.context.setTransform(1, 0, 0, 1, 0, 0);
+        this.setScreenTransform();
         this.buttons.draw(this.context, this.toolbarButtons());
         this.navButtons.draw(this.context, this.navButtonList());
         this.scopeButtons.draw(this.context, this.scopeButtonList());
@@ -1875,7 +1901,7 @@ export class NotesEditor extends EventTarget {
          * 右侧两列：HN/NNList 列表贴右边（外边距 14px，和事件侧边按钮一致），
          * 放大镜列移到列表左侧，两列之间留 6px。
          */
-        const listX = Math.max(14, this.context.canvas.width - 64 - 14);
+        const listX = Math.max(14, this.logicalWidth - 64 - 14);
         const zoomX = Math.max(14, listX - 6 - 40);
 
         this.zoomButtons.setLayout({
@@ -1919,8 +1945,8 @@ export class NotesEditor extends EventTarget {
                 ? (event.touches[0] ?? event.changedTouches[0])
                 : (event as MouseEvent);
 
-        const scaleX = rect.width ? this.canvas.width / rect.width : 1;
-        const scaleY = rect.height ? this.canvas.height / rect.height : 1;
+        const scaleX = rect.width ? this.logicalWidth / rect.width : 1;
+        const scaleY = rect.height ? this.logicalHeight / rect.height : 1;
 
         return {
             x: (source.clientX - rect.left) * scaleX,
@@ -2455,8 +2481,8 @@ export class NotesEditor extends EventTarget {
         this.pointerInsideCanvas =
             point.x >= 0 &&
             point.y >= 0 &&
-            point.x <= this.canvas.width &&
-            point.y <= this.canvas.height;
+            point.x <= this.logicalWidth &&
+            point.y <= this.logicalHeight;
 
         if (!this.pointerInsideCanvas) return;
 
@@ -2734,7 +2760,7 @@ export class NotesEditor extends EventTarget {
         const zoom = this.magnifier.zooming ? this.magnifier.zoom : 1;
         this.positionRatio = (width * zoom) / this.positionSpan;
         this.timeRatio = (height * zoom) / this.timeSpan;
-        this.context.resetTransform();
+        this.setScreenTransform();
         this.context.translate(left + width / 2, top + height - this.padding);
 
         // 记下矩阵用的视野起点，网格会读它（保证和节点同源）
@@ -2818,7 +2844,7 @@ export class NotesEditor extends EventTarget {
         context.restore();
 
         context.fillStyle = this.backgroundColor;
-        context.font = `${scaleFont(30, this.canvas.width)}px Phigros`;
+        context.font = `${scaleFont(30, this.logicalWidth)}px Phigros`;
 
         context.save();
         context.lineWidth = 5;
@@ -2852,7 +2878,7 @@ export class NotesEditor extends EventTarget {
         context.lineWidth = 1;
         context.textAlign = "center";
         // 这里之前沿用标题的 30px 字号，数字会顶出画布上沿；单独用小一号
-        context.font = `${scaleFont(16, this.canvas.width)}px Phigros`;
+        context.font = `${scaleFont(16, this.logicalWidth)}px Phigros`;
 
         for (
             let value = lowerEnd;
@@ -3029,7 +3055,7 @@ export class NotesEditor extends EventTarget {
 
         if (rendersOtherLines) {
             context.save();
-            context.font = `${scaleFont(16, this.canvas.width)}px Phigros`;
+            context.font = `${scaleFont(16, this.logicalWidth)}px Phigros`;
             context.globalAlpha = 0.5;
             const len = group.judgeLines.length;
             for (let i = 0; i < len; i++) {
@@ -3222,7 +3248,7 @@ export class NotesEditor extends EventTarget {
          * 表现就是"根本没显示"。
          */
         context.save();
-        context.setTransform(1, 0, 0, 1, 0, 0);
+        this.setScreenTransform();
 
         this.magnifier.drawInset(context, rect, (inner, scale, anchor) =>
             this.paintMagnified(inner, scale, anchor, rect[2])
@@ -3424,7 +3450,7 @@ export class NotesEditor extends EventTarget {
             // 超出画布范围，写点字作为提醒
             context.save();
             context.fillStyle = "#ddd";
-            context.font = `${scaleFont(50, this.canvas.width)}px phigros`;
+            context.font = `${scaleFont(50, this.logicalWidth)}px phigros`;
             if (tooLeft) {
                 context.fillText("←!!", -OFFSCREEN_HINT_OFFSET, posY);
             } else {

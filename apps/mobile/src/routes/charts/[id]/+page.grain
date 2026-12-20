@@ -753,20 +753,23 @@ import Button from "@kpa/ui/Button.grain";
 
     //#region 画布编辑器
     /**
-     * 画布的**逻辑尺寸按面板实际大小来**（位图 = 显示尺寸，1:1）。
+     * 画布的**逻辑尺寸按面板实际大小来**，CSS 尺寸保持不变；
+     * backing store（canvas.width/height）按 devicePixelRatio 放大，避免高 DPI 手机发糊。
      *
      * 桌面端能用死 600×900，因为它的画布就是按 600×900 显示的；
-     * 手机上如果还按 600×900 建位图再缩小显示，线条和文字会被重采样得发虚。
-     * 编辑器内部只按 `clippingRect` 排版，给多少就按多少算，所以直接给实际尺寸。
+     * 编辑器内部只按逻辑尺寸的 `clippingRect` 排版，绘制时由编辑器自己乘像素比。
      */
     function fitEditorCanvas(canvas: HTMLCanvasElement): [number, number, number, number] {
         const pane = canvas.parentElement;
 
         const width = Math.max(200, Math.floor(pane?.clientWidth || canvas.clientWidth || 360));
         const height = Math.max(240, Math.floor(pane?.clientHeight || canvas.clientHeight || 540));
+        const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
+        const backingWidth = Math.max(1, Math.round(width * ratio));
+        const backingHeight = Math.max(1, Math.round(backingWidth * height / width));
 
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = backingWidth;
+        canvas.height = backingHeight;
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
 

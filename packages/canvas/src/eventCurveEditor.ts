@@ -542,6 +542,25 @@ export class EventSequenceEditors extends EventTarget {
 
     useEasing: Easing = linearEasing;
 
+    /** 编辑器的逻辑宽高：按钮和字体都使用这个坐标系 */
+    private get logicalWidth(): number {
+        return this.clippingRect[2];
+    }
+
+    private get logicalHeight(): number {
+        return this.clippingRect[3];
+    }
+
+    private get pixelRatio(): number {
+        return this.logicalWidth > 0 ? this.canvas.width / this.logicalWidth : 1;
+    }
+
+    private setScreenTransform(context: CanvasRenderingContext2D): void {
+        const ratio = this.pixelRatio;
+
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+
     constructor(
         public canvas: HTMLCanvasElement,
         public clippingRect: LTWH,
@@ -1533,8 +1552,8 @@ export class EventSequenceEditors extends EventTarget {
 
         if (!context) return;
 
-        this.modeButtons.setViewportWidth(this.canvas.width);
-        this.navButtons.setViewportWidth(this.canvas.width);
+        this.modeButtons.setViewportWidth(this.logicalWidth);
+        this.navButtons.setViewportWidth(this.logicalWidth);
 
         // 总览里模式没用（只能选层 / 进序列），把换线那排顶到第一行
         this.modesVisible = this.activatedEditor !== this.general;
@@ -1548,7 +1567,7 @@ export class EventSequenceEditors extends EventTarget {
         });
 
         context.save();
-        context.setTransform(1, 0, 0, 1, 0, 0);
+        this.setScreenTransform(context);
 
         if (this.modesVisible) {
             this.modeButtons.draw(context, this.modeButtonList());
@@ -1571,7 +1590,7 @@ export class EventSequenceEditors extends EventTarget {
          * width - 右边距 - 组宽 - 间隙 - 自身宽（两格 = 86）。
          */
         if (this.nodeSelectionSize() > 0 || this.nodeDragActive()) {
-            const x = context.canvas.width - 14 - 132 - 6 - 86;
+            const x = this.logicalWidth - 14 - 132 - 6 - 86;
 
             this.multiButtons.setLayout({
                 kind: "row",
@@ -1603,8 +1622,8 @@ export class EventSequenceEditors extends EventTarget {
             "touches" in event
                 ? (event.touches[0] ?? event.changedTouches[0])
                 : (event as MouseEvent);
-        const scaleX = rect.width ? this.canvas.width / rect.width : 1;
-        const scaleY = rect.height ? this.canvas.height / rect.height : 1;
+        const scaleX = rect.width ? this.logicalWidth / rect.width : 1;
+        const scaleY = rect.height ? this.logicalHeight / rect.height : 1;
 
         return {
             x: (source.clientX - rect.left) * scaleX,
@@ -2235,7 +2254,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
 
         // 工具栏和局部视图都画在**屏幕坐标**上（子编辑器 draw 里是相机变换）
         context.save();
-        context.setTransform(1, 0, 0, 1, 0, 0);
+        this.setScreenTransform(context);
 
         this.magnifier.drawInset(context, rect, (inner, scale, anchor) =>
             this.paintMagnified(inner, scale, anchor, rect[2])
@@ -2415,6 +2434,29 @@ export abstract class EventSequenceEditorBase extends EventTarget {
 
     active = false;
 
+    /** 编辑器的逻辑宽高：按钮、字体和 clippingRect 都使用这个坐标系 */
+    protected get logicalWidth(): number {
+        return this.clippingRect[2];
+    }
+
+    protected get logicalHeight(): number {
+        return this.clippingRect[3];
+    }
+
+    /**
+     * 位图分辨率 / 逻辑分辨率；页面把 canvas.width 设为逻辑宽 × DPR 后为 DPR。
+     */
+    protected get pixelRatio(): number {
+        return this.logicalWidth > 0 ? this.canvas.width / this.logicalWidth : 1;
+    }
+
+    /** 把 context 复位到逻辑屏幕坐标系 */
+    protected setScreenTransform(context: CanvasRenderingContext2D = this.context): void {
+        const ratio = this.pixelRatio;
+
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+
     constructor(
         public readonly type: EventType | 255,
 
@@ -2447,7 +2489,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         resizeObserver.observe(this.canvas);
 
         this.context = this.canvas.getContext("2d");
-        this.context.font = `${scaleFont(30, this.canvas.width)}px Phigros`;
+        this.context.font = `${scaleFont(30, this.logicalWidth)}px Phigros`;
 
         this.timeSpan = 4;
         this.timeRatio = this.innerHeight / this.timeSpan;
@@ -2503,7 +2545,8 @@ export abstract class EventSequenceEditorBase extends EventTarget {
     initContext() {
         const centerX = this.clippingRect[0] + this.clippingRect[2] / 2;
         const centerY = this.clippingRect[1] + this.clippingRect[3] / 2;
-        this.context.setTransform(1, 0, 0, 1, centerX, centerY);
+        this.setScreenTransform();
+        this.context.translate(centerX, centerY);
         // a c e
         // b d f
         this.context.strokeStyle = this.gridColor;
@@ -2560,16 +2603,16 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         const { context } = this;
 
         context.save();
-        context.setTransform(1, 0, 0, 1, 0, 0);
+        this.setScreenTransform(context);
         context.globalAlpha = 0.16;
         context.fillStyle = this.timeGridColor;
-        context.font = `${scaleFont(26, this.canvas.width)}px phigros`;
+        context.font = `${scaleFont(26, this.logicalWidth)}px phigros`;
         context.textAlign = "center";
         context.textBaseline = "middle";
         context.fillText(
             sequenceName,
-            this.canvas.width / 2,
-            this.canvas.height / 2,
+            this.logicalWidth / 2,
+            this.logicalHeight / 2,
         );
         context.restore();
     }
@@ -2657,7 +2700,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
          */
         const labelFontSize = Math.max(
             9,
-            Math.round(scaleFont(30, this.canvas.width)),
+            Math.round(scaleFont(30, this.logicalWidth)),
         );
 
         // 时间轴一直是 Phigros；`drawBeatLabel` 的默认 system-ui 是音符画布那边的
@@ -2969,7 +3012,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         this.drawCoordination(beats - this.axisOffset);
         context.save();
         context.textAlign = "center";
-        context.font = `${scaleFont(20, this.canvas.width)}px Phigros`;
+        context.font = `${scaleFont(20, this.logicalWidth)}px Phigros`;
         const startBeats = beats - this.timeSpan * (0.5 + this.timeBasis);
         const endBeats = beats + this.timeSpan * (0.5 + this.timeBasis);
 
@@ -3162,7 +3205,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         // 右侧那一列，坐标和左边那列镜像
         context.textAlign = "center";
         context.textBaseline = "top";
-        context.font = `${scaleFont(20, this.canvas.width)}px Phigros`;
+        context.font = `${scaleFont(20, this.logicalWidth)}px Phigros`;
         for (let i = 0; i < size; i++) {
             const path = this.effectLineButtons[i];
             if (!path) continue;
@@ -3337,7 +3380,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         context.save();
         context.textAlign = "right";
         context.textBaseline = "middle";
-        context.font = `${scaleFont(16, this.canvas.width)}px Phigros`;
+        context.font = `${scaleFont(16, this.logicalWidth)}px Phigros`;
         context.fillStyle = this.timeGridColor;
         context.fillText(
             `${this.effectVarPage + 1}/${pages}`,
@@ -3747,7 +3790,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         context.textBaseline = "top";
 
         // 往下让半行：`labelY` 正好压在"事件末尾值"那一行的基线上，两串数字会叠一起
-        const labelDrop = Math.round(scaleFont(20, this.canvas.width) * 0.9);
+        const labelDrop = Math.round(scaleFont(20, this.logicalWidth) * 0.9);
 
         context.fillText(type, offset, labelY + labelDrop);
         if (options.selectable !== false) {
@@ -4490,7 +4533,7 @@ export abstract class EventSequenceEditor<
          */
         const labelFontSize = Math.max(
             9,
-            Math.round(scaleFont(30, this.canvas.width)),
+            Math.round(scaleFont(30, this.logicalWidth)),
         );
 
         // 时间轴一直是 Phigros；`drawBeatLabel` 的默认 system-ui 是音符画布那边的
@@ -4609,7 +4652,7 @@ export abstract class EventSequenceEditor<
                           EventType[this.type],
                       )
                     : messages.NO_TARGET_EASING();
-            const fontSize = scaleFont(24, this.canvas.width);
+            const fontSize = scaleFont(24, this.logicalWidth);
             const lines = text.split("\n");
             const lineHeight = Math.round(fontSize * 1.35);
             // 多行时整体居中：第一行往上抬
@@ -4650,7 +4693,7 @@ export abstract class EventSequenceEditor<
             const group = line.group;
             const parent = this.parentEditorSet;
             context.save();
-            context.font = `${scaleFont(25, this.canvas.width)}px Phigros`;
+            context.font = `${scaleFont(25, this.logicalWidth)}px Phigros`;
             len = group.judgeLines.length;
             for (let i = 0; i < len; i++) {
                 const judgeLine = group.judgeLines[i]!;
@@ -5644,7 +5687,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         const { context, attachableValues } = this;
         context.save();
         context.fillStyle = this.gridColor;
-        context.font = `${scaleFont(16, this.canvas.width)}px phigros`;
+        context.font = `${scaleFont(16, this.logicalWidth)}px phigros`;
 
         context.textAlign = "center";
         context.strokeStyle = this.valueGridColor;
@@ -6260,7 +6303,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             startXY[0],
             startXY[1],
             startXY[0],
-            -this.canvas.height,
+            -this.logicalHeight,
         );
     }
     override draw(beats?: number): void {

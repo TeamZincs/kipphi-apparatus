@@ -840,6 +840,28 @@ window.addEventListener("beforeunload", handleExit);
 
 let initialized = $state(false);
 
+/**
+ * 桌面端画布逻辑尺寸固定为 600×900；
+ * backing store 按显示尺寸 × devicePixelRatio 放大，避免高分屏上拉伸发糊。
+ */
+function fitEditorCanvasResolution(canvas: HTMLCanvasElement): void {
+    const logicalWidth = 600;
+    const logicalHeight = 900;
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    const displayScale =
+        cssWidth > 0 && cssHeight > 0
+            ? Math.max(cssWidth / logicalWidth, cssHeight / logicalHeight)
+            : 1;
+    const ratio = Math.min(2.5, Math.max(1, displayScale * dpr));
+    const backingWidth = Math.max(1, Math.round(logicalWidth * ratio));
+    const backingHeight = Math.max(1, Math.round(backingWidth * logicalHeight / logicalWidth));
+
+    canvas.width = backingWidth;
+    canvas.height = backingHeight;
+}
+
 async function boot() {
 
     player = await Player.create(
@@ -861,6 +883,9 @@ async function boot() {
     player.addEventListener("pause", () => {
         isPlaying = false;
     });
+
+    fitEditorCanvasResolution(notesEditorCanvas);
+    fitEditorCanvasResolution(eventSequenceEditorCanvas);
 
     notesEditor = new NotesEditor(
         notesEditorCanvas,
