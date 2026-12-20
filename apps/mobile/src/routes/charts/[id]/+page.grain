@@ -764,7 +764,11 @@ import Button from "@kpa/ui/Button.grain";
 
         const width = Math.max(200, Math.floor(pane?.clientWidth || canvas.clientWidth || 360));
         const height = Math.max(240, Math.floor(pane?.clientHeight || canvas.clientHeight || 540));
-        const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
+        const dpr = Math.max(window.devicePixelRatio || 1, 1);
+        // 目标分辨率 = 显示尺寸 × 真实 DPR，不再固定封顶 2.5（高 DPR 手机会被放大发糊）。
+        // 只按像素总量做内存保护（约 16M 像素）。
+        const maxRatio = Math.max(1, Math.sqrt(16_000_000 / (width * height)));
+        const ratio = Math.min(dpr, maxRatio);
         const backingWidth = Math.max(1, Math.round(width * ratio));
         const backingHeight = Math.max(1, Math.round(backingWidth * height / width));
 

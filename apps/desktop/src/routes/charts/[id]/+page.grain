@@ -844,22 +844,64 @@ let initialized = $state(false);
  * 桌面端画布逻辑尺寸固定为 600×900；
  * backing store 按显示尺寸 × devicePixelRatio 放大，避免高分屏上拉伸发糊。
  */
-function fitEditorCanvasResolution(canvas: HTMLCanvasElement): void {
+function fitEditorCanvasResolution(canvas: HTMLCanvasElement): boolean {
     const logicalWidth = 600;
     const logicalHeight = 900;
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
-    const cssWidth = canvas.clientWidth;
-    const cssHeight = canvas.clientHeight;
+    const dpr = Math.max(window.devicePixelRatio || 1, 1);
+    let cssWidth = canvas.clientWidth;
+    let cssHeight = canvas.clientHeight;
+
+    /*
+     * 画布可能处于 display:none（例如关闭网格显示），此时 clientWidth/Height 为 0；
+     * 退回到父容器的实际高度，避免用错误的 1x 比例建 backing store。
+     */
+    if (!cssWidth || !cssHeight) {
+        const parentHeight = canvas.parentElement?.clientHeight ?? 0;
+
+        if (parentHeight > 0) {
+            cssHeight = parentHeight;
+            cssWidth = parentHeight * (logicalWidth / logicalHeight);
+        }
+    }
+
     const displayScale =
         cssWidth > 0 && cssHeight > 0
             ? Math.max(cssWidth / logicalWidth, cssHeight / logicalHeight)
             : 1;
-    const ratio = Math.min(2.5, Math.max(1, displayScale * dpr));
+    // 按“显示尺寸 × 真实 DPR”精确铺满物理像素，不做 2.5x 固定封顶；
+    // 仅按像素总量限制（约 10M 像素 / 画布）。
+    const maxRatio = Math.sqrt(10_000_000 / (logicalWidth * logicalHeight));
+    const ratio = Math.min(maxRatio, Math.max(1, displayScale * dpr));
     const backingWidth = Math.max(1, Math.round(logicalWidth * ratio));
     const backingHeight = Math.max(1, Math.round(backingWidth * logicalHeight / logicalWidth));
 
+    if (canvas.width === backingWidth && canvas.height === backingHeight) return false;
+
     canvas.width = backingWidth;
     canvas.height = backingHeight;
+    return true;
+}
+
+let editorCanvasResizeFrame = 0;
+
+/** 窗口尺寸 / DPR 变化后重算 backing store，变化时触发重绘（画布尺寸重置会清空位图） */
+function scheduleEditorCanvasRefit(): void {
+    if (editorCanvasResizeFrame) return;
+
+    editorCanvasResizeFrame = requestAnimationFrame(() => {
+        editorCanvasResizeFrame = 0;
+
+        if (!notesEditorCanvas || !eventSequenceEditorCanvas) return;
+
+        const notesChanged = fitEditorCanvasResolution(notesEditorCanvas);
+        const eventsChanged = fitEditorCanvasResolution(eventSequenceEditorCanvas);
+
+        if (!notesChanged && !eventsChanged) return;
+        if (!player || !notesEditor || !eventSequenceEditors) return;
+
+        notesEditor.draw(player.renderingBeats);
+        eventSequenceEditors.draw(player.renderingBeats);
+    });
 }
 
 async function boot() {
@@ -914,6 +956,7 @@ async function boot() {
         operationList,
         0.5
     );
+    window.addEventListener("resize", scheduleEditorCanvasRefit);
     eventSequenceEditors.changeTarget({ judgeLine: chart.judgeLines[0] });
     eventSequenceEditors.wheelReversed = KPASettings.useRpeWheel;
 
@@ -1128,6 +1171,12 @@ function teardown() {
     // 提示条的定时器：不管就一直在跑（HMR 时还会叠加）
     window.clearTimeout(tipTimeout);
     teardownTabsScroll();
+    window.removeEventListener("resize", scheduleEditorCanvasRefit);
+
+    if (editorCanvasResizeFrame) {
+        cancelAnimationFrame(editorCanvasResizeFrame);
+        editorCanvasResizeFrame = 0;
+    }
 
     document.removeEventListener("wheel", globalHandleWheel);
     document.removeEventListener("keydown", handleKeydown);

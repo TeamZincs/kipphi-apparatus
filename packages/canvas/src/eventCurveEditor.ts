@@ -2521,6 +2521,10 @@ export abstract class EventSequenceEditorBase extends EventTarget {
     }
 
     updateMatrix() {
+        const centerX = this.clippingRect[0] + this.clippingRect[2] / 2;
+        const centerY = this.clippingRect[1] + this.clippingRect[3] / 2;
+        this.setScreenTransform();
+        this.context.translate(centerX, centerY);
         this.canvasMatrix = Matrix33.fromDOMMatrix(this.context.getTransform());
         this.canvasMatrixInverted = this.canvasMatrix.invert();
     }
