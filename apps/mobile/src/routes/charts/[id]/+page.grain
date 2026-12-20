@@ -59,7 +59,7 @@
     import { resolveSeekTarget } from "#/playback";
     import { KPASettings } from "#/settings";
     import { theme } from "#/theme";
-    import { hasUnsavedChanges, saveNow, startAutoSave, stopAutoSave } from "#/save";
+    import { hasUnsavedChanges, lastSavedAt, saveNow, startAutoSave, stopAutoSave } from "#/save";
     import {
         chart,
         chartId,
@@ -829,6 +829,8 @@ import Button from "@kpa/ui/Button.grain";
      * 暂停时也可能不触发，所以这里显式补一次，保证改完立刻能看到。
      */
     function onOperationsChanged(): void {
+        chartModified = Boolean(chart?.modified);
+
         if (!player) return;
 
         void player.render();
@@ -1186,6 +1188,9 @@ function handleExit(): void {
 
     navigate("/");
 }
+
+/** 当前谱面是否还有未保存改动（自动保存后会置回 false） */
+let chartModified = $state(false);
 
 let chartNameNode = $node($chartBinding("name"));
 let chartLevelNode = $node($chartBinding("level"));
@@ -1777,6 +1782,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
 
     let unsubscribeSelectedLine: (() => void) | null = null;
     let unsubscribeOps: (() => void) | null = null;
+    let unsubscribeLastSaved: (() => void) | null = null;
 
     (async () => {
         try {
@@ -1785,6 +1791,10 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
             if (disposed) return;
 
             total = chart?.duration ?? 0;
+            chartModified = Boolean(chart?.modified);
+            unsubscribeLastSaved = lastSavedAt.subscribe(() => {
+                chartModified = Boolean(chart?.modified);
+            });
 
             // 先渲染出画布，量到尺寸之后再建编辑器和播放器
             ready = true;
@@ -1862,6 +1872,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
         unsubscribeTheme();
         unsubscribeSelectedLine?.();
         unsubscribeOps?.();
+        unsubscribeLastSaved?.();
 
         document.removeEventListener("fullscreenchange", onFullscreenChange);
         window.removeEventListener("error", onWindowError);
@@ -2281,8 +2292,11 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
                     </div>
 
                     <!-- 手动保存 / 退出谱面 -->
+                    <p class="save-status {chartModified ? 'dirty' : 'saved'}">
+                        {chartModified ? _("main.chart.unsaved") : _("main.chart.saved")}
+                    </p>
                     <div class="info-actions">
-                        <Button variant="solid" onclick={handleSave}>
+                        <Button variant={chartModified ? "solid" : "plain"} onclick={handleSave}>
                             {_("main.chart.save")}
                         </Button>
                         <Button variant="plain" onclick={handleExit}>
@@ -2857,6 +2871,18 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
     display: flex;
     justify-content: flex-end;
     padding-top: 2px;
+}
+
+/* 保存按钮上方：当前是已自动保存还是还有未保存改动 */
+.save-status {
+    margin: 14px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-dim);
+}
+
+.save-status.dirty {
+    color: #d9534f;
 }
 
 /* 谱面信息底部的「保存 / 退出」 */

@@ -331,6 +331,8 @@ export interface I18nMapping {
 "main.chart.offset": never;
 "main.chart.level": never;
 "main.chart.save": never;
+"main.chart.saved": never;
+"main.chart.unsaved": never;
 "main.chart.beautify": never;
 "main.chart.beautifyTooltip": never;
 "main.chart.forcesave": never;

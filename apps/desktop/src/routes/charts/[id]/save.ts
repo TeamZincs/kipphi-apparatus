@@ -14,7 +14,13 @@ export async function saveChart(chart: Chart, message: string, beutify = false) 
 
 let callbackfns: (() => void)[] = [];
 
-export async function onSave(callbackfn: () => void) {
+export function onSave(callbackfn: () => void): () => void {
     callbackfns.push(callbackfn);
+
+    return () => {
+        const index = callbackfns.indexOf(callbackfn);
+
+        if (index >= 0) callbackfns.splice(index, 1);
+    };
 }
 

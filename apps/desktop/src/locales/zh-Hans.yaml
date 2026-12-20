@@ -386,6 +386,8 @@ main:
     offset: 偏移量
     level: 难度等级
     save: 保存谱面
+    saved: 已自动保存
+    unsaved: 未保存修改
     beautify: 美观输出
     beautifyTooltip: 若开启此项，JSON内容将添加换行与缩进以便识读，但文件体积也随之增大。
     forcesave: 强制保存

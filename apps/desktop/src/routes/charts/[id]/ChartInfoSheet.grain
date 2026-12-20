@@ -35,8 +35,8 @@
     import { navigate } from "@graints/runtime";
     import { _ } from "#/i18n";
     import { notify } from "#/notify";
-    import { operationList } from "./store";
-    import { saveChart } from "./save";
+    import { chartLoaded, operationList } from "./store";
+    import { onSave, saveChart } from "./save";
 
     let { onclose } = $props<{ onclose: () => void }>();
 
@@ -111,6 +111,48 @@
     function setSaving(value: boolean): void {
         saving = value;
     }
+
+    /** 当前谱面是否还有未保存改动（自动保存后会置回 false） */
+    const isModified = $node({
+        get: () => operationList?.chart?.modified ?? false,
+        listen: (update: () => void) => {
+            const offSave = onSave(update);
+            let offList: (() => void) | null = null;
+
+            const attachOps = (): void => {
+                offList?.();
+                offList = null;
+
+                const list = operationList;
+
+                if (!list) return;
+
+                for (const type of OPERATION_EVENTS) {
+                    list.addEventListener(type, update);
+                }
+
+                offList = () => {
+                    for (const type of OPERATION_EVENTS) {
+                        list.removeEventListener(type, update);
+                    }
+                };
+            };
+
+            attachOps();
+            const offLoaded = chartLoaded.subscribe(() => {
+                attachOps();
+                update();
+            });
+
+            update();
+
+            return () => {
+                offLoaded();
+                offList?.();
+                offSave();
+            };
+        },
+    });
 
     /**
      * 保存谱面。
@@ -191,9 +233,13 @@
         <NumField bind:value={offsetNode}></NumField>
     </div>
 
+    <p class="save-status {isModified ? 'dirty' : 'saved'}">
+        {isModified ? _("main.chart.unsaved") : _("main.chart.saved")}
+    </p>
+
     <div class="actions">
         <Button
-            variant="solid"
+            variant={isModified ? "solid" : "plain"}
             disabled={saving}
             onclick={() => {
                 void handleSave();
@@ -233,6 +279,18 @@
 .field >:global(input) {
     width: 100%;
     min-width: 0;
+}
+
+/* 保存按钮上方：当前是已自动保存还是还有未保存改动 */
+.save-status {
+    margin: 12px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-dim);
+}
+
+.save-status.dirty {
+    color: #d9534f;
 }
 
 /* 底部两个操作：保存 / 退出，各占一半 */

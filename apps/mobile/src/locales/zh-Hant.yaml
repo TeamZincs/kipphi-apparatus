@@ -322,6 +322,8 @@ main:
     offset: 偏移量
     level: 難度等級
     save: 保存譜面
+    saved: 已自動保存
+    unsaved: 未儲存修改
     beautify: 美觀輸出
     beautifyTooltip: 若開啟此項，JSON內容將新增換行與縮排以便識讀，但檔案體積也隨之增大。
     forcesave: 強制保存

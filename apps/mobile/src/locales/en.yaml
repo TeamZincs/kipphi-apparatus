@@ -322,6 +322,8 @@ main:
     offset: Offset
     level: Difficulty Level
     save: Save Chart
+    saved: Auto-saved
+    unsaved: Unsaved changes
     beautify: Beautify output
     beautifyTooltip: If enabled, it adds newlines and indentaions to the JSON so as to make it readable, but the file size will increase.
     forcesave: Force Save
