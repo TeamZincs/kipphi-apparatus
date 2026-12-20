@@ -6,7 +6,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     fs: {
         queryMeta: () => ipcRenderer.invoke("fs:queryMeta"),
         chartRootGet: () => ipcRenderer.invoke("fs:chartRootGet"),
-        chartRootSet: (targetPath) => ipcRenderer.invoke("fs:chartRootSet", targetPath),
         chartRootReset: () => ipcRenderer.invoke("fs:chartRootReset"),
         pickChartRoot: () => ipcRenderer.invoke("fs:pickChartRoot"),
         queryCharts: () => ipcRenderer.invoke("fs:queryCharts"),
@@ -88,7 +87,6 @@ declare global {
             fs: {
                 queryMeta: () => Promise<any>;
                 chartRootGet: () => Promise<string>;
-                chartRootSet: (targetPath: string) => Promise<string>;
                 chartRootReset: () => Promise<string>;
                 pickChartRoot: () => Promise<string | null>;
                 queryCharts: () => Promise<any[]>;

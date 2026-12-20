@@ -91,13 +91,13 @@ export async function getChartRoot(): Promise<string> {
 }
 
 export async function pickChartRoot(): Promise<string | null> {
-    return ipcCall<string | null>("pickChartRoot");
-}
+    const root = await ipcCall<string | null>("pickChartRoot");
 
-export async function setChartRoot(targetPath: string): Promise<string> {
-    const root = await ipcCall<string>("chartRootSet", targetPath);
-    metaPromise = null;
-    chartsCache = null;
+    if (root) {
+        metaPromise = null;
+        chartsCache = null;
+    }
+
     return root;
 }
 

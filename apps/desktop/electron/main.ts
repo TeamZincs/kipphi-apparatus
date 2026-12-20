@@ -346,22 +346,6 @@ ipcMain.handle("fs:chartRootGet", async () => {
     return getAppDataDir().CHART_DIR;
 });
 
-ipcMain.handle("fs:chartRootSet", async (_, requestedPath) => {
-    const target = path.resolve(String(requestedPath ?? ""));
-    await ensureDir(target);
-    const stat = await fs.stat(target);
-
-    if (!stat.isDirectory()) {
-        throw new Error("选择的路径不是目录");
-    }
-
-    customChartRoot = target;
-    saveChartRootConfig(target);
-    CHART_DIR = target;
-    flattenedCharts.clear();
-    return target;
-});
-
 ipcMain.handle("fs:chartRootReset", async () => {
     customChartRoot = null;
     saveChartRootConfig(null);
@@ -375,7 +359,32 @@ ipcMain.handle("fs:pickChartRoot", async () => {
     const result = await dialog.showOpenDialog({
         properties: ["openDirectory", "createDirectory"],
     });
-    return result.canceled ? null : result.filePaths[0] ?? null;
+
+    if (result.canceled || !result.filePaths[0]) return null;
+
+    const target = await fs.realpath(path.resolve(result.filePaths[0]));
+    const stat = await fs.stat(target);
+
+    if (!stat.isDirectory()) {
+        throw new Error("选择的路径不是目录");
+    }
+
+    if (path.dirname(target) === target) {
+        throw new Error("不能直接选择磁盘根目录，请选择一个子目录");
+    }
+
+    const configFile = chartRootConfigPath();
+    const configDir = path.dirname(configFile);
+
+    if (configDir === target || configDir.startsWith(target + path.sep)) {
+        throw new Error("不能选择包含应用配置目录的路径");
+    }
+
+    customChartRoot = target;
+    saveChartRootConfig(target);
+    CHART_DIR = target;
+    flattenedCharts.clear();
+    return target;
 });
 
 // 查询谱面列表
@@ -1033,9 +1042,28 @@ ipcMain.handle("fs:importChart", async (_, params) => handleSaveChartProject(par
 // 保存谱面项目
 ipcMain.handle("fs:saveChartProject", async (_, params) => handleSaveChartProject(params));
 
-// 打开路径（用系统默认应用）
+// 打开路径（用系统默认应用），只允许应用管理的目录
 ipcMain.handle("shell:openPath", async (_, filePath) => {
-    return shell.openPath(filePath);
+    const target = await fs.realpath(path.resolve(String(filePath ?? "")));
+    const { CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR } = getAppDataDir();
+    const roots = await Promise.all(
+        [CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR].map(async (root) => {
+            try {
+                return await fs.realpath(root);
+            } catch {
+                return path.resolve(root);
+            }
+        })
+    );
+    const allowed = roots.some(
+        (root) => target === root || target.startsWith(root + path.sep)
+    );
+
+    if (!allowed) {
+        throw new Error("路径不在允许打开的目录范围内");
+    }
+
+    return shell.openPath(target);
 });
 
 // ============== 启动 ==============

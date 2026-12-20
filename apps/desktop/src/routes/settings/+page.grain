@@ -14,7 +14,6 @@
         queryMeta,
         queryRespackList,
         resetChartRoot,
-        setChartRoot,
         uploadRespack,
         type RespackEntry,
     } from "#/background";
@@ -42,7 +41,7 @@
 
             if (!selected) return;
 
-            chartRoot = await setChartRoot(selected);
+            chartRoot = selected;
             notify(_("settings.chartPathChanged"), "info");
         } catch (error) {
             notify(error instanceof Error ? error.message : String(error), "error");

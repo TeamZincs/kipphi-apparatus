@@ -101,20 +101,17 @@ export async function getChartRoot(): Promise<string> {
     return (await queryMeta()).CHART_DIR;
 }
 
-/** 选择自定义谱面根目录；用户取消时返回 null */
+/**
+ * 选择并应用自定义谱面根目录。
+ *
+ * 目录选择器、校验、动态授权和持久化全部在 Rust 侧完成，前端传不了任意路径。
+ * 用户取消时返回 null。
+ */
 export async function pickChartRoot(): Promise<string | null> {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const selected = await open({ directory: true, multiple: false });
+    const root = await invoke<string | null>("pick_chart_root");
 
-    if (typeof selected === "string") return selected;
-    if (Array.isArray(selected)) return selected[0] ?? null;
+    if (!root) return null;
 
-    return null;
-}
-
-/** 设置自定义谱面根目录（Rust 侧负责持久化并扩展 fs scope） */
-export async function setChartRoot(path: string): Promise<string> {
-    const root = await invoke<string>("chart_root_set", { path });
     resetChartRootCache();
     CHART_DIR = root;
     return root;
@@ -298,10 +295,7 @@ export async function queryCharts(
      * 原来无条件 `exists` 两次 —— 正常路径（目录一直在）白花两个 IPC。
      */
     if (!await exists(CHART_DIR)) {
-        if (!await exists(APP_DATA_DIR)) {
-            await mkdir(APP_DATA_DIR);
-        }
-        await mkdir(CHART_DIR);
+        await mkdir(CHART_DIR, { recursive: true });
     }
 
     const charts = await readDir(CHART_DIR);
@@ -1036,8 +1030,8 @@ export async function loadChartImage<RT extends _ReturnType = _ReturnType.blob>(
     return await returningFromU8(u8Arr, rt, mimeType);
 }
 
-export function openPath(path: string, openWith?: string) {
-    void invoke("open_path", { path, with: openWith ?? null }).catch((error) => {
+export function openPath(path: string) {
+    void invoke("open_path", { path }).catch((error) => {
         console.warn("[open_path] 打开路径失败", error);
     });
 }

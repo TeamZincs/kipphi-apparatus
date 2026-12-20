@@ -95,7 +95,6 @@
         "@kpa/canvas": "workspace:*",
         "@kpa/shared": "workspace:*",
         "@tauri-apps/api": "^2.12.4",
-        "@tauri-apps/plugin-dialog": "^2.9.0",
         "@tauri-apps/plugin-fs": "^2.7.1",
         "@tauri-apps/plugin-opener": "^2.7.2",
         "electron-updater": "^6.8.3",

@@ -7,8 +7,27 @@
     "core:default",
     "mcp-bridge:default",
     "fs:allow-exists",
-    "fs:allow-appdata-read-recursive",
-    "fs:allow-appdata-write-recursive",
+    "fs:allow-read-dir",
+    "fs:allow-read-file",
+    "fs:allow-read-text-file",
+    "fs:allow-write-file",
+    "fs:allow-write-text-file",
+    "fs:allow-mkdir",
+    "fs:allow-rename",
+    "fs:allow-remove",
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        "$APPDATA/charts",
+        "$APPDATA/charts/**",
+        "$APPDATA/trash",
+        "$APPDATA/trash/**",
+        "$APPDATA/respack",
+        "$APPDATA/respack/**",
+        "$APPDATA/downloads",
+        "$APPDATA/downloads/**"
+      ]
+    },
     "fs:allow-resource-read-recursive",
     {
       "identifier": "opener:allow-open-path",

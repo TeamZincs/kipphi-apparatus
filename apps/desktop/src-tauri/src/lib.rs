@@ -5,6 +5,7 @@ use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 
 use tauri::Manager;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -238,7 +239,13 @@ fn video_mask_path(app: tauri::AppHandle, chart_dir: String, name: String) -> Op
         return None;
     }
 
-    let source = resolve_source(Path::new(&chart_dir), &name)?;
+    let chart_path = Path::new(&chart_dir);
+
+    if !is_chart_dir_allowed(&app, chart_path) {
+        return None;
+    }
+
+    let source = resolve_source(chart_path, &name)?;
 
     if !looks_transparent(&source) {
         return None;
@@ -347,6 +354,98 @@ fn allow_chart_root(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
         .map_err(|e| format!("无法授权谱面目录访问: {e}"))
 }
 
+fn canonicalize_best_effort(path: &Path) -> PathBuf {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return canonical;
+    }
+
+    let mut suffix = Vec::new();
+    let mut current = path.to_path_buf();
+
+    while let Some(name) = current.file_name() {
+        suffix.push(name.to_os_string());
+
+        if !current.pop() {
+            break;
+        }
+
+        if let Ok(mut base) = std::fs::canonicalize(&current) {
+            for part in suffix.into_iter().rev() {
+                base.push(part);
+            }
+
+            return base;
+        }
+    }
+
+    path.to_path_buf()
+}
+
+/// 校验用户通过原生对话框选中的目录，返回规范化后的路径。
+///
+/// 排除磁盘根目录和包含应用配置目录的祖先目录，避免授权范围过大到能反向修改配置。
+fn validate_selected_chart_root(
+    app: &tauri::AppHandle,
+    raw: &Path,
+) -> Result<PathBuf, String> {
+    if !raw.exists() {
+        return Err("选择的目录不存在".to_string());
+    }
+
+    if !raw.is_dir() {
+        return Err("选择的路径不是目录".to_string());
+    }
+
+    let canonical = std::fs::canonicalize(raw).map_err(|e| format!("无法解析目录: {e}"))?;
+
+    if canonical.parent().is_none() {
+        return Err("不能直接选择磁盘根目录，请选择一个子目录".to_string());
+    }
+
+    if let Ok(config_dir) = app.path().app_config_dir() {
+        let config_dir = canonicalize_best_effort(&config_dir);
+
+        if config_dir.starts_with(&canonical) {
+            return Err("不能选择包含应用配置目录的路径".to_string());
+        }
+    }
+
+    Ok(canonical)
+}
+
+fn is_chart_dir_allowed(app: &tauri::AppHandle, chart_dir: &Path) -> bool {
+    let Ok(canonical) = std::fs::canonicalize(chart_dir) else {
+        return false;
+    };
+
+    let mut roots = vec![default_chart_root(app)];
+
+    if let Some(custom) = read_custom_chart_root(app) {
+        roots.push(custom);
+    }
+
+    roots
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .any(|root| canonical.starts_with(root))
+}
+
+fn allowed_open_roots(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        for sub in ["charts", "trash", "respack", "downloads"] {
+            roots.push(data_dir.join(sub));
+        }
+    }
+
+    if let Some(custom) = read_custom_chart_root(app) {
+        roots.push(custom);
+    }
+
+    roots
+}
+
 /// 当前谱面根目录：用户配置的自定义目录存在则用它，否则回退到默认目录。
 #[tauri::command]
 fn chart_root_get(app: tauri::AppHandle) -> String {
@@ -359,31 +458,24 @@ fn chart_root_get(app: tauri::AppHandle) -> String {
     default_chart_root(&app).to_string_lossy().to_string()
 }
 
-/// 设置自定义谱面根目录，同时扩展运行时 fs scope 并持久化。
+/// 原生目录选择 + 授权 + 持久化全部在 Rust 侧完成。
+///
+/// 前端只能调用这个命令，不能传入任意路径，也不能单独调用 allow_directory。
 #[tauri::command]
-fn chart_root_set(app: tauri::AppHandle, path: String) -> Result<String, String> {
-    let trimmed = path.trim();
+async fn pick_chart_root(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
 
-    if trimmed.is_empty() {
-        return Err("谱面保存路径不能为空".to_string());
-    }
-
-    let raw = PathBuf::from(trimmed);
-
-    if !raw.exists() {
-        std::fs::create_dir_all(&raw).map_err(|e| format!("无法创建目录: {e}"))?;
-    }
-
-    if !raw.is_dir() {
-        return Err("选择的路径不是目录".to_string());
-    }
-
-    let canonical = std::fs::canonicalize(&raw).map_err(|e| format!("无法解析目录: {e}"))?;
+    let raw = folder
+        .into_path()
+        .map_err(|e| format!("无法解析所选目录: {e}"))?;
+    let canonical = validate_selected_chart_root(&app, &raw)?;
 
     allow_chart_root(&app, &canonical)?;
     write_custom_chart_root(&app, Some(&canonical))?;
 
-    Ok(canonical.to_string_lossy().to_string())
+    Ok(Some(canonical.to_string_lossy().to_string()))
 }
 
 /// 恢复默认谱面根目录。
@@ -398,11 +490,21 @@ fn chart_root_reset(app: tauri::AppHandle) -> Result<String, String> {
     Ok(default_root.to_string_lossy().to_string())
 }
 
-/// 绕过 opener 的静态路径白名单，供自定义谱面目录的「打开文件夹」使用。
+/// 只允许打开应用管理的目录，避免前端借系统打开任意路径/程序。
 #[tauri::command]
-fn open_path(app: tauri::AppHandle, path: String, with: Option<String>) -> Result<(), String> {
+fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let canonical = std::fs::canonicalize(&path).map_err(|e| format!("路径不存在: {e}"))?;
+    let allowed = allowed_open_roots(&app)
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .any(|root| canonical.starts_with(&root));
+
+    if !allowed {
+        return Err("路径不在允许打开的目录范围内".to_string());
+    }
+
     app.opener()
-        .open_path(path, with)
+        .open_path(canonical.to_string_lossy().to_string(), None::<String>)
         .map_err(|e| e.to_string())
 }
 
@@ -440,8 +542,8 @@ pub fn run() {
             }
 
             if let Some(custom) = read_custom_chart_root(handle) {
-                if custom.is_dir() {
-                    let _ = allow_chart_root(handle, &custom);
+                if let Ok(valid) = validate_selected_chart_root(handle, &custom) {
+                    let _ = allow_chart_root(handle, &valid);
                 }
             }
 
@@ -450,7 +552,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             video_mask_path,
             chart_root_get,
-            chart_root_set,
+            pick_chart_root,
             chart_root_reset,
             open_path
         ])
