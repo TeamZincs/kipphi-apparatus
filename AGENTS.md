@@ -61,6 +61,7 @@ cargo check                    # 移动端 Rust / 本地插件检查
 
 `kipphi`、`kipphi-player`、`@graints/*` 可能是 `link:` 依赖，需要同级目录存在对应仓库。
 只改 KPA 时，可把 `link:` 临时换成 npm 发布版后 `bun install`；不要为此改动业务代码。
+发布流程见 `docs/RELEASE.md`（CI 构建时会自动把 `link:` 改写为 `.github/release-deps.json` 里的发布版本）。
 
 ### Grain 编译器
 
