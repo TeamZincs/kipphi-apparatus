@@ -87,8 +87,8 @@ declare global {
             fs: {
                 queryMeta: () => Promise<any>;
                 chartRootGet: () => Promise<string>;
-                chartRootReset: () => Promise<string>;
-                pickChartRoot: () => Promise<string | null>;
+                chartRootReset: () => Promise<{ root: string; moved: number; skipped: string[]; errors: string[] }>;
+                pickChartRoot: () => Promise<{ root: string; moved: number; skipped: string[]; errors: string[] } | null>;
                 queryCharts: () => Promise<any[]>;
                 queryChartMeta: (chartId: string) => Promise<any>;
                 queryChartHistory: (chartId: string) => Promise<any[]>;

@@ -158,6 +158,15 @@ let TRASH_DIR: string;
 let RESPACK_DIR: string;
 let DOWNLOAD_DIR: string;
 
+function simplifyWindowsPath(targetPath: string): string {
+    if (process.platform === "win32" && targetPath.startsWith("\\\\?\\")) {
+        const rest = targetPath.slice(4);
+        if (/^[A-Za-z]:\\/.test(rest)) return rest;
+        if (rest.startsWith("UNC\\")) return "\\\\" + rest.slice(4);
+    }
+    return targetPath;
+}
+
 let customChartRoot: string | null = null;
 let chartRootLoaded = false;
 
@@ -172,7 +181,7 @@ function loadChartRootConfig(): void {
     try {
         const raw = JSON.parse(readFileSync(chartRootConfigPath(), "utf-8"));
         if (typeof raw.chartRoot === "string" && raw.chartRoot.trim() && existsSync(raw.chartRoot)) {
-            customChartRoot = raw.chartRoot;
+            customChartRoot = simplifyWindowsPath(path.resolve(raw.chartRoot));
         }
     } catch {
         // 没有配置或配置损坏时使用默认目录
@@ -204,6 +213,50 @@ function getAppDataDir() {
     loadChartRootConfig();
     CHART_DIR = customChartRoot || path.join(APP_DATA_DIR, "charts");
     return { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR };
+}
+
+async function migrateChartRoot(oldRoot: string, newRoot: string) {
+    const result: { root: string; moved: number; skipped: string[]; errors: string[] } = {
+        root: newRoot,
+        moved: 0,
+        skipped: [],
+        errors: [],
+    };
+
+    if (!oldRoot || oldRoot === newRoot || !(await pathExists(oldRoot))) return result;
+
+    let entries;
+    try {
+        entries = await fs.readdir(oldRoot, { withFileTypes: true });
+    } catch (error) {
+        result.errors.push(`无法读取旧目录: ${error instanceof Error ? error.message : String(error)}`);
+        return result;
+    }
+
+    for (const entry of entries) {
+        const src = path.join(oldRoot, entry.name);
+        const dest = path.join(newRoot, entry.name);
+
+        if (await pathExists(dest)) {
+            result.skipped.push(entry.name);
+            continue;
+        }
+
+        try {
+            try {
+                await fs.rename(src, dest);
+            } catch (error) {
+                // 跨盘（例如 C: → D:）rename 会失败，退回复制后删除
+                await fs.cp(src, dest, { recursive: true });
+                await fs.rm(src, { recursive: true, force: true });
+            }
+            result.moved += 1;
+        } catch (error) {
+            result.errors.push(`${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    return result;
 }
 
 async function ensureDir(dirPath: string) {
@@ -347,12 +400,16 @@ ipcMain.handle("fs:chartRootGet", async () => {
 });
 
 ipcMain.handle("fs:chartRootReset", async () => {
+    const oldRoot = getAppDataDir().CHART_DIR;
     customChartRoot = null;
     saveChartRootConfig(null);
+
     const { CHART_DIR: defaultRoot } = getAppDataDir();
     await ensureDir(defaultRoot);
+
+    const migration = await migrateChartRoot(oldRoot, defaultRoot);
     flattenedCharts.clear();
-    return defaultRoot;
+    return migration;
 });
 
 ipcMain.handle("fs:pickChartRoot", async () => {
@@ -362,7 +419,7 @@ ipcMain.handle("fs:pickChartRoot", async () => {
 
     if (result.canceled || !result.filePaths[0]) return null;
 
-    const target = await fs.realpath(path.resolve(result.filePaths[0]));
+    const target = simplifyWindowsPath(await fs.realpath(path.resolve(result.filePaths[0])));
     const stat = await fs.stat(target);
 
     if (!stat.isDirectory()) {
@@ -380,11 +437,24 @@ ipcMain.handle("fs:pickChartRoot", async () => {
         throw new Error("不能选择包含应用配置目录的路径");
     }
 
+    const oldRoot = getAppDataDir().CHART_DIR;
+
+    if (target === oldRoot) {
+        return { root: target, moved: 0, skipped: [], errors: [] };
+    }
+
+    if (target.startsWith(oldRoot + path.sep)) {
+        throw new Error("不能选择当前谱面目录的子目录，否则无法迁移旧谱面");
+    }
+
+    await ensureDir(target);
+    const migration = await migrateChartRoot(oldRoot, target);
+
     customChartRoot = target;
     saveChartRootConfig(target);
     CHART_DIR = target;
     flattenedCharts.clear();
-    return target;
+    return migration;
 });
 
 // 查询谱面列表
@@ -1044,14 +1114,14 @@ ipcMain.handle("fs:saveChartProject", async (_, params) => handleSaveChartProjec
 
 // 打开路径（用系统默认应用），只允许应用管理的目录
 ipcMain.handle("shell:openPath", async (_, filePath) => {
-    const target = await fs.realpath(path.resolve(String(filePath ?? "")));
+    const target = simplifyWindowsPath(await fs.realpath(path.resolve(String(filePath ?? ""))));
     const { CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR } = getAppDataDir();
     const roots = await Promise.all(
         [CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR].map(async (root) => {
             try {
-                return await fs.realpath(root);
+                return simplifyWindowsPath(await fs.realpath(root));
             } catch {
-                return path.resolve(root);
+                return simplifyWindowsPath(path.resolve(root));
             }
         })
     );

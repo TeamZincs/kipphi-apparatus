@@ -24,13 +24,16 @@ settings:
   groupVideo: 视频
   groupStorage: 谱面存储
   chartPath: 保存路径
-  chartPathHint: 自定义谱面根目录。切换后列表只显示新目录中的谱面，旧目录的谱面不会自动迁移。
+  chartPathHint: 自定义谱面根目录。切换时会自动把当前目录中的谱面移动到新目录，新目录里已存在的同名项会跳过。
   chartPathPick: 选择目录
   chartPathReset: 恢复默认
   chartPathChanged: 谱面保存路径已更新。
   chartPathResetDone: 已恢复默认谱面保存路径。
-  chartPathPickConfirm: 切换后只显示新目录中的谱面，旧目录的谱面不会自动迁移。确定切换吗？
-  chartPathResetConfirm: 确定恢复默认谱面保存路径吗？
+  chartPathMoved: 谱面保存路径已更新，已移动 {count} 项旧内容。
+  chartPathSkipped: 新目录已存在同名项，已跳过：{names}
+  chartPathMoveErrors: 部分旧内容移动失败：{names}
+  chartPathPickConfirm: 切换后会把当前目录中的谱面移动到新目录；新目录里已存在的同名项会跳过。确定切换吗？
+  chartPathResetConfirm: 恢复默认会把当前目录中的谱面移回默认目录；同名项会跳过。确定恢复吗？
   videoBufferSize: 解码队列深度
   videoBufferSizeHint: 允许同时排队的压缩块数量。太小解码器会饿，太大只会占压缩块队列，不占输出纹理。
   videoLookahead: 预解码前瞻

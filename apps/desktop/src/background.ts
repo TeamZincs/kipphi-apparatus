@@ -19,6 +19,7 @@ console.log(`isElectronBuild: ${isElectronBuild}`)
 export type {
     ChartMetadata,
     ChartHistoryEntry,
+    ChartRootChangeResult,
     NonImageReturnType,
     RespackEntry,
     ImportChartParams,

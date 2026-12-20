@@ -30,6 +30,9 @@ export interface I18nMapping {
 "settings.chartPathReset": never;
 "settings.chartPathChanged": never;
 "settings.chartPathResetDone": never;
+"settings.chartPathMoved": "count";
+"settings.chartPathSkipped": "names";
+"settings.chartPathMoveErrors": "names";
 "settings.chartPathPickConfirm": never;
 "settings.chartPathResetConfirm": never;
 "settings.videoBufferSize": never;

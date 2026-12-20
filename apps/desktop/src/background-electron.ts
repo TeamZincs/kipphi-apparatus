@@ -5,7 +5,7 @@
 
 import { Chart, type ChartDataKPA, type ChartDataKPA2, type ChartDataRPE, type PhiraExtraJson } from "kipphi";
 import { getMimeTypeFromName } from "#/util";
-import { _ReturnType, type TypeMap } from "./background-tauri";
+import { _ReturnType, type ChartRootChangeResult, type TypeMap } from "./background-tauri";
 
 // 运行时检测 Electron 环境
 const isElectron = typeof window !== "undefined" && "electronAPI" in window;
@@ -90,22 +90,22 @@ export async function getChartRoot(): Promise<string> {
     return ipcCall<string>("chartRootGet");
 }
 
-export async function pickChartRoot(): Promise<string | null> {
-    const root = await ipcCall<string | null>("pickChartRoot");
+export async function pickChartRoot(): Promise<ChartRootChangeResult | null> {
+    const result = await ipcCall<ChartRootChangeResult | null>("pickChartRoot");
 
-    if (root) {
+    if (result) {
         metaPromise = null;
         chartsCache = null;
     }
 
-    return root;
+    return result;
 }
 
-export async function resetChartRoot(): Promise<string> {
-    const root = await ipcCall<string>("chartRootReset");
+export async function resetChartRoot(): Promise<ChartRootChangeResult> {
+    const result = await ipcCall<ChartRootChangeResult>("chartRootReset");
     metaPromise = null;
     chartsCache = null;
-    return root;
+    return result;
 }
 
 export async function getPathOfChart(chartIdentifier: string) {

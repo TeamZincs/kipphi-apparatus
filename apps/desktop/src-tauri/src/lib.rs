@@ -307,6 +307,26 @@ fn chart_root_config_file(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join("chart-root.json"))
 }
 
+/// 把 Windows `std::fs::canonicalize` 产生的 `\\?\` 前缀还原成普通路径。
+fn simplify_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
+                return PathBuf::from(rest);
+            }
+
+            if let Some(unc) = rest.strip_prefix(r"UNC\") {
+                return PathBuf::from(format!(r"\\{unc}"));
+            }
+        }
+    }
+
+    path
+}
+
 fn read_custom_chart_root(app: &tauri::AppHandle) -> Option<PathBuf> {
     let file = chart_root_config_file(app)?;
     let content = std::fs::read_to_string(file).ok()?;
@@ -316,7 +336,7 @@ fn read_custom_chart_root(app: &tauri::AppHandle) -> Option<PathBuf> {
     if raw.is_empty() {
         None
     } else {
-        Some(PathBuf::from(raw))
+        Some(simplify_path(PathBuf::from(raw)))
     }
 }
 
@@ -356,7 +376,7 @@ fn allow_chart_root(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
 
 fn canonicalize_best_effort(path: &Path) -> PathBuf {
     if let Ok(canonical) = std::fs::canonicalize(path) {
-        return canonical;
+        return simplify_path(canonical);
     }
 
     let mut suffix = Vec::new();
@@ -369,7 +389,9 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
             break;
         }
 
-        if let Ok(mut base) = std::fs::canonicalize(&current) {
+        if let Ok(base) = std::fs::canonicalize(&current) {
+            let mut base = simplify_path(base);
+
             for part in suffix.into_iter().rev() {
                 base.push(part);
             }
@@ -381,7 +403,7 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// 校验用户通过原生对话框选中的目录，返回规范化后的路径。
+/// 校验用户通过原生对话框选中的目录，返回简化后的规范化路径。
 ///
 /// 排除磁盘根目录和包含应用配置目录的祖先目录，避免授权范围过大到能反向修改配置。
 fn validate_selected_chart_root(
@@ -396,7 +418,9 @@ fn validate_selected_chart_root(
         return Err("选择的路径不是目录".to_string());
     }
 
-    let canonical = std::fs::canonicalize(raw).map_err(|e| format!("无法解析目录: {e}"))?;
+    let canonical = simplify_path(
+        std::fs::canonicalize(raw).map_err(|e| format!("无法解析目录: {e}"))?,
+    );
 
     if canonical.parent().is_none() {
         return Err("不能直接选择磁盘根目录，请选择一个子目录".to_string());
@@ -413,10 +437,122 @@ fn validate_selected_chart_root(
     Ok(canonical)
 }
 
+#[derive(serde::Serialize, Default)]
+struct ChartRootMigration {
+    moved: usize,
+    skipped: Vec<String>,
+    errors: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+struct ChartRootChangeResult {
+    root: String,
+    moved: usize,
+    skipped: Vec<String>,
+    errors: Vec<String>,
+}
+
+fn copy_path(src: &Path, dest: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(src)?;
+
+    if meta.is_dir() {
+        std::fs::create_dir_all(dest)?;
+
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            copy_path(&entry.path(), &dest.join(entry.file_name()))?;
+        }
+
+        Ok(())
+    } else if meta.is_file() {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        std::fs::copy(src, dest).map(|_| ())
+    } else {
+        Err(std::io::Error::other("不支持的符号链接或特殊文件"))
+    }
+}
+
+fn remove_path(path: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+
+    if meta.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// 同分区优先 rename；跨分区（例如 C: → D:）退回复制后删除。
+fn move_path(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    if std::fs::rename(src, dest).is_ok() {
+        return Ok(());
+    }
+
+    if let Err(error) = copy_path(src, dest) {
+        let _ = remove_path(dest);
+        return Err(error);
+    }
+
+    remove_path(src)
+}
+
+/// 把旧谱面根目录下的条目移动到新根目录；同名条目跳过，不覆盖。
+fn migrate_chart_root(old_root: &Path, new_root: &Path) -> ChartRootMigration {
+    let mut result = ChartRootMigration::default();
+
+    if old_root == new_root || !old_root.is_dir() {
+        return result;
+    }
+
+    let Ok(entries) = std::fs::read_dir(old_root) else {
+        result.errors.push(format!("无法读取旧目录: {}", old_root.display()));
+        return result;
+    };
+
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_text = name.to_string_lossy().to_string();
+        let src = entry.path();
+        let dest = new_root.join(&name);
+
+        if dest.exists() {
+            result.skipped.push(name_text);
+            continue;
+        }
+
+        match move_path(&src, &dest) {
+            Ok(()) => result.moved += 1,
+            Err(error) => result
+                .errors
+                .push(format!("{name_text}: {error}")),
+        }
+    }
+
+    result
+}
+
+fn current_chart_root(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(custom) = read_custom_chart_root(app) {
+        if custom.is_dir() {
+            return custom;
+        }
+    }
+
+    default_chart_root(app)
+}
+
 fn is_chart_dir_allowed(app: &tauri::AppHandle, chart_dir: &Path) -> bool {
     let Ok(canonical) = std::fs::canonicalize(chart_dir) else {
         return false;
     };
+    let canonical = simplify_path(canonical);
 
     let mut roots = vec![default_chart_root(app)];
 
@@ -427,6 +563,7 @@ fn is_chart_dir_allowed(app: &tauri::AppHandle, chart_dir: &Path) -> bool {
     roots
         .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
+        .map(simplify_path)
         .any(|root| canonical.starts_with(root))
 }
 
@@ -446,23 +583,28 @@ fn allowed_open_roots(app: &tauri::AppHandle) -> Vec<PathBuf> {
     roots
 }
 
+fn make_change_result(root: &Path, migration: ChartRootMigration) -> ChartRootChangeResult {
+    ChartRootChangeResult {
+        root: root.to_string_lossy().to_string(),
+        moved: migration.moved,
+        skipped: migration.skipped,
+        errors: migration.errors,
+    }
+}
+
 /// 当前谱面根目录：用户配置的自定义目录存在则用它，否则回退到默认目录。
 #[tauri::command]
 fn chart_root_get(app: tauri::AppHandle) -> String {
-    if let Some(custom) = read_custom_chart_root(&app) {
-        if custom.is_dir() {
-            return custom.to_string_lossy().to_string();
-        }
-    }
-
-    default_chart_root(&app).to_string_lossy().to_string()
+    current_chart_root(&app).to_string_lossy().to_string()
 }
 
-/// 原生目录选择 + 授权 + 持久化全部在 Rust 侧完成。
+/// 原生目录选择 + 校验 + 迁移旧谱面 + 授权 + 持久化全部在 Rust 侧完成。
 ///
 /// 前端只能调用这个命令，不能传入任意路径，也不能单独调用 allow_directory。
 #[tauri::command]
-async fn pick_chart_root(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn pick_chart_root(
+    app: tauri::AppHandle,
+) -> Result<Option<ChartRootChangeResult>, String> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
@@ -470,33 +612,56 @@ async fn pick_chart_root(app: tauri::AppHandle) -> Result<Option<String>, String
     let raw = folder
         .into_path()
         .map_err(|e| format!("无法解析所选目录: {e}"))?;
-    let canonical = validate_selected_chart_root(&app, &raw)?;
+    let new_root = validate_selected_chart_root(&app, &raw)?;
+    let old_root = current_chart_root(&app);
+    let old_canonical = std::fs::canonicalize(&old_root)
+        .map(simplify_path)
+        .unwrap_or(old_root.clone());
 
-    allow_chart_root(&app, &canonical)?;
-    write_custom_chart_root(&app, Some(&canonical))?;
+    if old_root != new_root && new_root.starts_with(&old_canonical) {
+        return Err("不能选择当前谱面目录的子目录，否则无法迁移旧谱面".to_string());
+    }
 
-    Ok(Some(canonical.to_string_lossy().to_string()))
+    let migration = migrate_chart_root(&old_canonical, &new_root);
+
+    allow_chart_root(&app, &new_root)?;
+    write_custom_chart_root(&app, Some(&new_root))?;
+
+    Ok(Some(make_change_result(&new_root, migration)))
 }
 
-/// 恢复默认谱面根目录。
+/// 恢复默认谱面根目录，并把当前自定义目录里的谱面移回默认目录。
 #[tauri::command]
-fn chart_root_reset(app: tauri::AppHandle) -> Result<String, String> {
-    write_custom_chart_root(&app, None)?;
+fn chart_root_reset(app: tauri::AppHandle) -> Result<ChartRootChangeResult, String> {
+    let old_root = current_chart_root(&app);
+    let old_canonical = std::fs::canonicalize(&old_root)
+        .map(simplify_path)
+        .unwrap_or(old_root.clone());
+    let default_root = simplify_path(
+        std::fs::canonicalize(default_chart_root(&app))
+            .unwrap_or_else(|_| default_chart_root(&app)),
+    );
 
-    let default_root = default_chart_root(&app);
     let _ = std::fs::create_dir_all(&default_root);
+
+    let migration = migrate_chart_root(&old_canonical, &default_root);
+
+    write_custom_chart_root(&app, None)?;
     let _ = allow_chart_root(&app, &default_root);
 
-    Ok(default_root.to_string_lossy().to_string())
+    Ok(make_change_result(&default_root, migration))
 }
 
 /// 只允许打开应用管理的目录，避免前端借系统打开任意路径/程序。
 #[tauri::command]
 fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let canonical = std::fs::canonicalize(&path).map_err(|e| format!("路径不存在: {e}"))?;
+    let canonical = simplify_path(
+        std::fs::canonicalize(&path).map_err(|e| format!("路径不存在: {e}"))?,
+    );
     let allowed = allowed_open_roots(&app)
         .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
+        .map(simplify_path)
         .any(|root| canonical.starts_with(&root));
 
     if !allowed {

@@ -29,6 +29,38 @@
     let chartRoot = $state("");
     let chartRootBusy = $state(false);
 
+    function notifyChartRootResult(
+        result: { moved: number; skipped: string[]; errors: string[] },
+        fallbackKey: "settings.chartPathChanged" | "settings.chartPathResetDone"
+    ): void {
+        if (result.moved > 0) {
+            notify(
+                _("settings.chartPathMoved", { values: { count: result.moved } }),
+                "info"
+            );
+        } else {
+            notify(_(fallbackKey), "info");
+        }
+
+        if (result.skipped.length > 0) {
+            notify(
+                _("settings.chartPathSkipped", {
+                    values: { names: result.skipped.join(", ") }
+                }),
+                "error"
+            );
+        }
+
+        if (result.errors.length > 0) {
+            notify(
+                _("settings.chartPathMoveErrors", {
+                    values: { names: result.errors.join("; ") }
+                }),
+                "error"
+            );
+        }
+    }
+
     async function chooseChartRoot(): Promise<void> {
         if (chartRootBusy) return;
 
@@ -37,12 +69,12 @@
         chartRootBusy = true;
 
         try {
-            const selected = await pickChartRoot();
+            const result = await pickChartRoot();
 
-            if (!selected) return;
+            if (!result) return;
 
-            chartRoot = selected;
-            notify(_("settings.chartPathChanged"), "info");
+            chartRoot = result.root;
+            notifyChartRootResult(result, "settings.chartPathChanged");
         } catch (error) {
             notify(error instanceof Error ? error.message : String(error), "error");
         } finally {
@@ -57,8 +89,9 @@
         chartRootBusy = true;
 
         try {
-            chartRoot = await resetChartRoot();
-            notify(_("settings.chartPathResetDone"), "info");
+            const result = await resetChartRoot();
+            chartRoot = result.root;
+            notifyChartRootResult(result, "settings.chartPathResetDone");
         } catch (error) {
             notify(error instanceof Error ? error.message : String(error), "error");
         } finally {

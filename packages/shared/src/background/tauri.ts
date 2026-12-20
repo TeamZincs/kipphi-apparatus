@@ -101,28 +101,35 @@ export async function getChartRoot(): Promise<string> {
     return (await queryMeta()).CHART_DIR;
 }
 
+export interface ChartRootChangeResult {
+    root: string;
+    moved: number;
+    skipped: string[];
+    errors: string[];
+}
+
 /**
  * 选择并应用自定义谱面根目录。
  *
- * 目录选择器、校验、动态授权和持久化全部在 Rust 侧完成，前端传不了任意路径。
+ * 目录选择器、校验、迁移旧谱面、动态授权和持久化全部在 Rust 侧完成，前端传不了任意路径。
  * 用户取消时返回 null。
  */
-export async function pickChartRoot(): Promise<string | null> {
-    const root = await invoke<string | null>("pick_chart_root");
+export async function pickChartRoot(): Promise<ChartRootChangeResult | null> {
+    const result = await invoke<ChartRootChangeResult | null>("pick_chart_root");
 
-    if (!root) return null;
+    if (!result) return null;
 
     resetChartRootCache();
-    CHART_DIR = root;
-    return root;
+    CHART_DIR = result.root;
+    return result;
 }
 
-/** 恢复默认谱面根目录 */
-export async function resetChartRoot(): Promise<string> {
-    const root = await invoke<string>("chart_root_reset");
+/** 恢复默认谱面根目录，并把旧目录里的谱面移回默认目录 */
+export async function resetChartRoot(): Promise<ChartRootChangeResult> {
+    const result = await invoke<ChartRootChangeResult>("chart_root_reset");
     resetChartRootCache();
-    CHART_DIR = root;
-    return root;
+    CHART_DIR = result.root;
+    return result;
 }
 
 /**

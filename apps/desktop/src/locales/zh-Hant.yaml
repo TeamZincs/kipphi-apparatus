@@ -18,13 +18,16 @@ settings:
   groupVideo: 影片
   groupStorage: 譜面儲存
   chartPath: 儲存路徑
-  chartPathHint: 自訂譜面根目錄。切換後列表只顯示新目錄中的譜面，舊目錄的譜面不會自動搬移。
+  chartPathHint: 自訂譜面根目錄。切換時會自動把目前目錄中的譜面搬到新目錄，新目錄裡已存在的同名項目會跳過。
   chartPathPick: 選擇目錄
   chartPathReset: 恢復預設
   chartPathChanged: 譜面儲存路徑已更新。
   chartPathResetDone: 已恢復預設譜面儲存路徑。
-  chartPathPickConfirm: 切換後只顯示新目錄中的譜面，舊目錄的譜面不會自動搬移。確定切換嗎？
-  chartPathResetConfirm: 確定恢復預設譜面儲存路徑嗎？
+  chartPathMoved: 譜面儲存路徑已更新，已搬移 {count} 項舊內容。
+  chartPathSkipped: 新目錄已存在同名項目，已跳過：{names}
+  chartPathMoveErrors: 部分舊內容搬移失敗：{names}
+  chartPathPickConfirm: 切換後會把目前目錄中的譜面搬到新目錄；新目錄裡已存在的同名項目會跳過。確定切換嗎？
+  chartPathResetConfirm: 恢復預設會把目前目錄中的譜面搬回預設目錄；同名項目會跳過。確定恢復嗎？
   videoBufferSize: 解碼佇列深度
   videoBufferSizeHint: 允許同時排隊的壓縮塊數量。太小解碼器會餓，太大只會佔壓縮塊佇列，不佔輸出紋理。
   videoLookahead: 預解碼前瞻
