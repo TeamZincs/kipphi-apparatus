@@ -866,7 +866,8 @@ async function boot() {
         notesEditorCanvas,
         [0, 0, 600, 900],
         operationList,
-        respack
+        respack,
+        __APP_VERSION
     );
     notesEditor.holdKeyMode = KPASettings.holdKeyMode;
     notesEditor.target = chart.judgeLines[0];

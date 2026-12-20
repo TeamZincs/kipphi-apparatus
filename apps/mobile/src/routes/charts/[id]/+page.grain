@@ -850,7 +850,13 @@ import Button from "@kpa/ui/Button.grain";
         // 面板还没布局出来（尺寸为 0）的话这个比值会是 0 —— 等一帧再建。
         await new Promise((resolve) => requestAnimationFrame(resolve));
 
-        notesEditor = new NotesEditor(notesCanvas, fitEditorCanvas(notesCanvas), ops, respack as never);
+        notesEditor = new NotesEditor(
+            notesCanvas,
+            fitEditorCanvas(notesCanvas),
+            ops,
+            respack as never,
+            __APP_VERSION
+        );
         notesEditor.holdKeyMode = KPASettings.holdKeyMode;
         eventEditors = new EventSequenceEditors(eventsCanvas, fitEditorCanvas(eventsCanvas), ops, 0.5);
         // 功能页的曲线填充要读默认配置 / 当前线，并写 ghost 预览

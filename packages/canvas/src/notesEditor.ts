@@ -16,7 +16,6 @@ import {
     Op as O,
     type RGB,
     type TimeT,
-    VERSION,
     NNNode,
     NoteNode,
 } from "kipphi";
@@ -475,6 +474,8 @@ export class NotesEditor extends EventTarget {
         public clippingRect: LTWH,
         public operationList: O.OperationList,
         public respack: Respack,
+        /** 对应应用 package.json 里注入的版本号，只用于左下角水印 */
+        public appVersion = "?",
     ) {
         super();
         this.selectionManager = new SelectionManager();
@@ -2827,7 +2828,7 @@ export class NotesEditor extends EventTarget {
         drawLine(context, -halfW, 0, halfW, 0);
 
         context.fillStyle = "#EEE6";
-        context.fillText(`Kipphi v${VERSION}`, textPosX, -70);
+        context.fillText(`Kipphi Apparatus v${this.appVersion}`, textPosX, -70);
         context.fillText("by Zes-Minkey-Young", textPosX, -40);
         context.fillText("MIT Licensed", textPosX, -10);
 

@@ -17,8 +17,6 @@ import electron from 'vite-plugin-electron';
 
 import grain from '@graints/vite-plugin';
 
-import TAURI_CONF from './src-tauri/tauri.conf.json';
-
 const host = process.env.TAURI_DEV_HOST;
 
 /** 这几个包是本地 link 的项目仓库，各自的 `node_modules` 里可能还压着一份陈旧的 kipphi */
@@ -199,8 +197,6 @@ const assertCompilerFresh = (root: string): void => {
     );
 };
 
-const TAURI_CONF_VERSION = TAURI_CONF.version;
-
 const noFrontend = process.argv.includes('--no-frontend');
 /*
  * 用 Vite 的 `--mode electron` 判断，不要靠 `-- --electron`。
@@ -221,6 +217,11 @@ const isElectron =
 const CONFIG_DIR = dirname(fileURLToPath(import.meta.url));
 /** 仓库根：node_modules / static 都在这一层（bun workspaces 会提升到根） */
 const REPO_ROOT = resolve(CONFIG_DIR, '../..');
+
+/** 对应 app 的 package.json 版本：关于页和画布水印共用 */
+const APP_VERSION: string = JSON.parse(
+    readFileSync(resolve(CONFIG_DIR, 'package.json')).toString()
+).version;
 
 const getNPMPackageVersion = (packageName: string, stringified = true) => {
     const jsonContent = readFileSync(
@@ -696,7 +697,7 @@ export default defineConfig(({ mode }) => {
             }
         },
         define: {
-            __APP_VERSION: JSON.stringify(TAURI_CONF_VERSION),
+            __APP_VERSION: JSON.stringify(APP_VERSION),
             __PLAYER_VERSION: __playerVersion,
             __CANVAS_EDITOR_VERSION: __canvasEditorVersion,
             __KIPPHI_VERSION: __kipphiVersion,
