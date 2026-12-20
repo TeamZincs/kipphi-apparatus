@@ -2734,6 +2734,10 @@ export class NotesEditor extends EventTarget {
                     this.state = NotesEditorState.select;
                 }
         }
+
+        // 松手后状态/选区已经变化，必须重绘一帧：
+        // 否则暂停状态下拖出来的框会留在画布上，看起来像“没确定”框选。
+        this.draw(this.lastBeats);
     }
     /**
      * 放大时的网格细分倍数。
