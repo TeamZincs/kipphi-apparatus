@@ -103,7 +103,8 @@ npm 发布统一使用 **Trusted Publishing（GitHub OIDC）**，不再需要 `N
 - Allowed actions 里要勾选允许 `npm publish`（默认只允许 `npm stage publish`）；
 - 新建的 Trusted Publisher 配置必须在 **2 天内完成首次发布**，否则会过期，需要删除后重新创建；
 - 包 `package.json` 的 `repository.url` 必须与 GitHub 仓库一致（`grain` 三个包已补齐）；
-- 配置完成并验证发布成功后，可在 npm 包设置里关闭 token 发布权限并吊销旧的 `NPM_TOKEN`，trusted publishing 不受影响。
+- 配置完成并验证发布成功后，可在 npm 包设置里关闭 token 发布权限并吊销旧的 `NPM_TOKEN`，trusted publishing 不受影响；
+- 如果日志里出现 `OIDC token exchange error - package not found`，随后 `PUT` 报 404：这不是包不存在，而是 registry 没找到与该次 OIDC 身份匹配的 Trusted Publisher 配置。npm 会退回 setup-node 的占位 token 继续请求，于是表现为 404。请核对对应包的 Organization/User、Repository、Workflow filename，并确认勾选了 `npm publish`（新配置默认只允许 `npm stage publish`）。
 
 `kipphi-apparatus` 的 release workflow 默认只使用自带的 `GITHUB_TOKEN`（workflow 已声明 `permissions: contents: write`）。
 
