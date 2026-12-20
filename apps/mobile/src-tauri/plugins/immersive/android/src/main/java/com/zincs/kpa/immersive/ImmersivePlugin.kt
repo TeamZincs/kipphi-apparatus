@@ -2,14 +2,23 @@ package com.zincs.kpa.immersive
 
 import android.app.Activity
 import android.app.Application
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
 
+@InvokeArg
+class SetOrientationArgs {
+    var orientation: String = "unspecified"
+}
+
 /**
- * 隐藏 Android 顶部状态栏。
+ * 隐藏 Android 顶部状态栏，并提供屏幕方向控制。
  *
  * 用 Tauri 插件承载这段原生代码，避免修改 `gen/android` 生成目录。
  */
@@ -41,5 +50,24 @@ class ImmersivePlugin(private val activity: Activity) : Plugin(activity) {
             systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+    }
+
+    /**
+     * Android WebView 不支持 `screen.orientation.lock()`，全屏时由原生侧锁方向。
+     *
+     * 横屏用 SENSOR_LANDSCAPE，允许用户把手机倒过来继续用；
+     * `unspecified` 恢复系统默认（跟随自动旋转设置）。
+     */
+    @Command
+    fun setOrientation(invoke: Invoke) {
+        val args = invoke.parseArgs(SetOrientationArgs::class.java)
+
+        activity.requestedOrientation = when (args.orientation) {
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+
+        invoke.resolve()
     }
 }

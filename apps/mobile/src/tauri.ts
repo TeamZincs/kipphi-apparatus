@@ -24,6 +24,43 @@ export async function appDataDir(): Promise<string | null> {
 }
 
 /**
+ * 锁定屏幕方向；传 `"unspecified"` 恢复系统默认。
+ *
+ * Android WebView 不支持 Screen Orientation API 的 `lock()`（调用会 reject，
+ * 且不会真正旋转），Tauri 下改走本地插件的原生命令；浏览器调试仍用 Web API。
+ */
+export async function setScreenOrientation(
+    mode: 'landscape' | 'portrait' | 'unspecified'
+): Promise<void> {
+    if (isTauri()) {
+        try {
+            const { invoke } = await import('@tauri-apps/api/core');
+
+            await invoke('set_orientation', { orientation: mode });
+
+            return;
+        } catch {
+            // 掉到下面的 Web API 退路
+        }
+    }
+
+    try {
+        // 当前 TS 的 lib.dom 还没声明 `ScreenOrientation.lock`，这里补个类型
+        const orientation = screen.orientation as
+            | (ScreenOrientation & { lock?: (value: string) => Promise<void> })
+            | undefined;
+
+        if (mode === 'unspecified') {
+            orientation?.unlock?.();
+        } else {
+            await orientation?.lock?.(mode);
+        }
+    } catch {
+        // 桌面浏览器 / 部分 WebView 不支持锁方向
+    }
+}
+
+/**
  * 读打包进 resource 目录的默认 respack。
  *
  * 优先走 Tauri 的 fs（`resourceDir()/default/<filename>`），

@@ -129,6 +129,14 @@ async fn share_export_file(
         .map_err(|e| e.to_string())
 }
 
+/// 全屏时锁横屏 / 退出后恢复系统默认方向。
+///
+/// Android WebView 不支持 `screen.orientation.lock()`，走本地插件的原生命令。
+#[tauri::command]
+async fn set_orientation(app: tauri::AppHandle, orientation: String) -> Result<(), String> {
+    tauri_plugin_immersive::set_orientation(&app, &orientation).await
+}
+
 // 移动端入口。
 //
 // MCP bridge 和桌面端一样只在 debug 构建里装，方便 AI 直接读 DOM / 执行 JS。
@@ -168,7 +176,8 @@ pub fn run() {
             storage_paths_get,
             data_root_reset,
             open_path,
-            share_export_file
+            share_export_file,
+            set_orientation
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

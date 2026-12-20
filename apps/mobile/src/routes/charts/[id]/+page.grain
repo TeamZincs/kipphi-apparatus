@@ -81,7 +81,7 @@
         playerHitEffectNoFollows,
         playerShowsCurve
     } from "#/store";
-    import { readDefaultRespackFile } from "#/tauri";
+    import { readDefaultRespackFile, setScreenOrientation } from "#/tauri";
 import { _, _i18n } from "#/i18n";
 import { shareChartExport } from "#/share";
 import Button from "@kpa/ui/Button.grain";
@@ -1427,12 +1427,10 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
 
         requestAnimationFrame(() => player?.useNewAspect());
 
-        try {
-            if (isFullscreen) void screen.orientation?.lock?.("landscape");
-            else screen.orientation?.unlock?.();
-        } catch {
-            // 桌面浏览器 / 部分 WebView 不支持锁方向
-        }
+        // Android WebView 的 `screen.orientation.lock()` 不可用，
+        // 统一走封装：Tauri 下走原生命令，浏览器调试退回 Web API。
+        // 退出全屏回到编辑器，编辑器按竖屏布局设计，恢复竖屏锁定。
+        void setScreenOrientation(isFullscreen ? "landscape" : "portrait");
     }
 
     /**
@@ -1770,6 +1768,9 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
 </script>
 
 <script onmount>
+    // 编辑器按竖屏布局设计，进入页面就锁竖屏；退出页面时恢复系统默认方向。
+    void setScreenOrientation("portrait");
+
     document.addEventListener("fullscreenchange", onFullscreenChange);
 
     /*
@@ -1900,6 +1901,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
         unsubscribeLastSaved?.();
 
         document.removeEventListener("fullscreenchange", onFullscreenChange);
+        void setScreenOrientation("unspecified");
         window.removeEventListener("error", onWindowError);
         window.removeEventListener("unhandledrejection", onRejection);
         window.removeEventListener("beforeunload", warnBeforeUnload);
