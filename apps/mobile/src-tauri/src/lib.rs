@@ -153,6 +153,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_sharekit::init())
+        .plugin(tauri_plugin_immersive::init())
         .setup(|app| {
             let handle = app.handle();
             let base = default_data_root(handle);

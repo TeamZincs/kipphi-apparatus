@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-immersive"
+version = "0.1.0"
+description = "Hide the Android status bar for Kipphi Mobile"
+edition = "2021"
+license = "MIT"
+links = "tauri-plugin-immersive"
+
+[dependencies]
+tauri = "2.12"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

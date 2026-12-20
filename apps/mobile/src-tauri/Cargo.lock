@@ -1907,6 +1907,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-fs",
+ "tauri-plugin-immersive",
  "tauri-plugin-mcp-bridge",
  "tauri-plugin-opener",
  "tauri-plugin-sharekit",
@@ -3815,6 +3816,14 @@ dependencies = [
  "thiserror 2.0.17",
  "toml 1.1.8+spec-1.1.0",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-immersive"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

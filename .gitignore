@@ -15,7 +15,9 @@ apps/desktop/src-tauri/target
 apps/mobile/src-tauri/target
 # 双端共用的 Cargo target（见 .cargo/config.toml）
 /target/
-apps/mobile/src-tauri/gen/schemas/android-schema.json
+# Tauri 生成的移动端原生工程（由 `tauri android init` 生成，不纳入版本控制）
+apps/mobile/src-tauri/gen/
+
 # 搬家后遗留的空壳（只剩 target，删掉后可去掉这行）
 /src-tauri/
 
