@@ -348,6 +348,9 @@ export class NotesEditor extends EventTarget {
     /** 松手时指针是否落在画布内（拖出即放只有在画布内才真的放） */
     private pointerInsideCanvas = false;
 
+    /** 当前主指针 id；多指时只认第一根按下的指针，避免副手打断手势 */
+    private activePointerId: number | null = null;
+
     /** 这次按下落在工具栏按钮上（松手时不再走画布逻辑） */
     private toolbarPressed = false;
 
@@ -533,13 +536,20 @@ export class NotesEditor extends EventTarget {
         resizeObserver.observe(this.canvas);
 
         this.context = this.canvas.getContext("2d");
+
         on(
-            ["mousedown", "touchstart"],
+            ["pointerdown"],
             this.canvas,
             (event) => {
-                // 触摸事件已经完整处理这次手势；阻止浏览器在 touchend 后
-                // 再补发一套 mousedown/mouseup，否则一次点击会落两次子。
-                if (event.type === "touchstart") event.preventDefault();
+                if (this.activePointerId !== null) return;
+
+                this.activePointerId = event.pointerId;
+                try {
+                    this.canvas.setPointerCapture(event.pointerId);
+                } catch {
+                    // 不支持 pointer capture 的环境退化为普通事件
+                }
+
                 this.downHandler(event);
             },
             { passive: false },
@@ -547,10 +557,11 @@ export class NotesEditor extends EventTarget {
         /*
          * 指针离开画布：**轴向拖动要中断**。
          *
-         * 否则在画布外松手（`mouseup` 落在别的元素上）时 `pan` 不会被清，
-         * 鼠标移回来还是"拖着"的状态。
+         * 捕获期间 pointerleave 会延迟到松手之后，真正的中断由 pointercancel 负责。
          */
-        on(["pointerleave", "pointercancel"], this.canvas, () => {
+        on(["pointerleave"], this.canvas, () => {
+            if (this.activePointerId !== null) return;
+
             if (this.pan) {
                 this.pan = null;
                 this.draw();
@@ -558,20 +569,57 @@ export class NotesEditor extends EventTarget {
 
             this.stopEdgeScroll();
         });
+        on(["pointercancel"], this.canvas, (event) => {
+            if (
+                this.activePointerId !== null &&
+                event.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            this.activePointerId = null;
+            this.toolbarPressed = false;
+            this.preview = null;
+            this.pasteGhosts = [];
+            this.rpeHoldActive = false;
+            this.dragGhost = null;
+            this.dragGroupStart = null;
+            this.bodyGrip = null;
+            this.wholeHold = null;
+            this.pan = null;
+            this.stopEdgeScroll();
+            this.draw(this.lastBeats);
+        });
+        on(["pointerup"], this.canvas, (event) => {
+            if (
+                this.activePointerId !== null &&
+                event.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            this.activePointerId = null;
+            this.upHandler(event);
+        });
         on(
-            ["mouseup", "touchend"],
+            ["pointermove"],
             this.canvas,
             (event) => {
-                if (event.type === "touchend") event.preventDefault();
-                this.upHandler(event);
-            },
-            { passive: false },
-        );
-        on(
-            ["mousemove", "touchmove"],
-            this.canvas,
-            (event) => {
-                if (event.type === "touchmove") event.preventDefault();
+                if (
+                    this.activePointerId !== null &&
+                    event.pointerId !== this.activePointerId
+                ) {
+                    return;
+                }
+
+                // 触摸没有悬停：没有主指针在按时的 touch pointermove 直接忽略
+                if (
+                    this.activePointerId === null &&
+                    event.pointerType === "touch"
+                ) {
+                    return;
+                }
+
                 this.moveHandler(event);
                 // 放置预览跟着指针走（下一行的 draw 监听器会把它画出来）
                 this.movePreview();
@@ -579,9 +627,16 @@ export class NotesEditor extends EventTarget {
             { passive: false },
         );
         on(
-            ["mousedown", "mousemove", "touchstart", "touchmove"],
+            ["pointerdown", "pointermove"],
             this.canvas,
             (event) => {
+                if (
+                    this.activePointerId !== null &&
+                    event.pointerId !== this.activePointerId
+                ) {
+                    return;
+                }
+
                 if (this.drawn) {
                     return;
                 }
@@ -966,7 +1021,7 @@ export class NotesEditor extends EventTarget {
         }
         this.draw();
     }
-    moveHandler(event: TouchEvent | MouseEvent) {
+    moveHandler(event: PointerEvent) {
         const [offsetX, offsetY] = getOffsetCoordFromEvent(event, this.canvas);
         const canvasCoord = (this.canvasPoint = new Coordinate(offsetX, offsetY)
             .mul(this.elementMatrixInverted)
@@ -1217,7 +1272,7 @@ export class NotesEditor extends EventTarget {
 
 
 
-    private updateEdgeScroll(event: TouchEvent | MouseEvent): void {
+    private updateEdgeScroll(event: PointerEvent): void {
         if (!this.edgeScrollEnabled || this.pan || !this.isDraggingElement()) {
             this.stopEdgeScroll();
 
@@ -1959,19 +2014,14 @@ export class NotesEditor extends EventTarget {
      * 而 `downHandler` 里的 `canvasCoord` 是模型坐标（过了相机矩阵），
      * 两者不是一回事 —— 之前拿模型坐标去判命中，永远打不中。
      */
-    private pointerInBitmap(event: TouchEvent | MouseEvent): { x: number; y: number } {
+    private pointerInBitmap(event: PointerEvent): { x: number; y: number } {
         const rect = this.canvas.getBoundingClientRect();
-        const source =
-            "touches" in event
-                ? (event.touches[0] ?? event.changedTouches[0])
-                : (event as MouseEvent);
-
         const scaleX = rect.width ? this.logicalWidth / rect.width : 1;
         const scaleY = rect.height ? this.logicalHeight / rect.height : 1;
 
         return {
-            x: (source.clientX - rect.left) * scaleX,
-            y: (source.clientY - rect.top) * scaleY,
+            x: (event.clientX - rect.left) * scaleX,
+            y: (event.clientY - rect.top) * scaleY,
         };
     }
 
@@ -2494,7 +2544,7 @@ export class NotesEditor extends EventTarget {
      * `moveHandler` 里有一份相同的换算，但那段还要算 `timeT` 给拖动改时间用，
      * 拆出来会把那边搅乱 —— 这里只给"松手"用（拖出即放要按离开的位置落音符）。
      */
-    private updatePointedFrom(event: TouchEvent | MouseEvent): void {
+    private updatePointedFrom(event: PointerEvent): void {
         // 松手落在画布外（比如滑回了播放器上）就不更新，也标记为"不在画布内"，
         // 免得拿上一次的坐标在莫名其妙的地方放音符
         const point = this.pointerInBitmap(event);
@@ -2525,7 +2575,7 @@ export class NotesEditor extends EventTarget {
         this.pointedTime = this.timeMap.get(attached);
     }
 
-    downHandler(event: TouchEvent | MouseEvent) {
+    downHandler(event: PointerEvent) {
         const { width, height } = this.canvas;
         // console.log(width, height)
         const [offsetX, offsetY] = getOffsetCoordFromEvent(event, this.canvas);
@@ -2549,7 +2599,7 @@ export class NotesEditor extends EventTarget {
             return;
         }
 
-        // 触屏没有 mousemove 预热，按下时指向的还是上一次位置；
+        // 触屏没有悬停 pointermove 预热，按下时指向的还是上一次位置；
         // edit / placingHold 的预览必须用这次按下的位置开始。
         this.updatePointedFrom(event);
 
@@ -2644,7 +2694,7 @@ export class NotesEditor extends EventTarget {
                 break;
         }
     }
-    upHandler(event: TouchEvent | MouseEvent) {
+    upHandler(event: PointerEvent) {
         // 边缘滚动只在拖动期间有效
         this.stopEdgeScroll();
 

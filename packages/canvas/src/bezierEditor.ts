@@ -27,21 +27,54 @@ export class BezierEditor extends EventTarget {
     state = BezierEditorState.select;
     drawn = false;
     private observer: ResizeObserver;
+    /** 当前主指针 id；多指时只认第一根按下的指针 */
+    private activePointerId: number | null = null;
     /** 挂载时给的回调，比 addEventListener 好处是「只留最后一个」 */
     private onChange: (() => void) | null = null;
     constructor() {
         super();
         this.canvas.width = this.canvas.height = this.size;
         this.context = this.canvas.getContext("2d");
-        on(["mousedown", "touchstart"], this.canvas, (e) => {
+        on(["pointerdown"], this.canvas, (e) => {
+            if (this.activePointerId !== null) return;
+
+            this.activePointerId = e.pointerId;
+            try {
+                this.canvas.setPointerCapture(e.pointerId);
+            } catch {
+                // 不支持 pointer capture 的环境退化为普通事件
+            }
+
             this.downHandler(e);
             this.update();
         });
-        on(["mousemove", "touchmove"], this.canvas, (e) => {
+        on(["pointermove"], this.canvas, (e) => {
+            if (
+                this.activePointerId !== null &&
+                e.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            if (
+                this.activePointerId === null &&
+                e.pointerType === "touch"
+            ) {
+                return;
+            }
+
             this.moveHandler(e);
             this.update();
         });
-        on(["mouseup", "touchend", "mouseleave"], this.canvas, (e) => {
+        on(["pointerup", "pointercancel"], this.canvas, (e) => {
+            if (
+                this.activePointerId !== null &&
+                e.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            this.activePointerId = null;
             this.upHandler(e);
             this.update();
         });
@@ -170,7 +203,7 @@ export class BezierEditor extends EventTarget {
         this.matrix = identity.translate(0, size).scale(size, -size);
         this.matrixInverted = this.matrix.invert();
     }
-    downHandler(event: MouseEvent | TouchEvent) {
+    downHandler(event: PointerEvent) {
         const { x, y } = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -187,7 +220,7 @@ export class BezierEditor extends EventTarget {
             this.state = BezierEditorState.selectingEnd;
         }
     }
-    moveHandler(event: MouseEvent | TouchEvent) {
+    moveHandler(event: PointerEvent) {
         if (this.state === BezierEditorState.select) {
             return;
         }
@@ -204,7 +237,7 @@ export class BezierEditor extends EventTarget {
             this.endPoint = coord;
         }
     }
-    upHandler(event: TouchEvent | MouseEvent) {
+    upHandler(event: PointerEvent) {
         if (
             this.state === BezierEditorState.selectingStart ||
             this.state === BezierEditorState.selectingEnd

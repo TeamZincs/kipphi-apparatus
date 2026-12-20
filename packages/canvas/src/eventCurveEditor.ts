@@ -278,7 +278,7 @@ export class EventSequenceEditors extends EventTarget {
      *
      * 和音符侧同一套规则：越靠边越快，上限每秒半个视野。
      */
-    updateEdgeScroll(event: MouseEvent | TouchEvent): void {
+    updateEdgeScroll(event: PointerEvent): void {
         const editor = this.activatedEditor as unknown as {
             state?: number;
         } | null;
@@ -652,7 +652,22 @@ export class EventSequenceEditors extends EventTarget {
         this.effectShader.timeBasis = timeBasis;
         this.effectVar.timeBasis = timeBasis;
 
-        on(["mousemove", "touchmove"], this.canvas, (event) => {
+        on(["pointermove"], this.canvas, (event) => {
+            if (
+                this.activePointerId !== null &&
+                event.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            // 触摸没有悬停：没有主指针在按时的 touch pointermove 直接忽略
+            if (
+                this.activePointerId === null &&
+                event.pointerType === "touch"
+            ) {
+                return;
+            }
+
             const editor = this.activatedEditor;
 
             // 正在轴向拖动：只平移，不转发给编辑器的 moveHandler
@@ -694,7 +709,16 @@ export class EventSequenceEditors extends EventTarget {
 
             this.draw();
         });
-        on(["mousedown", "touchstart"], this.canvas, (event) => {
+        on(["pointerdown"], this.canvas, (event) => {
+            if (this.activePointerId !== null) return;
+
+            this.activePointerId = event.pointerId;
+            try {
+                this.canvas.setPointerCapture(event.pointerId);
+            } catch {
+                // 不支持 pointer capture 的环境退化为普通事件
+            }
+
             // 按钮优先：命中就吃掉这次事件，不走编辑器的选中逻辑
             const point = this.pointerInBitmap(event);
 
@@ -776,10 +800,11 @@ export class EventSequenceEditors extends EventTarget {
         /*
          * 指针离开画布：**轴向拖动要中断**。
          *
-         * 否则在画布外松手（`mouseup` 落在别的元素上）时 `pan` 不会被清，
-         * 鼠标移回来还是"拖着"的状态。顺带停掉边缘滚动。
+         * 捕获期间 pointerleave 会延迟到松手之后，真正的中断由 pointercancel 负责。
          */
-        on(["pointerleave", "pointercancel"], this.canvas, () => {
+        on(["pointerleave"], this.canvas, () => {
+            if (this.activePointerId !== null) return;
+
             if (this.pan) {
                 this.pan = null;
                 this.draw(this.lastBeats);
@@ -787,7 +812,40 @@ export class EventSequenceEditors extends EventTarget {
 
             this.stopEdgeScroll();
         });
-        on(["mouseup", "touchend"], this.canvas, (event) => {
+        on(["pointercancel"], this.canvas, (event) => {
+            if (
+                this.activePointerId !== null &&
+                event.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            this.activePointerId = null;
+            this.buttonPressed = false;
+            this.dragOverTrash = false;
+
+            if (this.pan) {
+                const anyEditor = this.activatedEditor as unknown as {
+                    xPanning?: boolean;
+                };
+
+                anyEditor.xPanning = false;
+            }
+
+            this.pan = null;
+            this.stopEdgeScroll();
+            this.draw(this.lastBeats);
+        });
+        on(["pointerup"], this.canvas, (event) => {
+            if (
+                this.activePointerId !== null &&
+                event.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            this.activePointerId = null;
+
             // onClick 是在 release 里触发的，必须先交给按钮
             const point = this.pointerInBitmap(event);
 
@@ -984,6 +1042,9 @@ export class EventSequenceEditors extends EventTarget {
     /** 模式按钮当前是否可见（总览里不显示） */
     private modesVisible = false;
 
+    /** 当前主指针 id；多指时只认第一根按下的指针，避免副手打断手势 */
+    private activePointerId: number | null = null;
+
     /** 这次按下落在按钮上（松手时不要转发给子编辑器） */
     private buttonPressed = false;
 
@@ -1044,7 +1105,7 @@ export class EventSequenceEditors extends EventTarget {
         axis?: "x" | "time" | "free";
     } | null = null;
 
-    private panBy(event: MouseEvent | TouchEvent): void {
+    private panBy(event: PointerEvent): void {
         const pan = this.pan;
 
         if (!pan) return;
@@ -1617,18 +1678,14 @@ export class EventSequenceEditors extends EventTarget {
     }
 
     /** 事件坐标 -> 位图像素坐标（按钮是屏幕空间画的） */
-    private pointerInBitmap(event: MouseEvent | TouchEvent): { x: number; y: number } {
+    private pointerInBitmap(event: PointerEvent): { x: number; y: number } {
         const rect = this.canvas.getBoundingClientRect();
-        const source =
-            "touches" in event
-                ? (event.touches[0] ?? event.changedTouches[0])
-                : (event as MouseEvent);
         const scaleX = rect.width ? this.logicalWidth / rect.width : 1;
         const scaleY = rect.height ? this.logicalHeight / rect.height : 1;
 
         return {
-            x: (source.clientX - rect.left) * scaleX,
-            y: (source.clientY - rect.top) * scaleY
+            x: (event.clientX - rect.left) * scaleX,
+            y: (event.clientY - rect.top) * scaleY
         };
     }
 
@@ -2543,9 +2600,9 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         );
     }
 
-    abstract moveHandler(event: MouseEvent | TouchEvent): void;
-    abstract downHandler(event: MouseEvent | TouchEvent): void;
-    abstract upHandler(event: MouseEvent | TouchEvent): void;
+    abstract moveHandler(event: PointerEvent): void;
+    abstract downHandler(event: PointerEvent): void;
+    abstract upHandler(event: PointerEvent): void;
 
     initContext() {
         const centerX = this.clippingRect[0] + this.clippingRect[2] / 2;
@@ -3809,7 +3866,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             });
         }
     }
-    override moveHandler(event: MouseEvent | TouchEvent) {
+    override moveHandler(event: PointerEvent) {
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -3817,8 +3874,8 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             this.canvasMatrixInverted,
         ));
     }
-    override upHandler(event: MouseEvent | TouchEvent): void {}
-    override downHandler(event: MouseEvent | TouchEvent): void {
+    override upHandler(event: PointerEvent): void {}
+    override downHandler(event: PointerEvent): void {
         const context = this.context;
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
@@ -5722,7 +5779,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         context.restore();
     }
 
-    moveHandler(event: MouseEvent | TouchEvent) {
+    moveHandler(event: PointerEvent) {
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -5993,7 +6050,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
           this.operationList.do(new O.ComplexOperation(...operations));
         }
     }
-    downHandler(event: MouseEvent | TouchEvent) {
+    downHandler(event: PointerEvent) {
         // 所有的数值性事件，包括X/Y缩放，都一定存在
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
@@ -6111,7 +6168,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                 break;
         }
     }
-    upHandler(event: MouseEvent | TouchEvent) {
+    upHandler(event: PointerEvent) {
         // 边缘滚动只在拖动期间有效
         this.parentEditorSet.stopEdgeScroll();
 
@@ -6509,7 +6566,7 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
         super(type, canvas, clippingRect, operationList, parentEditorSet);
         this.updateMatrix();
     }
-    override moveHandler(event: MouseEvent | TouchEvent): void {
+    override moveHandler(event: PointerEvent): void {
         const coord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -6550,7 +6607,7 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
         }
     }
 
-    downHandler(event: MouseEvent | TouchEvent) {
+    downHandler(event: PointerEvent) {
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -6594,7 +6651,7 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
         }
     }
 
-    upHandler(event: MouseEvent | TouchEvent) {
+    upHandler(event: PointerEvent) {
         // 边缘滚动只在拖动期间有效
         this.parentEditorSet.stopEdgeScroll();
 
@@ -6718,7 +6775,7 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
         super(type, canvas, clippingRect, operationList, parentEditorSet);
         this.updateMatrix();
     }
-    override moveHandler(event: MouseEvent | TouchEvent): void {
+    override moveHandler(event: PointerEvent): void {
         const coord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -6759,7 +6816,7 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
         }
     }
 
-    downHandler(event: MouseEvent | TouchEvent) {
+    downHandler(event: PointerEvent) {
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
@@ -6803,7 +6860,7 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
         }
     }
 
-    upHandler(event: MouseEvent | TouchEvent) {
+    upHandler(event: PointerEvent) {
         // 边缘滚动只在拖动期间有效
         this.parentEditorSet.stopEdgeScroll();
 

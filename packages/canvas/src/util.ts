@@ -104,31 +104,40 @@ export function on<K extends keyof HTMLElementEventMap>(
 }
 
 /**
- * To get offset coordinates from mouse or touch
+ * 画布编辑器支持的输入事件（主交互已统一使用 PointerEvent，
+ * 这里保留 Mouse/Touch 兼容贝塞尔等小画布组件）。
+ */
+export type EditorInputEvent = PointerEvent | MouseEvent | TouchEvent;
+
+/**
+ * To get offset coordinates from pointer / mouse / touch
  * @param event
  * @param element
  * @returns
  */
 export const getOffsetCoordFromEvent: (
-    event: MouseEvent | TouchEvent,
+    event: EditorInputEvent,
     element: HTMLElement,
 ) => [number, number] = (
-    event: MouseEvent | TouchEvent,
+    event: EditorInputEvent,
     element: HTMLElement,
 ) => {
-    if (event instanceof MouseEvent) {
-        return [event.offsetX, event.offsetY];
-    } else {
+    if ("touches" in event) {
         const [left, top] = getOffset(element); // 不是简单的offsetLeft，因为offsetLeft是相对于offsetParent的
         return [
             event.changedTouches[0].clientX - left,
             event.changedTouches[0].clientY - top,
         ];
     }
+
+    // 统一用 client 坐标换算：pointer capture 期间指针移出画布也能得到正确位置，
+    // 且和 pointerInBitmap 的换算方式一致。
+    const [left, top] = getOffset(element);
+    return [event.clientX - left, event.clientY - top];
 };
 
 export const getCanvasCoordFromEvent = (
-    event: MouseEvent | TouchEvent,
+    event: EditorInputEvent,
     canvas: HTMLCanvasElement,
     eleMatInv: Matrix33,
     canvasMatInv: Matrix33,

@@ -31,6 +31,8 @@ export class EasingCanvas extends EventTarget {
     elementMatrixInverted!: Matrix33;
     holding: "left" | "right" | null = null;
     nodeSize: number = 32;
+    /** 当前主指针 id；多指时只认第一根按下的指针 */
+    private activePointerId: number | null = null;
 
     constructor(canvas: HTMLCanvasElement, rect: LTWH) {
         super();
@@ -61,7 +63,16 @@ export class EasingCanvas extends EventTarget {
 
         resize();
 
-        on(["mousedown", "touchstart"], this.canvas, (e) => {
+        on(["pointerdown"], this.canvas, (e) => {
+            if (this.activePointerId !== null) return;
+
+            this.activePointerId = e.pointerId;
+            try {
+                this.canvas.setPointerCapture(e.pointerId);
+            } catch {
+                // 不支持 pointer capture 的环境退化为普通事件
+            }
+
             if (!this.elementMatrixInverted) return;
 
             const offset = getCanvasCoordFromEvent(
@@ -78,7 +89,21 @@ export class EasingCanvas extends EventTarget {
 
             this.draw(this.lastEasing);
         });
-        on(["mousemove", "touchmove"], this.canvas, (e) => {
+        on(["pointermove"], this.canvas, (e) => {
+            if (
+                this.activePointerId !== null &&
+                e.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            if (
+                this.activePointerId === null &&
+                e.pointerType === "touch"
+            ) {
+                return;
+            }
+
             if (!this.holding || !this.elementMatrixInverted) return;
 
             const offset = getCanvasCoordFromEvent(
@@ -98,13 +123,24 @@ export class EasingCanvas extends EventTarget {
                 this.redrawWithNewBounds(null, arg);
             }
         });
-        on(["mouseup", "touchend", "mouseleave"], this.canvas, () => {
+        const finishHolding = () => {
             if (!this.holding) return;
 
             this.holding = null;
             this.dispatchEvent(
                 new CustomEvent("change", { detail: this.lastEasing })
             );
+        };
+        on(["pointerup", "pointercancel"], this.canvas, (e) => {
+            if (
+                this.activePointerId !== null &&
+                e.pointerId !== this.activePointerId
+            ) {
+                return;
+            }
+
+            this.activePointerId = null;
+            finishHolding();
         });
     }
 
