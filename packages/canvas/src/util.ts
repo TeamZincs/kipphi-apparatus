@@ -96,9 +96,10 @@ export function on<K extends keyof HTMLElementEventMap>(
     eventTypes: K[],
     element: HTMLElement,
     handler: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any,
+    options?: AddEventListenerOptions,
 ) {
     for (let type of eventTypes) {
-        element.addEventListener(type, handler);
+        element.addEventListener(type, handler, options);
     }
 }
 

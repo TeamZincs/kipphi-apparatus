@@ -533,9 +533,17 @@ export class NotesEditor extends EventTarget {
         resizeObserver.observe(this.canvas);
 
         this.context = this.canvas.getContext("2d");
-        on(["mousedown", "touchstart"], this.canvas, (event) => {
-            this.downHandler(event);
-        });
+        on(
+            ["mousedown", "touchstart"],
+            this.canvas,
+            (event) => {
+                // 触摸事件已经完整处理这次手势；阻止浏览器在 touchend 后
+                // 再补发一套 mousedown/mouseup，否则一次点击会落两次子。
+                if (event.type === "touchstart") event.preventDefault();
+                this.downHandler(event);
+            },
+            { passive: false },
+        );
         /*
          * 指针离开画布：**轴向拖动要中断**。
          *
@@ -550,14 +558,26 @@ export class NotesEditor extends EventTarget {
 
             this.stopEdgeScroll();
         });
-        on(["mouseup", "touchend"], this.canvas, (event) =>
-            this.upHandler(event),
+        on(
+            ["mouseup", "touchend"],
+            this.canvas,
+            (event) => {
+                if (event.type === "touchend") event.preventDefault();
+                this.upHandler(event);
+            },
+            { passive: false },
         );
-        on(["mousemove", "touchmove"], this.canvas, (event) => {
-            this.moveHandler(event);
-            // 放置预览跟着指针走（下一行的 draw 监听器会把它画出来）
-            this.movePreview();
-        });
+        on(
+            ["mousemove", "touchmove"],
+            this.canvas,
+            (event) => {
+                if (event.type === "touchmove") event.preventDefault();
+                this.moveHandler(event);
+                // 放置预览跟着指针走（下一行的 draw 监听器会把它画出来）
+                this.movePreview();
+            },
+            { passive: false },
+        );
         on(
             ["mousedown", "mousemove", "touchstart", "touchmove"],
             this.canvas,
@@ -2528,6 +2548,10 @@ export class NotesEditor extends EventTarget {
 
             return;
         }
+
+        // 触屏没有 mousemove 预热，按下时指向的还是上一次位置；
+        // edit / placingHold 的预览必须用这次按下的位置开始。
+        this.updatePointedFrom(event);
 
         const coord = canvasCoord.mul(this.matrixInverted);
         const { x, y } = coord;
