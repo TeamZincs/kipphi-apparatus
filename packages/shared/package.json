@@ -10,6 +10,7 @@
         "./mime": "./src/mime.ts",
         "./mime-types": "./src/mime-types.ts",
         "./uncompress": "./src/uncompress.ts",
+        "./export-chart": "./src/exportChart.ts",
         "./workers/unzip.worker": "./src/workers/unzip.worker.ts",
         "./time": "./src/time.ts"
     },

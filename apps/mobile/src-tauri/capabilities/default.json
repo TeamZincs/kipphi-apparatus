@@ -25,7 +25,9 @@
         "$APPDATA/respack",
         "$APPDATA/respack/**",
         "$APPDATA/downloads",
-        "$APPDATA/downloads/**"
+        "$APPDATA/downloads/**",
+        "$APPCACHE/exports",
+        "$APPCACHE/exports/**"
       ]
     },
     "fs:allow-resource-read-recursive",

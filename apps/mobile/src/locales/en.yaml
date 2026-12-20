@@ -366,6 +366,10 @@ history:
 export:
   convertToRPEJSONOnly: Convert to RPEJSON Only
   exportPEZ: Export PEZ File
+  shareTitle: Export & Share
+  sharePEZ: Share PEZ File
+  shareRPE: Share RPE JSON
+  working: Exporting…
   noShaderSupport: KPA only packages textures, not shaders. (In fact, it does not support using shaders)
 about:
   title: About

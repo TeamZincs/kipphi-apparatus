@@ -308,6 +308,10 @@ export interface I18nMapping {
 "history.openFromError": never;
 "export.convertToRPEJSONOnly": never;
 "export.exportPEZ": never;
+"export.shareTitle": never;
+"export.sharePEZ": never;
+"export.shareRPE": never;
+"export.working": never;
 "export.noShaderSupport": never;
 "about.title": never;
 "about.desc": never;
