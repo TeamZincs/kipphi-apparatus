@@ -153,10 +153,6 @@ const createWindow = () => {
 
 // ============== 目录路径 ==============
 let APP_DATA_DIR: string;
-let CHART_DIR: string;
-let TRASH_DIR: string;
-let RESPACK_DIR: string;
-let DOWNLOAD_DIR: string;
 
 function simplifyWindowsPath(targetPath: string): string {
     if (process.platform === "win32" && targetPath.startsWith("\\\\?\\")) {
@@ -167,7 +163,28 @@ function simplifyWindowsPath(targetPath: string): string {
     return targetPath;
 }
 
-let customChartRoot: string | null = null;
+interface StoragePaths {
+    APP_DATA_DIR: string;
+    DATA_ROOT: string;
+    CHART_DIR: string;
+    TRASH_DIR: string;
+    RESPACK_DIR: string;
+    DOWNLOAD_DIR: string;
+}
+
+function storagePathsFromBase(base: string): StoragePaths {
+    return {
+        APP_DATA_DIR: APP_DATA_DIR,
+        DATA_ROOT: base,
+        CHART_DIR: path.join(base, "charts"),
+        TRASH_DIR: path.join(base, "trash"),
+        RESPACK_DIR: path.join(base, "respack"),
+        DOWNLOAD_DIR: path.join(base, "downloads"),
+    };
+}
+
+let customDataRoot: string | null = null;
+let legacyChartRoot: string | null = null;
 let chartRootLoaded = false;
 
 function chartRootConfigPath(): string {
@@ -180,62 +197,80 @@ function loadChartRootConfig(): void {
 
     try {
         const raw = JSON.parse(readFileSync(chartRootConfigPath(), "utf-8"));
-        if (typeof raw.chartRoot === "string" && raw.chartRoot.trim() && existsSync(raw.chartRoot)) {
-            customChartRoot = simplifyWindowsPath(path.resolve(raw.chartRoot));
+
+        if (typeof raw.dataRoot === "string" && raw.dataRoot.trim() && existsSync(raw.dataRoot)) {
+            customDataRoot = simplifyWindowsPath(path.resolve(raw.dataRoot));
+        } else if (typeof raw.chartRoot === "string" && raw.chartRoot.trim() && existsSync(raw.chartRoot)) {
+            legacyChartRoot = simplifyWindowsPath(path.resolve(raw.chartRoot));
         }
     } catch {
         // 没有配置或配置损坏时使用默认目录
     }
 }
 
-function saveChartRootConfig(root: string | null): void {
+function saveDataRootConfig(root: string | null): void {
     const file = chartRootConfigPath();
 
     try {
         if (root) {
-            writeFileSync(file, JSON.stringify({ chartRoot: root }, null, 2), "utf-8");
+            writeFileSync(file, JSON.stringify({ dataRoot: root }, null, 2), "utf-8");
         } else {
             rmSync(file, { force: true });
         }
     } catch (error) {
-        console.error("[chart-root] 保存谱面目录配置失败:", error);
+        console.error("[data-root] 保存数据目录配置失败:", error);
     }
 }
 
-function getAppDataDir() {
+function getAppDataDir(): StoragePaths {
     if (!APP_DATA_DIR) {
-        APP_DATA_DIR = path.join(app.getPath("userData"));
-        TRASH_DIR = path.join(APP_DATA_DIR, "trash");
-        RESPACK_DIR = path.join(APP_DATA_DIR, "respack");
-        DOWNLOAD_DIR = path.join(APP_DATA_DIR, "downloads");
+        APP_DATA_DIR = path.resolve(app.getPath("userData"));
     }
 
     loadChartRootConfig();
-    CHART_DIR = customChartRoot || path.join(APP_DATA_DIR, "charts");
-    return { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR };
+
+    if (customDataRoot && existsSync(customDataRoot)) {
+        return storagePathsFromBase(customDataRoot);
+    }
+
+    if (legacyChartRoot && existsSync(legacyChartRoot)) {
+        return {
+            APP_DATA_DIR,
+            DATA_ROOT: legacyChartRoot,
+            CHART_DIR: legacyChartRoot,
+            TRASH_DIR: path.join(APP_DATA_DIR, "trash"),
+            RESPACK_DIR: path.join(APP_DATA_DIR, "respack"),
+            DOWNLOAD_DIR: path.join(APP_DATA_DIR, "downloads"),
+        };
+    }
+
+    return storagePathsFromBase(APP_DATA_DIR);
 }
 
-async function migrateChartRoot(oldRoot: string, newRoot: string) {
-    const result: { root: string; moved: number; skipped: string[]; errors: string[] } = {
-        root: newRoot,
+async function migrateDirectory(oldDir: string, newDir: string, excluded: string[] = []) {
+    const result = {
         moved: 0,
-        skipped: [],
-        errors: [],
+        skipped: [] as string[],
+        errors: [] as string[],
     };
 
-    if (!oldRoot || oldRoot === newRoot || !(await pathExists(oldRoot))) return result;
+    if (!oldDir || oldDir === newDir || !(await pathExists(oldDir))) return result;
+
+    await ensureDir(newDir);
 
     let entries;
     try {
-        entries = await fs.readdir(oldRoot, { withFileTypes: true });
+        entries = await fs.readdir(oldDir, { withFileTypes: true });
     } catch (error) {
         result.errors.push(`无法读取旧目录: ${error instanceof Error ? error.message : String(error)}`);
         return result;
     }
 
     for (const entry of entries) {
-        const src = path.join(oldRoot, entry.name);
-        const dest = path.join(newRoot, entry.name);
+        if (excluded.includes(entry.name)) continue;
+
+        const src = path.join(oldDir, entry.name);
+        const dest = path.join(newDir, entry.name);
 
         if (await pathExists(dest)) {
             result.skipped.push(entry.name);
@@ -245,7 +280,7 @@ async function migrateChartRoot(oldRoot: string, newRoot: string) {
         try {
             try {
                 await fs.rename(src, dest);
-            } catch (error) {
+            } catch {
                 // 跨盘（例如 C: → D:）rename 会失败，退回复制后删除
                 await fs.cp(src, dest, { recursive: true });
                 await fs.rm(src, { recursive: true, force: true });
@@ -257,6 +292,45 @@ async function migrateChartRoot(oldRoot: string, newRoot: string) {
     }
 
     return result;
+}
+
+async function migrateStorage(oldPaths: StoragePaths, newPaths: StoragePaths) {
+    const result = {
+        root: newPaths.DATA_ROOT,
+        moved: 0,
+        skipped: [] as string[],
+        errors: [] as string[],
+    };
+    const categories: [string, keyof StoragePaths, keyof StoragePaths][] = [
+        ["charts", "CHART_DIR", "CHART_DIR"],
+        ["trash", "TRASH_DIR", "TRASH_DIR"],
+        ["respack", "RESPACK_DIR", "RESPACK_DIR"],
+        ["downloads", "DOWNLOAD_DIR", "DOWNLOAD_DIR"],
+    ];
+
+    for (const [label, oldKey, newKey] of categories) {
+        const oldDir = oldPaths[oldKey];
+        const newDir = newPaths[newKey];
+        const excluded = label === "charts" && oldDir === newPaths.DATA_ROOT
+            ? ["charts", "trash", "respack", "downloads"]
+            : [];
+        const part = await migrateDirectory(oldDir, newDir, excluded);
+
+        result.moved += part.moved;
+        result.skipped.push(...part.skipped.map((name) => `${label}/${name}`));
+        result.errors.push(...part.errors.map((error) => `${label}/${error}`));
+    }
+
+    return result;
+}
+
+async function ensureStorageDirs(paths: StoragePaths): Promise<void> {
+    await Promise.all([
+        ensureDir(paths.CHART_DIR),
+        ensureDir(paths.TRASH_DIR),
+        ensureDir(paths.RESPACK_DIR),
+        ensureDir(paths.DOWNLOAD_DIR),
+    ]);
 }
 
 async function ensureDir(dirPath: string) {
@@ -390,29 +464,25 @@ async function ensureTexturesFlattened(chartId: string): Promise<void> {
 
 // 查询元目录
 ipcMain.handle("fs:queryMeta", async () => {
-    const { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR } = getAppDataDir();
-    return { APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR };
+    const { APP_DATA_DIR, DATA_ROOT, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR } = getAppDataDir();
+    return { APP_DATA_DIR, DATA_ROOT, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR };
 });
 
-// 谱面保存根目录
-ipcMain.handle("fs:chartRootGet", async () => {
-    return getAppDataDir().CHART_DIR;
-});
+ipcMain.handle("fs:dataRootReset", async () => {
+    const oldPaths = getAppDataDir();
+    customDataRoot = null;
+    legacyChartRoot = null;
+    saveDataRootConfig(null);
 
-ipcMain.handle("fs:chartRootReset", async () => {
-    const oldRoot = getAppDataDir().CHART_DIR;
-    customChartRoot = null;
-    saveChartRootConfig(null);
+    const defaultPaths = storagePathsFromBase(APP_DATA_DIR);
+    await ensureStorageDirs(defaultPaths);
 
-    const { CHART_DIR: defaultRoot } = getAppDataDir();
-    await ensureDir(defaultRoot);
-
-    const migration = await migrateChartRoot(oldRoot, defaultRoot);
+    const migration = await migrateStorage(oldPaths, defaultPaths);
     flattenedCharts.clear();
     return migration;
 });
 
-ipcMain.handle("fs:pickChartRoot", async () => {
+ipcMain.handle("fs:pickDataRoot", async () => {
     const result = await dialog.showOpenDialog({
         properties: ["openDirectory", "createDirectory"],
     });
@@ -437,22 +507,22 @@ ipcMain.handle("fs:pickChartRoot", async () => {
         throw new Error("不能选择包含应用配置目录的路径");
     }
 
-    const oldRoot = getAppDataDir().CHART_DIR;
+    const oldPaths = getAppDataDir();
+    const oldBase = simplifyWindowsPath(
+        await fs.realpath(oldPaths.DATA_ROOT).catch(() => path.resolve(oldPaths.DATA_ROOT))
+    );
 
-    if (target === oldRoot) {
-        return { root: target, moved: 0, skipped: [], errors: [] };
+    if (oldBase !== target && target.startsWith(oldBase + path.sep)) {
+        throw new Error("不能选择当前数据目录的子目录，否则无法迁移旧数据");
     }
 
-    if (target.startsWith(oldRoot + path.sep)) {
-        throw new Error("不能选择当前谱面目录的子目录，否则无法迁移旧谱面");
-    }
+    const newPaths = storagePathsFromBase(target);
+    const migration = await migrateStorage(oldPaths, newPaths);
+    await ensureStorageDirs(newPaths);
 
-    await ensureDir(target);
-    const migration = await migrateChartRoot(oldRoot, target);
-
-    customChartRoot = target;
-    saveChartRootConfig(target);
-    CHART_DIR = target;
+    customDataRoot = target;
+    legacyChartRoot = null;
+    saveDataRootConfig(target);
     flattenedCharts.clear();
     return migration;
 });
@@ -1137,13 +1207,11 @@ ipcMain.handle("shell:openPath", async (_, filePath) => {
 });
 
 // ============== 启动 ==============
-getAppDataDir();
+const startupPaths = getAppDataDir();
 Promise.all([
-    ensureDir(APP_DATA_DIR!),
-    ensureDir(CHART_DIR!),
-    ensureDir(TRASH_DIR!),
-    ensureDir(RESPACK_DIR!),
-    ensureDir(DOWNLOAD_DIR!),
+    ensureDir(startupPaths.APP_DATA_DIR),
+    ensureDir(startupPaths.DATA_ROOT),
+    ensureStorageDirs(startupPaths),
     app.whenReady()
 ]).then(() => {
     createWindow();

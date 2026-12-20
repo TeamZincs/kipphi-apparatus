@@ -54,18 +54,33 @@ let CHART_DIR: string;
 let TRASH_DIR: string;
 let RESPACK_DIR: string;
 let DOWNLOAD_DIR: string;
+let DATA_ROOT: string;
 
-/** 当前谱面根目录：优先读取 Rust 保存的自定义路径，失败则回退默认目录 */
-async function resolveChartRoot(appData: string): Promise<string> {
+interface StoragePathsDto {
+    dataRoot: string;
+    chartDir: string;
+    trashDir: string;
+    respackDir: string;
+    downloadDir: string;
+}
+
+/** 当前数据根目录及四个子目录：优先读取 Rust 侧配置，失败则回退默认 appdata 布局 */
+async function resolveStoragePaths(appData: string): Promise<StoragePathsDto> {
     try {
-        const root = await invoke<string>("chart_root_get");
+        const paths = await invoke<StoragePathsDto>("storage_paths_get");
 
-        if (root) return root;
+        if (paths?.chartDir) return paths;
     } catch (error) {
-        console.warn("[fs] 读取谱面目录失败，使用默认目录", error);
+        console.warn("[fs] 读取数据目录失败，使用默认目录", error);
     }
 
-    return await join(appData, "charts");
+    return {
+        dataRoot: appData,
+        chartDir: await join(appData, "charts"),
+        trashDir: await join(appData, "trash"),
+        respackDir: await join(appData, "respack"),
+        downloadDir: await join(appData, "downloads")
+    };
 }
 
 /**
@@ -75,23 +90,30 @@ async function resolveChartRoot(appData: string): Promise<string> {
 export async function queryMeta() {
     if (typeof APP_DATA_DIR !== "string") {
         APP_DATA_DIR = await appDataDir();
-        TRASH_DIR = await join(APP_DATA_DIR, "trash");
-        RESPACK_DIR = await join(APP_DATA_DIR, "respack");
-        DOWNLOAD_DIR = await join(APP_DATA_DIR, "downloads");
     }
 
     if (typeof CHART_DIR !== "string") {
-        CHART_DIR = await resolveChartRoot(APP_DATA_DIR);
+        const paths = await resolveStoragePaths(APP_DATA_DIR);
+
+        DATA_ROOT = paths.dataRoot;
+        CHART_DIR = paths.chartDir;
+        TRASH_DIR = paths.trashDir;
+        RESPACK_DIR = paths.respackDir;
+        DOWNLOAD_DIR = paths.downloadDir;
     }
 
     return {
-        APP_DATA_DIR, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR
+        APP_DATA_DIR, DATA_ROOT, CHART_DIR, TRASH_DIR, RESPACK_DIR, DOWNLOAD_DIR
     }
 }
 
-/** 让谱面根目录、列表缓存和 textures 扁平化缓存失效 */
+/** 让数据目录、列表缓存和 textures 扁平化缓存失效 */
 function resetChartRootCache(): void {
+    DATA_ROOT = undefined;
     CHART_DIR = undefined;
+    TRASH_DIR = undefined;
+    RESPACK_DIR = undefined;
+    DOWNLOAD_DIR = undefined;
     chartsCache = null;
     flattenedCharts.clear();
 }
@@ -101,7 +123,7 @@ export async function getChartRoot(): Promise<string> {
     return (await queryMeta()).CHART_DIR;
 }
 
-export interface ChartRootChangeResult {
+export interface DataRootChangeResult {
     root: string;
     moved: number;
     skipped: string[];
@@ -109,26 +131,24 @@ export interface ChartRootChangeResult {
 }
 
 /**
- * 选择并应用自定义谱面根目录。
+ * 选择并应用自定义数据根目录（charts / trash / respack / downloads 都放在它下面）。
  *
- * 目录选择器、校验、迁移旧谱面、动态授权和持久化全部在 Rust 侧完成，前端传不了任意路径。
+ * 目录选择器、校验、迁移旧数据、动态授权和持久化全部在 Rust 侧完成，前端传不了任意路径。
  * 用户取消时返回 null。
  */
-export async function pickChartRoot(): Promise<ChartRootChangeResult | null> {
-    const result = await invoke<ChartRootChangeResult | null>("pick_chart_root");
+export async function pickDataRoot(): Promise<DataRootChangeResult | null> {
+    const result = await invoke<DataRootChangeResult | null>("pick_data_root");
 
     if (!result) return null;
 
     resetChartRootCache();
-    CHART_DIR = result.root;
     return result;
 }
 
-/** 恢复默认谱面根目录，并把旧目录里的谱面移回默认目录 */
-export async function resetChartRoot(): Promise<ChartRootChangeResult> {
-    const result = await invoke<ChartRootChangeResult>("chart_root_reset");
+/** 恢复默认数据根目录，并把当前目录里的数据移回默认目录 */
+export async function resetDataRoot(): Promise<DataRootChangeResult> {
+    const result = await invoke<DataRootChangeResult>("data_root_reset");
     resetChartRootCache();
-    CHART_DIR = result.root;
     return result;
 }
 

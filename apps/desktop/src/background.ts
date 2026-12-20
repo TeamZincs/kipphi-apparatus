@@ -19,7 +19,7 @@ console.log(`isElectronBuild: ${isElectronBuild}`)
 export type {
     ChartMetadata,
     ChartHistoryEntry,
-    ChartRootChangeResult,
+    DataRootChangeResult,
     NonImageReturnType,
     RespackEntry,
     ImportChartParams,
@@ -68,8 +68,8 @@ export const checkChartDirExists = impl.checkChartDirExists;
 export const loadChartImage = impl.loadChartImage;
 export const openPath = impl.openPath;
 export const getChartRoot = impl.getChartRoot;
-export const pickChartRoot = impl.pickChartRoot;
-export const resetChartRoot = impl.resetChartRoot;
+export const pickDataRoot = impl.pickDataRoot;
+export const resetDataRoot = impl.resetDataRoot;
 
 export async function fetchVideo(chartId: string, name: string) {
     /*

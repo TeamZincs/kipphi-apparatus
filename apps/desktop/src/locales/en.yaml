@@ -16,18 +16,18 @@ chartIndex:
   subscribe: "Please bookmark our website: https://pgrfm.miraheze.org/!"
 settings:
   groupVideo: Video
-  groupStorage: Chart Storage
-  chartPath: Save Location
-  chartPathHint: Custom chart root directory. When switching, charts in the current directory are moved to the new one; entries with duplicate names in the new directory are skipped.
+  groupStorage: Data Storage
+  chartPath: Data Save Location
+  chartPathHint: Custom data root directory; charts, trash, respack and downloads are all stored under it. When switching, current data is moved to the new directory, skipping entries with duplicate names.
   chartPathPick: Choose Folder
   chartPathReset: Reset to Default
-  chartPathChanged: Chart save location updated.
-  chartPathResetDone: Restored the default chart save location.
-  chartPathMoved: Chart save location updated; moved {count} item(s) from the old directory.
+  chartPathChanged: Data save location updated.
+  chartPathResetDone: Restored the default data save location.
+  chartPathMoved: Data save location updated; moved {count} item(s) from the old directory.
   chartPathSkipped: Entries with duplicate names were skipped: {names}
   chartPathMoveErrors: Some old entries could not be moved: {names}
-  chartPathPickConfirm: Charts in the current directory will be moved to the new directory; entries with duplicate names in the new directory are skipped. Continue?
-  chartPathResetConfirm: Restore the default chart save location? Charts in the current directory will be moved back to the default directory, skipping duplicate names.
+  chartPathPickConfirm: charts, trash, respack and downloads in the current directory will be moved to the new directory; entries with duplicate names in the new directory are skipped. Continue?
+  chartPathResetConfirm: Restore the default data save location? charts, trash, respack and downloads in the current directory will be moved back to the default directory, skipping duplicate names.
   videoBufferSize: Decode queue depth
   videoBufferSizeHint: Encoded chunks allowed to queue. Too small starves the decoder; too large only grows the chunk queue, not output textures.
   videoLookahead: Decode lookahead

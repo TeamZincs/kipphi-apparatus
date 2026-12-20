@@ -5,7 +5,7 @@
 
 import { Chart, type ChartDataKPA, type ChartDataKPA2, type ChartDataRPE, type PhiraExtraJson } from "kipphi";
 import { getMimeTypeFromName } from "#/util";
-import { _ReturnType, type ChartRootChangeResult, type TypeMap } from "./background-tauri";
+import { _ReturnType, type DataRootChangeResult, type TypeMap } from "./background-tauri";
 
 // 运行时检测 Electron 环境
 const isElectron = typeof window !== "undefined" && "electronAPI" in window;
@@ -87,11 +87,11 @@ export async function queryMeta(): ReturnType<typeof import("./background-tauri.
 }
 
 export async function getChartRoot(): Promise<string> {
-    return ipcCall<string>("chartRootGet");
+    return (await queryMeta()).CHART_DIR;
 }
 
-export async function pickChartRoot(): Promise<ChartRootChangeResult | null> {
-    const result = await ipcCall<ChartRootChangeResult | null>("pickChartRoot");
+export async function pickDataRoot(): Promise<DataRootChangeResult | null> {
+    const result = await ipcCall<DataRootChangeResult | null>("pickDataRoot");
 
     if (result) {
         metaPromise = null;
@@ -101,8 +101,8 @@ export async function pickChartRoot(): Promise<ChartRootChangeResult | null> {
     return result;
 }
 
-export async function resetChartRoot(): Promise<ChartRootChangeResult> {
-    const result = await ipcCall<ChartRootChangeResult>("chartRootReset");
+export async function resetDataRoot(): Promise<DataRootChangeResult> {
+    const result = await ipcCall<DataRootChangeResult>("dataRootReset");
     metaPromise = null;
     chartsCache = null;
     return result;

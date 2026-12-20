@@ -289,15 +289,54 @@ fn video_mask_path(app: tauri::AppHandle, chart_dir: String, name: String) -> Op
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct ChartRootConfig {
+    #[serde(rename = "dataRoot")]
+    data_root: Option<String>,
+    /// 旧版只保存谱面根目录，读取时按旧布局兼容
     #[serde(rename = "chartRoot")]
     chart_root: Option<String>,
 }
 
-fn default_chart_root(app: &tauri::AppHandle) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .map(|dir| dir.join("charts"))
-        .unwrap_or_else(|_| PathBuf::from("charts"))
+#[derive(Clone)]
+struct StoragePaths {
+    data_root: PathBuf,
+    chart_dir: PathBuf,
+    trash_dir: PathBuf,
+    respack_dir: PathBuf,
+    download_dir: PathBuf,
+}
+
+impl StoragePaths {
+    fn from_base(base: PathBuf) -> Self {
+        Self {
+            chart_dir: base.join("charts"),
+            trash_dir: base.join("trash"),
+            respack_dir: base.join("respack"),
+            download_dir: base.join("downloads"),
+            data_root: base,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoragePathsDto {
+    data_root: String,
+    chart_dir: String,
+    trash_dir: String,
+    respack_dir: String,
+    download_dir: String,
+}
+
+fn default_data_root(app: &tauri::AppHandle) -> PathBuf {
+    simplify_path(
+        app.path()
+            .app_data_dir()
+            .unwrap_or_else(|_| PathBuf::from(".")),
+    )
+}
+
+fn default_storage_paths(app: &tauri::AppHandle) -> StoragePaths {
+    StoragePaths::from_base(default_data_root(app))
 }
 
 fn chart_root_config_file(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -327,20 +366,21 @@ fn simplify_path(path: PathBuf) -> PathBuf {
     path
 }
 
-fn read_custom_chart_root(app: &tauri::AppHandle) -> Option<PathBuf> {
+fn read_chart_config(app: &tauri::AppHandle) -> Option<ChartRootConfig> {
     let file = chart_root_config_file(app)?;
     let content = std::fs::read_to_string(file).ok()?;
     let config: ChartRootConfig = serde_json::from_str(&content).ok()?;
-    let raw = config.chart_root?.trim().to_string();
 
-    if raw.is_empty() {
+    if config.data_root.as_deref().map(str::trim).unwrap_or("").is_empty()
+        && config.chart_root.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
         None
     } else {
-        Some(simplify_path(PathBuf::from(raw)))
+        Some(config)
     }
 }
 
-fn write_custom_chart_root(app: &tauri::AppHandle, root: Option<&Path>) -> Result<(), String> {
+fn write_chart_config(app: &tauri::AppHandle, data_root: Option<&Path>) -> Result<(), String> {
     let file = chart_root_config_file(app)
         .ok_or_else(|| "无法获取应用配置目录".to_string())?;
     let dir = file
@@ -349,10 +389,11 @@ fn write_custom_chart_root(app: &tauri::AppHandle, root: Option<&Path>) -> Resul
 
     std::fs::create_dir_all(dir).map_err(|e| format!("无法创建配置目录: {e}"))?;
 
-    match root {
+    match data_root {
         Some(path) => {
             let config = ChartRootConfig {
-                chart_root: Some(path.to_string_lossy().to_string()),
+                data_root: Some(path.to_string_lossy().to_string()),
+                chart_root: None,
             };
             let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
 
@@ -368,10 +409,56 @@ fn write_custom_chart_root(app: &tauri::AppHandle, root: Option<&Path>) -> Resul
     }
 }
 
-fn allow_chart_root(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
+fn allow_data_root(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
     app.fs_scope()
         .allow_directory(root, true)
-        .map_err(|e| format!("无法授权谱面目录访问: {e}"))
+        .map_err(|e| format!("无法授权数据目录访问: {e}"))
+}
+
+fn current_storage_paths(app: &tauri::AppHandle) -> StoragePaths {
+    let default = default_storage_paths(app);
+
+    let Some(config) = read_chart_config(app) else {
+        return default;
+    };
+
+    if let Some(raw) = config.data_root {
+        let base = simplify_path(PathBuf::from(raw.trim()));
+
+        if base.is_dir() {
+            return StoragePaths::from_base(base);
+        }
+
+        return default;
+    }
+
+    // 兼容上一版只保存 chartRoot 的配置：谱面还在旧根目录，其他目录仍使用默认 appdata
+    if let Some(raw) = config.chart_root {
+        let legacy = simplify_path(PathBuf::from(raw.trim()));
+
+        if legacy.is_dir() {
+            return StoragePaths {
+                data_root: legacy.clone(),
+                chart_dir: legacy,
+                trash_dir: default.trash_dir,
+                respack_dir: default.respack_dir,
+                download_dir: default.download_dir,
+            };
+        }
+    }
+
+    default
+}
+
+fn ensure_storage_dirs(paths: &StoragePaths) {
+    for dir in [
+        &paths.chart_dir,
+        &paths.trash_dir,
+        &paths.respack_dir,
+        &paths.download_dir,
+    ] {
+        let _ = std::fs::create_dir_all(dir);
+    }
 }
 
 fn canonicalize_best_effort(path: &Path) -> PathBuf {
@@ -403,10 +490,10 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// 校验用户通过原生对话框选中的目录，返回简化后的规范化路径。
+/// 校验用户通过原生对话框选中的数据根目录，返回简化后的规范化路径。
 ///
 /// 排除磁盘根目录和包含应用配置目录的祖先目录，避免授权范围过大到能反向修改配置。
-fn validate_selected_chart_root(
+fn validate_selected_data_root(
     app: &tauri::AppHandle,
     raw: &Path,
 ) -> Result<PathBuf, String> {
@@ -445,7 +532,7 @@ struct ChartRootMigration {
 }
 
 #[derive(serde::Serialize)]
-struct ChartRootChangeResult {
+struct DataRootChangeResult {
     root: String,
     moved: usize,
     skipped: Vec<String>,
@@ -503,24 +590,33 @@ fn move_path(src: &Path, dest: &Path) -> std::io::Result<()> {
     remove_path(src)
 }
 
-/// 把旧谱面根目录下的条目移动到新根目录；同名条目跳过，不覆盖。
-fn migrate_chart_root(old_root: &Path, new_root: &Path) -> ChartRootMigration {
+/// 把一个目录下的条目移动到目标目录；同名条目跳过，不覆盖。
+fn migrate_directory(
+    old_dir: &Path,
+    new_dir: &Path,
+    excluded: &[&str],
+) -> ChartRootMigration {
     let mut result = ChartRootMigration::default();
 
-    if old_root == new_root || !old_root.is_dir() {
+    if old_dir == new_dir || !old_dir.is_dir() {
         return result;
     }
 
-    let Ok(entries) = std::fs::read_dir(old_root) else {
-        result.errors.push(format!("无法读取旧目录: {}", old_root.display()));
+    let Ok(entries) = std::fs::read_dir(old_dir) else {
+        result.errors.push(format!("无法读取旧目录: {}", old_dir.display()));
         return result;
     };
 
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name_text = name.to_string_lossy().to_string();
+
+        if excluded.iter().any(|item| *item == name_text) {
+            continue;
+        }
+
         let src = entry.path();
-        let dest = new_root.join(&name);
+        let dest = new_dir.join(&name);
 
         if dest.exists() {
             result.skipped.push(name_text);
@@ -538,14 +634,38 @@ fn migrate_chart_root(old_root: &Path, new_root: &Path) -> ChartRootMigration {
     result
 }
 
-fn current_chart_root(app: &tauri::AppHandle) -> PathBuf {
-    if let Some(custom) = read_custom_chart_root(app) {
-        if custom.is_dir() {
-            return custom;
-        }
+fn migrate_storage(old_paths: &StoragePaths, new_paths: &StoragePaths) -> ChartRootMigration {
+    let mut total = ChartRootMigration::default();
+    let categories: [(&str, &Path, &Path); 4] = [
+        ("charts", &old_paths.chart_dir, &new_paths.chart_dir),
+        ("trash", &old_paths.trash_dir, &new_paths.trash_dir),
+        ("respack", &old_paths.respack_dir, &new_paths.respack_dir),
+        ("downloads", &old_paths.download_dir, &new_paths.download_dir),
+    ];
+
+    for (label, old_dir, new_dir) in categories {
+        // 旧配置把谱面直接放在选定目录下；此时新根目录就是旧谱面目录，移动时跳过新布局的四个子目录
+        let excluded: &[&str] = if label == "charts" && *old_dir == new_paths.data_root {
+            &["charts", "trash", "respack", "downloads"]
+        } else {
+            &[]
+        };
+
+        let part = migrate_directory(old_dir, new_dir, excluded);
+        total.moved += part.moved;
+        total.skipped.extend(
+            part.skipped
+                .into_iter()
+                .map(|name| format!("{label}/{name}")),
+        );
+        total.errors.extend(
+            part.errors
+                .into_iter()
+                .map(|error| format!("{label}/{error}")),
+        );
     }
 
-    default_chart_root(app)
+    total
 }
 
 fn is_chart_dir_allowed(app: &tauri::AppHandle, chart_dir: &Path) -> bool {
@@ -553,14 +673,10 @@ fn is_chart_dir_allowed(app: &tauri::AppHandle, chart_dir: &Path) -> bool {
         return false;
     };
     let canonical = simplify_path(canonical);
+    let current = current_storage_paths(app);
+    let default = default_storage_paths(app);
 
-    let mut roots = vec![default_chart_root(app)];
-
-    if let Some(custom) = read_custom_chart_root(app) {
-        roots.push(custom);
-    }
-
-    roots
+    [current.chart_dir, default.chart_dir]
         .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
         .map(simplify_path)
@@ -568,23 +684,18 @@ fn is_chart_dir_allowed(app: &tauri::AppHandle, chart_dir: &Path) -> bool {
 }
 
 fn allowed_open_roots(app: &tauri::AppHandle) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+    let paths = current_storage_paths(app);
 
-    if let Ok(data_dir) = app.path().app_data_dir() {
-        for sub in ["charts", "trash", "respack", "downloads"] {
-            roots.push(data_dir.join(sub));
-        }
-    }
-
-    if let Some(custom) = read_custom_chart_root(app) {
-        roots.push(custom);
-    }
-
-    roots
+    vec![
+        paths.chart_dir,
+        paths.trash_dir,
+        paths.respack_dir,
+        paths.download_dir,
+    ]
 }
 
-fn make_change_result(root: &Path, migration: ChartRootMigration) -> ChartRootChangeResult {
-    ChartRootChangeResult {
+fn make_change_result(root: &Path, migration: ChartRootMigration) -> DataRootChangeResult {
+    DataRootChangeResult {
         root: root.to_string_lossy().to_string(),
         moved: migration.moved,
         skipped: migration.skipped,
@@ -592,19 +703,26 @@ fn make_change_result(root: &Path, migration: ChartRootMigration) -> ChartRootCh
     }
 }
 
-/// 当前谱面根目录：用户配置的自定义目录存在则用它，否则回退到默认目录。
 #[tauri::command]
-fn chart_root_get(app: tauri::AppHandle) -> String {
-    current_chart_root(&app).to_string_lossy().to_string()
+fn storage_paths_get(app: tauri::AppHandle) -> StoragePathsDto {
+    let paths = current_storage_paths(&app);
+
+    StoragePathsDto {
+        data_root: paths.data_root.to_string_lossy().to_string(),
+        chart_dir: paths.chart_dir.to_string_lossy().to_string(),
+        trash_dir: paths.trash_dir.to_string_lossy().to_string(),
+        respack_dir: paths.respack_dir.to_string_lossy().to_string(),
+        download_dir: paths.download_dir.to_string_lossy().to_string(),
+    }
 }
 
-/// 原生目录选择 + 校验 + 迁移旧谱面 + 授权 + 持久化全部在 Rust 侧完成。
+/// 原生目录选择 + 校验 + 迁移全部数据目录 + 授权 + 持久化全部在 Rust 侧完成。
 ///
 /// 前端只能调用这个命令，不能传入任意路径，也不能单独调用 allow_directory。
 #[tauri::command]
-async fn pick_chart_root(
+async fn pick_data_root(
     app: tauri::AppHandle,
-) -> Result<Option<ChartRootChangeResult>, String> {
+) -> Result<Option<DataRootChangeResult>, String> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
@@ -612,44 +730,40 @@ async fn pick_chart_root(
     let raw = folder
         .into_path()
         .map_err(|e| format!("无法解析所选目录: {e}"))?;
-    let new_root = validate_selected_chart_root(&app, &raw)?;
-    let old_root = current_chart_root(&app);
-    let old_canonical = std::fs::canonicalize(&old_root)
-        .map(simplify_path)
-        .unwrap_or(old_root.clone());
-
-    if old_root != new_root && new_root.starts_with(&old_canonical) {
-        return Err("不能选择当前谱面目录的子目录，否则无法迁移旧谱面".to_string());
-    }
-
-    let migration = migrate_chart_root(&old_canonical, &new_root);
-
-    allow_chart_root(&app, &new_root)?;
-    write_custom_chart_root(&app, Some(&new_root))?;
-
-    Ok(Some(make_change_result(&new_root, migration)))
-}
-
-/// 恢复默认谱面根目录，并把当前自定义目录里的谱面移回默认目录。
-#[tauri::command]
-fn chart_root_reset(app: tauri::AppHandle) -> Result<ChartRootChangeResult, String> {
-    let old_root = current_chart_root(&app);
-    let old_canonical = std::fs::canonicalize(&old_root)
-        .map(simplify_path)
-        .unwrap_or(old_root.clone());
-    let default_root = simplify_path(
-        std::fs::canonicalize(default_chart_root(&app))
-            .unwrap_or_else(|_| default_chart_root(&app)),
+    let new_base = validate_selected_data_root(&app, &raw)?;
+    let old_paths = current_storage_paths(&app);
+    let old_base = simplify_path(
+        std::fs::canonicalize(&old_paths.data_root)
+            .unwrap_or_else(|_| old_paths.data_root.clone()),
     );
 
-    let _ = std::fs::create_dir_all(&default_root);
+    if old_base != new_base && new_base.starts_with(&old_base) {
+        return Err("不能选择当前数据目录的子目录，否则无法迁移旧数据".to_string());
+    }
 
-    let migration = migrate_chart_root(&old_canonical, &default_root);
+    let new_paths = StoragePaths::from_base(new_base.clone());
+    let migration = migrate_storage(&old_paths, &new_paths);
+    ensure_storage_dirs(&new_paths);
 
-    write_custom_chart_root(&app, None)?;
-    let _ = allow_chart_root(&app, &default_root);
+    allow_data_root(&app, &new_base)?;
+    write_chart_config(&app, Some(&new_base))?;
 
-    Ok(make_change_result(&default_root, migration))
+    Ok(Some(make_change_result(&new_base, migration)))
+}
+
+/// 恢复默认数据根目录，并把当前自定义目录里的数据移回默认目录。
+#[tauri::command]
+fn data_root_reset(app: tauri::AppHandle) -> Result<DataRootChangeResult, String> {
+    let old_paths = current_storage_paths(&app);
+    let new_paths = default_storage_paths(&app);
+
+    ensure_storage_dirs(&new_paths);
+
+    let migration = migrate_storage(&old_paths, &new_paths);
+
+    write_chart_config(&app, None)?;
+
+    Ok(make_change_result(&new_paths.data_root, migration))
 }
 
 /// 只允许打开应用管理的目录，避免前端借系统打开任意路径/程序。
@@ -701,14 +815,34 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let handle = app.handle();
+            let defaults = default_storage_paths(handle);
 
-            if let Ok(data_dir) = handle.path().app_data_dir() {
-                let _ = std::fs::create_dir_all(data_dir.join("charts"));
-            }
+            ensure_storage_dirs(&defaults);
 
-            if let Some(custom) = read_custom_chart_root(handle) {
-                if let Ok(valid) = validate_selected_chart_root(handle, &custom) {
-                    let _ = allow_chart_root(handle, &valid);
+            if let Some(config) = read_chart_config(handle) {
+                if let Some(raw) = config
+                    .data_root
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    let custom = simplify_path(PathBuf::from(raw));
+
+                    if let Ok(valid) = validate_selected_data_root(handle, &custom) {
+                        ensure_storage_dirs(&StoragePaths::from_base(valid.clone()));
+                        let _ = allow_data_root(handle, &valid);
+                    }
+                } else if let Some(raw) = config
+                    .chart_root
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    let custom = simplify_path(PathBuf::from(raw));
+
+                    if let Ok(valid) = validate_selected_data_root(handle, &custom) {
+                        let _ = allow_data_root(handle, &valid);
+                    }
                 }
             }
 
@@ -716,9 +850,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             video_mask_path,
-            chart_root_get,
-            pick_chart_root,
-            chart_root_reset,
+            storage_paths_get,
+            pick_data_root,
+            data_root_reset,
             open_path
         ])
         .run(tauri::generate_context!())

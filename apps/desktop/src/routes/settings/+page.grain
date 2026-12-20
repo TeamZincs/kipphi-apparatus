@@ -10,10 +10,10 @@
     import { _, localeLangNames, locale } from "#/i18n";
     import { notify } from "#/notify";
     import {
-        pickChartRoot,
+        pickDataRoot,
         queryMeta,
         queryRespackList,
-        resetChartRoot,
+        resetDataRoot,
         uploadRespack,
         type RespackEntry,
     } from "#/background";
@@ -69,7 +69,7 @@
         chartRootBusy = true;
 
         try {
-            const result = await pickChartRoot();
+            const result = await pickDataRoot();
 
             if (!result) return;
 
@@ -89,7 +89,7 @@
         chartRootBusy = true;
 
         try {
-            const result = await resetChartRoot();
+            const result = await resetDataRoot();
             chartRoot = result.root;
             notifyChartRootResult(result, "settings.chartPathResetDone");
         } catch (error) {
@@ -142,7 +142,7 @@
 <script onmount>
     void (async () => {
         respackList = await queryRespackList();
-        chartRoot = (await queryMeta()).CHART_DIR;
+        chartRoot = (await queryMeta()).DATA_ROOT;
     })();
 
 </script>
