@@ -1,0 +1,8 @@
+# 桌面端 / 移动端两个 Tauri crate 共用同一个 Cargo target 目录。
+#
+# 相同的 Tauri / Rust 依赖只需要编译一份，两份应用构建时复用同一批产物。
+# 路径相对仓库根（.cargo 所在目录）。
+# Tauri CLI 通过 `cargo metadata` 的 target_directory 获取产物路径，因此
+# `tauri dev` / `tauri build` / 打包都会自动使用这里的目录。
+[build]
+target-dir = "target"
