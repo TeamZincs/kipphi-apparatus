@@ -151,6 +151,8 @@ export interface I18nMapping {
 "main.sidebar.player": never;
 "main.sidebar.notes": never;
 "main.sidebar.events": never;
+"main.sidebar.tabsPrev": never;
+"main.sidebar.tabsNext": never;
 "main.secondary.lines": never;
 "main.secondary.note": never;
 "main.secondary.event": never;

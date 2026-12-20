@@ -157,6 +157,8 @@ main:
     player: Player Settings
     notes: Note Edit Settings
     events: Event Edit Settings
+    tabsPrev: Scroll tabs left
+    tabsNext: Scroll tabs right
   secondary:
     lines: Lines
     note: Note Editor

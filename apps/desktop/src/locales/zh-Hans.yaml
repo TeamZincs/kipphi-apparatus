@@ -168,6 +168,8 @@ main:
     player: 播放器设置
     notes: 音符编辑设置
     events: 事件编辑设置
+    tabsPrev: 向左翻页
+    tabsNext: 向右翻页
   secondary:
     lines: 判定线列表
     note: 音符编辑

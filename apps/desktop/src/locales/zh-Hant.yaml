@@ -157,6 +157,8 @@ main:
     player: 播放器設置
     notes: 音符編輯設置
     events: 事件編輯設置
+    tabsPrev: 向左翻頁
+    tabsNext: 向右翻頁
   secondary:
     lines: 判定線列表
     note: 音符編輯

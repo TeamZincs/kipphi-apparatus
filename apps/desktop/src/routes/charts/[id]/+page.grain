@@ -1102,6 +1102,7 @@ function teardown() {
 
     // 提示条的定时器：不管就一直在跑（HMR 时还会叠加）
     window.clearTimeout(tipTimeout);
+    teardownTabsScroll();
 
     document.removeEventListener("wheel", globalHandleWheel);
     document.removeEventListener("keydown", handleKeydown);
@@ -1356,10 +1357,85 @@ function updateTip() {
         else if (id === 7) activeSecondarySidebar.set(SecondarySidebar.FUNCTION);
         else activeSecondarySidebar.set(SecondarySidebar.NOTE);
     }
+
+    /* 侧栏标签横向溢出时才显示左右翻页箭头 */
+    let tabsScroller: HTMLDivElement;
+    let tabsCanScrollLeft = $state(false);
+    let tabsCanScrollRight = $state(false);
+    let tabsResizeObserver: ResizeObserver | null = null;
+    let tabsScrollFrame = 0;
+
+    function updateTabsScrollState(): void {
+        const el = tabsScroller;
+
+        if (!el) return;
+
+        const max = Math.max(0, el.scrollWidth - el.clientWidth);
+        const canLeft = el.scrollLeft > 1;
+        const canRight = el.scrollLeft < max - 1;
+
+        if (tabsCanScrollLeft !== canLeft) tabsCanScrollLeft = canLeft;
+        if (tabsCanScrollRight !== canRight) tabsCanScrollRight = canRight;
+    }
+
+    function scheduleTabsScrollState(): void {
+        if (tabsScrollFrame) return;
+
+        tabsScrollFrame = requestAnimationFrame(() => {
+            tabsScrollFrame = 0;
+            updateTabsScrollState();
+        });
+    }
+
+    function scrollTabsPage(direction: -1 | 1): void {
+        const el = tabsScroller;
+
+        if (!el) return;
+
+        const step = Math.max(80, Math.round(el.clientWidth * 0.8));
+
+        el.scrollBy({ left: direction * step, behavior: "smooth" });
+    }
+
+    function setupTabsScroll(): void {
+        const el = tabsScroller;
+
+        if (!el) return;
+
+        el.addEventListener("scroll", scheduleTabsScrollState, { passive: true });
+        window.addEventListener("resize", scheduleTabsScrollState);
+
+        tabsResizeObserver = new ResizeObserver(scheduleTabsScrollState);
+        tabsResizeObserver.observe(el);
+        for (const child of Array.from(el.children)) {
+            tabsResizeObserver.observe(child);
+        }
+
+        // 字体 / 语言加载后标签宽度可能变化，补算一次
+        void document.fonts?.ready.then(scheduleTabsScrollState);
+        scheduleTabsScrollState();
+    }
+
+    function teardownTabsScroll(): void {
+        tabsResizeObserver?.disconnect();
+        tabsResizeObserver = null;
+
+        if (tabsScroller) {
+            tabsScroller.removeEventListener("scroll", scheduleTabsScrollState);
+        }
+
+        window.removeEventListener("resize", scheduleTabsScrollState);
+
+        if (tabsScrollFrame) {
+            cancelAnimationFrame(tabsScrollFrame);
+            tabsScrollFrame = 0;
+        }
+    }
 </script>
 
 <script onmount>
     updateTip();
+    setupTabsScroll();
     boot();
 
     /*
@@ -1390,13 +1466,33 @@ function updateTip() {
     >
         <div class="sidebar-shadow"></div>
         <div class="sidebar-content">
-            <div class="tabs">
-                {#for tab of SIDEBAR_TABS with key = tab.id}
+            <div class="tabs-wrap">
+                <div class="tabs" bind:this={tabsScroller}>
+                    {#for tab of SIDEBAR_TABS with key = tab.id}
+                        <button
+                            class="tab {activeTabValue === tab.id ? 'active' : ''}"
+                            onclick={() => selectTab(tab.id)}
+                        >{_(tab.label)}</button>
+                    {/for}
+                </div>
+                {#if tabsCanScrollLeft}
                     <button
-                        class="tab {activeTabValue === tab.id ? 'active' : ''}"
-                        onclick={() => selectTab(tab.id)}
-                    >{_(tab.label)}</button>
-                {/for}
+                        class="tabs-arrow left"
+                        type="button"
+                        aria-label={_("main.sidebar.tabsPrev")}
+                        title={_("main.sidebar.tabsPrev")}
+                        onclick={() => scrollTabsPage(-1)}
+                    >‹</button>
+                {/if}
+                {#if tabsCanScrollRight}
+                    <button
+                        class="tabs-arrow right"
+                        type="button"
+                        aria-label={_("main.sidebar.tabsNext")}
+                        title={_("main.sidebar.tabsNext")}
+                        onclick={() => scrollTabsPage(1)}
+                    >›</button>
+                {/if}
             </div>
 
             <!--
@@ -1943,6 +2039,11 @@ input[type="range"] {
  * 均分、无圆角、选中靠「变色 + 底部下划线」，不是高亮块。
  */
 /* 标签多了允许横向溢出（滚动条隐藏），每个标签内部不换行 */
+.tabs-wrap {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
 .tabs {
   display: flex;
   flex: none;
@@ -1957,6 +2058,38 @@ input[type="range"] {
 }
 .tabs::-webkit-scrollbar {
   display: none;
+}
+/* 溢出时覆盖在两侧的翻页箭头；不占布局宽度，避免出现/消失时反复抖动 */
+.tabs-arrow {
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  z-index: 2;
+  width: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: var(--sidebar-tabs-bg);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tabs-arrow:hover {
+  color: var(--accent);
+}
+.tabs-arrow.left {
+  left: 0;
+  border-right: 1px solid var(--line);
+  box-shadow: 4px 0 6px -4px rgba(0, 0, 0, 0.35);
+}
+.tabs-arrow.right {
+  right: 0;
+  border-left: 1px solid var(--line);
+  box-shadow: -4px 0 6px -4px rgba(0, 0, 0, 0.35);
 }
 .tab {
   /* 不收缩：均分会让长名字被压扁，宁可溢出 */
