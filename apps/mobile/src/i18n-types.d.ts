@@ -19,6 +19,8 @@ export interface I18nMapping {
 "settings.language": never;
 "settings.groupInterface": never;
 "settings.groupEditor": never;
+"settings.groupCanvas": never;
+"settings.groupVideo": never;
 "settings.playerSection": never;
 "settings.lightTheme": never;
 "settings.holdKeyMode": never;
@@ -31,6 +33,16 @@ export interface I18nMapping {
 "settings.autosaveComment": never;
 "settings.autosaveInterval": never;
 "settings.playerHeight": never;
+"settings.playerHeightHint": never;
+"settings.videoBufferSize": never;
+"settings.videoBufferSizeHint": never;
+"settings.videoLookahead": never;
+"settings.videoLookaheadHint": never;
+"settings.videoRetainFrames": never;
+"settings.videoRetainFramesHint": never;
+"settings.videoTrimByRequest": never;
+"settings.videoTrimByRequestHint": never;
+"settings.videoNextLoadHint": never;
 "settings.hotkey": never;
 "settings.joke": never;
 "settings.hotkeys.playpause": never;

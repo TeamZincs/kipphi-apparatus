@@ -12,13 +12,11 @@ import { writable } from '@graints/runtime';
 import { saveChart as saveChartToDisk } from '@kpa/shared/background/tauri';
 
 import { chart, chartId } from './store';
+import { KPASettings } from './settings';
 
 export const saving = writable(false);
 export const lastSavedAt = writable<number | null>(null);
 export const saveError = writable<string | null>(null);
-
-/** 和桌面端 `KPASettings.autosaveInterval` 的默认值一致（60 秒） */
-const AUTOSAVE_INTERVAL_MS = 60_000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -34,7 +32,7 @@ export async function saveNow(
     force = false
 ): Promise<void> {
     if (!chart || !chartId || saving.get()) return;
-    if (!force && !chart.modified) return;
+    if (!force && (!KPASettings.autosaveEnabled || !chart.modified)) return;
 
     saving.set(true);
 
@@ -60,9 +58,11 @@ export async function saveNow(
 export function startAutoSave(): void {
     stopAutoSave();
 
+    if (!KPASettings.autosaveEnabled) return;
+
     timer = setInterval(() => {
         void saveNow();
-    }, AUTOSAVE_INTERVAL_MS);
+    }, KPASettings.autosaveInterval * 1000);
 }
 
 export function stopAutoSave(): void {

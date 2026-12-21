@@ -4,17 +4,12 @@
     import { _i18n, locale, localeLangNames } from "#/i18n";
     import { KPASettings } from "#/settings";
     import { theme } from "#/theme";
-    import {
-        playerHitEffectNoFollows,
-        playerShowsCurve,
-        playerShowsLineID,
-        playerShowsUI,
-    } from "#/store";
 
     import { queryRespackList, uploadRespack, type RespackEntry } from "@kpa/shared/background/tauri";
     import { respackId as currentRespackId, useRespack } from "#/respack";
 
     import Button from "@kpa/ui/Button.grain";
+    import NumField from "@kpa/ui/NumField.grain";
     import Segmented from "@kpa/ui/Segmented.grain";
     import Switch from "@kpa/ui/Switch.grain";
     import RespackCard from "./RespackCard.grain";
@@ -138,6 +133,100 @@
         KPASettings.holdKeyMode = next;
     }
 
+    function positiveInt(raw: string): number | null {
+        const next = Number(raw);
+
+        return Number.isFinite(next) && next > 0 ? Math.round(next) : null;
+    }
+
+    let autosaveEnabled = $state(KPASettings.autosaveEnabled);
+
+    function setAutosaveEnabled(value: boolean): void {
+        autosaveEnabled = value;
+        KPASettings.autosaveEnabled = value;
+    }
+
+    let autosaveInterval = $state(String(KPASettings.autosaveInterval));
+
+    function applyAutosaveInterval(raw: string): void {
+        const next = positiveInt(raw);
+
+        if (next === null) return;
+
+        autosaveInterval = String(next);
+        KPASettings.autosaveInterval = next;
+    }
+
+    let useRpeEasingId = $state(KPASettings.useRpeEasingId);
+
+    function setUseRpeEasingId(value: boolean): void {
+        useRpeEasingId = value;
+        KPASettings.useRpeEasingId = value;
+    }
+
+    const HEIGHT_PRESETS: [number, string][] = [
+        [900, "900"],
+        [1080, "1080"],
+        [1200, "1200"],
+        [1800, "1800"]
+    ];
+
+    let playerHeight = $state(KPASettings.playerHeight);
+
+    function applyPlayerHeight(raw: string): void {
+        const next = positiveInt(raw);
+
+        if (next === null) return;
+
+        playerHeight = next;
+        KPASettings.playerHeight = next;
+    }
+
+    function setPlayerHeightPreset(value: number): void {
+        playerHeight = value;
+        KPASettings.playerHeight = value;
+    }
+
+    let videoBufferSize = $state(String(KPASettings.videoBufferSize));
+
+    function applyVideoBufferSize(raw: string): void {
+        const next = positiveInt(raw);
+
+        if (next === null) return;
+
+        videoBufferSize = String(next);
+        KPASettings.videoBufferSize = next;
+    }
+
+    let videoLookahead = $state(String(KPASettings.videoLookahead));
+
+    function applyVideoLookahead(raw: string): void {
+        const next = positiveInt(raw);
+
+        if (next === null) return;
+
+        videoLookahead = String(next);
+        KPASettings.videoLookahead = next;
+    }
+
+    let videoRetainFrames = $state(String(KPASettings.videoRetainFrames));
+
+    function applyVideoRetainFrames(raw: string): void {
+        const next = positiveInt(raw);
+
+        if (next === null) return;
+
+        videoRetainFrames = String(next);
+        KPASettings.videoRetainFrames = next;
+    }
+
+    let videoTrimByRequest = $state(KPASettings.videoTrimByRequest);
+
+    function setVideoTrimByRequest(value: boolean): void {
+        videoTrimByRequest = value;
+        KPASettings.videoTrimByRequest = value;
+    }
+
     function back(): void {
         navigate("/");
     }
@@ -178,41 +267,44 @@
             <Switch bind:checked={get: () => isLight, set: setLightTheme} />
         </div>
 
-        <h2>{_("settings.playerSection")}</h2>
-        <div class="row">
-            <span>{_("main.player.showsUI")}</span>
-            <Switch
-                bind:checked={get: () => playerShowsUI.get(), set: (value: boolean) => {
-                    playerShowsUI.set(value);
-                }}
-            />
-        </div>
-        <div class="row">
-            <span>{_("main.player.showsLineID")}</span>
-            <Switch
-                bind:checked={get: () => playerShowsLineID.get(), set: (value: boolean) => {
-                    playerShowsLineID.set(value);
-                }}
-            />
-        </div>
-        <div class="row">
-            <span>{_("main.player.hitEffectNoFollows")}</span>
-            <Switch
-                bind:checked={get: () => playerHitEffectNoFollows.get(), set: (value: boolean) => {
-                    playerHitEffectNoFollows.set(value);
-                }}
-            />
-        </div>
-        <div class="row">
-            <span>{_("main.player.showsCurve")}</span>
-            <Switch
-                bind:checked={get: () => playerShowsCurve.get(), set: (value: boolean) => {
-                    playerShowsCurve.set(value);
-                }}
-            />
-        </div>
-
         <h2>{_("settings.groupEditor")}</h2>
+        <div class="row">
+            <span>{_("settings.autosaveEnabled")}</span>
+            <Switch bind:checked={get: () => autosaveEnabled, set: setAutosaveEnabled} />
+        </div>
+        <p class="hint">{_("settings.autosaveComment")}</p>
+        <div class="row">
+            <span>{_("settings.autosaveInterval")}</span>
+            <NumField
+                inputmode="numeric"
+                step="1"
+                bind:value={get: () => autosaveInterval, set: applyAutosaveInterval}
+            />
+        </div>
+        <div class="row">
+            <span>{_("settings.useRpeEasingId")}</span>
+            <Switch bind:checked={get: () => useRpeEasingId, set: setUseRpeEasingId} />
+        </div>
+        <p class="hint">{_("settings.useRpeEasingIdWarning")}</p>
+
+        <h2>{_("settings.groupCanvas")}</h2>
+        <div class="row">
+            <span>{_("settings.playerHeight")}</span>
+            <NumField
+                inputmode="numeric"
+                step="60"
+                bind:value={get: () => String(playerHeight), set: applyPlayerHeight}
+            />
+        </div>
+        <div class="row">
+            <span></span>
+            <Segmented
+                variant="plain"
+                options={HEIGHT_PRESETS}
+                bind:value={get: () => playerHeight, set: setPlayerHeightPreset}
+            />
+        </div>
+        <p class="hint">{_("settings.playerHeightHint")}</p>
         <div class="row">
             <span>{_("settings.holdKeyMode")}</span>
             <Segmented
@@ -224,6 +316,41 @@
             />
         </div>
         <p class="hint">{_("settings.holdKeyModeHint")}</p>
+
+        <h2>{_("settings.groupVideo")}</h2>
+        <div class="row">
+            <span>{_("settings.videoBufferSize")}</span>
+            <NumField
+                inputmode="numeric"
+                step="1"
+                bind:value={get: () => videoBufferSize, set: applyVideoBufferSize}
+            />
+        </div>
+        <p class="hint">{_("settings.videoBufferSizeHint")}</p>
+        <div class="row">
+            <span>{_("settings.videoLookahead")}</span>
+            <NumField
+                inputmode="numeric"
+                step="1"
+                bind:value={get: () => videoLookahead, set: applyVideoLookahead}
+            />
+        </div>
+        <p class="hint">{_("settings.videoLookaheadHint")}</p>
+        <div class="row">
+            <span>{_("settings.videoRetainFrames")}</span>
+            <NumField
+                inputmode="numeric"
+                step="1"
+                bind:value={get: () => videoRetainFrames, set: applyVideoRetainFrames}
+            />
+        </div>
+        <p class="hint">{_("settings.videoRetainFramesHint")}</p>
+        <div class="row">
+            <span>{_("settings.videoTrimByRequest")}</span>
+            <Switch bind:checked={get: () => videoTrimByRequest, set: setVideoTrimByRequest} />
+        </div>
+        <p class="hint">{_("settings.videoTrimByRequestHint")}</p>
+        <p class="hint">{_("settings.videoNextLoadHint")}</p>
 
         <h2>{_("settings.respack")}</h2>
         {#if notice}

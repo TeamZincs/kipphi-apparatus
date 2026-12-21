@@ -18,6 +18,8 @@ settings:
   language: 語言
   groupInterface: 介面
   groupEditor: 編輯器
+  groupCanvas: 畫布
+  groupVideo: 影片
   playerSection: 播放器
   lightTheme: 亮色主題
   holdKeyMode: R 鍵放 Hold
@@ -32,6 +34,16 @@ settings:
     （也就是說，如果掛機，自動保存不會塞滿你的硬盤，也不會統計這部分時間）
   autosaveInterval: 自動保存間隔
   playerHeight: 播放器高度
+  playerHeightHint: 控制渲染解析度（畫布高度，寬度依寬高比自動計算），修改後重新進入譜面生效。
+  videoBufferSize: 解碼佇列深度
+  videoBufferSizeHint: 允許同時排隊的壓縮塊數量。太小解碼器會餓，太大只會佔壓縮塊佇列，不佔輸出紋理。
+  videoLookahead: 預解碼前瞻
+  videoLookaheadHint: 提前解碼多少影格。要和「保留影格數」配合，超過解碼器輸出池會卡死。
+  videoRetainFrames: 保留影格數
+  videoRetainFramesHint: 僅關閉「只丟過期影格」時按此長度裁剪；開啟後按播放位置裁剪，此值不參與上限。每幀佔一張解碼器輸出紋理，WebView2 常見只有 6 張。
+  videoTrimByRequest: 只丟過期影格
+  videoTrimByRequestHint: 只丟棄早於目前播放位置的影格，而不是鏈結一長就從頭丟。目標影格沒出來時回退上一幀，不會取未來影格。
+  videoNextLoadHint: 影片參數修改後，下次開啟譜面生效。
   hotkey: 熱鍵
   joke: 騙你的，熱鍵不支持客製化，這只是教程（笑
   hotkeys:

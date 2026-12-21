@@ -424,12 +424,12 @@ import Button from "@kpa/ui/Button.grain";
     //#endregion
 
     /**
-     * 播放器画布用固定逻辑分辨率（高 900，宽 = 高 × 宽高比），CSS 只负责缩放。
-     * 画布编辑器则是桌面端那套写死的 600×900。
+     * 播放器画布逻辑分辨率（高默认 900，可在全局设置里改），宽度按宽高比自动算；
+     * CSS 只负责缩放。画布编辑器则是桌面端那套写死的 600×900。
      */
-    const BASE_HEIGHT = 900;
+    const playerHeight = KPASettings.playerHeight;
 
-    const playerWidth = $node({ get: () => Math.round(aspect * BASE_HEIGHT) });
+    const playerWidth = $node({ get: () => Math.round(aspect * playerHeight) });
 
     /** 静态资源（跟桌面端同一批，在仓库根的 static/ 里） */
     const ASSETS = {
@@ -482,14 +482,14 @@ import Button from "@kpa/ui/Button.grain";
         const file = new File([blob], name, { type: blob.type, lastModified: Date.now() });
 
         /*
-         * 移动端 WebView 的硬件解码输出池也可能很小。参数全部由调用方给，
-         * 不依赖 kipphi 里的默认值；这里按 6 张输出纹理的保守值配。
+         * 移动端 WebView 的硬件解码输出池也可能很小。参数由全局设置给，
+         * 默认按 6 张输出纹理的保守值配；修改后重新进入谱面生效。
          */
         return await VideoFrameSource.from(file, {
-            bufferSize: 6,
-            lookahead: 3,
-            retainFrames: 4,
-            trimByRequest: true
+            bufferSize: KPASettings.videoBufferSize,
+            lookahead: KPASettings.videoLookahead,
+            retainFrames: KPASettings.videoRetainFrames,
+            trimByRequest: KPASettings.videoTrimByRequest
         });
     }
 
@@ -1952,7 +1952,7 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
         onpointercancel={onPointerUp}
         onpointerleave={onPointerUp}
     >
-        <canvas class="player-canvas" bind:this={playerCanvas} width={playerWidth} height={BASE_HEIGHT}></canvas>
+        <canvas class="player-canvas" bind:this={playerCanvas} width={playerWidth} height={playerHeight}></canvas>
 
         {#if dragging && seekHint !== ""}
             <div class="seek-hint">{seekHint}</div>

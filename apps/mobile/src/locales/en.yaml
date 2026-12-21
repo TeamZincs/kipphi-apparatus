@@ -18,6 +18,8 @@ settings:
   language: Language
   groupInterface: Interface
   groupEditor: Editor
+  groupCanvas: Canvas
+  groupVideo: Video
   playerSection: Player
   lightTheme: Light theme
   holdKeyMode: R key Hold placement
@@ -32,6 +34,16 @@ settings:
     (This means if you leave it idle, autosave won't fill up your hard drive or count that time)
   autosaveInterval: Autosave Interval
   playerHeight: Player Height
+  playerHeightHint: Controls render resolution (canvas height; width is derived from the aspect ratio). Reopen the chart to apply.
+  videoBufferSize: Decode queue depth
+  videoBufferSizeHint: Encoded chunks allowed to queue. Too small starves the decoder; too large only grows the chunk queue, not output textures.
+  videoLookahead: Decode lookahead
+  videoLookaheadHint: How many frames to decode ahead. Must fit with retained frames; exceeding the decoder output pool will stall.
+  videoRetainFrames: Retained frames
+  videoRetainFramesHint: Length cap only when "Drop expired only" is off. With it on, trimming follows the playback position and this value is not a cap. Each frame occupies one decoder output texture; WebView2 often has only 6.
+  videoTrimByRequest: Drop expired only
+  videoTrimByRequestHint: Drop only frames older than the current playback position instead of trimming from the head by length. Falls back to the previous frame, never a future frame.
+  videoNextLoadHint: Video changes take effect the next time a chart is opened.
   hotkey: Hotkey
   joke: Just kidding, hotkeys don't support customization. This is just a tutorial (lol)
   hotkeys:

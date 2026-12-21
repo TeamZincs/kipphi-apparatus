@@ -63,6 +63,7 @@
         NormalEasing,
         NumericEasedEvaluator,
         Op,
+        rpeEasingArray,
         SegmentedEasing,
         TC,
         TemplateEasing
@@ -76,6 +77,7 @@
     import Switch from "@kpa/ui/Switch.grain";
 
     import { chart, eventSequenceEditors, operationList } from "#/store";
+    import { KPASettings } from "#/settings";
     import {
         beatsOf,
         formatTime,
@@ -1075,6 +1077,16 @@
                     get: () => normalId,
                     set: (v: number) => setNormalId(v)
                 }
+                map={{
+                    to: (index: number) =>
+                        KPASettings.useRpeEasingId
+                            ? (easingArray[index]?.rpeId ?? index)
+                            : index,
+                    from: (shown: number) =>
+                        KPASettings.useRpeEasingId
+                            ? (rpeEasingArray[shown]?.id ?? shown)
+                            : shown
+                }}
             />
 
             <!-- 分段画布：拖左右边界产生 SegmentedEasing（共享包的 EasingCanvas） -->
