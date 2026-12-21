@@ -46,6 +46,8 @@ export interface I18nMapping {
 "settings.respackExists": never;
 "settings.uploadSuccess": never;
 "settings.upload": never;
+"settings.pickFile": never;
+"settings.respackHint": never;
 "create.title": never;
 "create.name": never;
 "create.bpm": never;

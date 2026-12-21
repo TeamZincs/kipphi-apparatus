@@ -81,7 +81,8 @@
         playerHitEffectNoFollows,
         playerShowsCurve
     } from "#/store";
-    import { readDefaultRespackFile, setScreenOrientation } from "#/tauri";
+    import { setScreenOrientation } from "#/tauri";
+import { waitRespack } from "#/respack";
 import { _, _i18n } from "#/i18n";
 import { shareChartExport } from "#/share";
 import Button from "@kpa/ui/Button.grain";
@@ -443,19 +444,7 @@ import Button from "@kpa/ui/Button.grain";
     } as const;
 
     //#region 资源初始化
-    /** 默认 respack：Tauri 读 resource，浏览器退回 fetch */
-    const respackPromise: Promise<Respack | null> = (async () => {
-        try {
-            return await Respack.loadFromPhira(async (filename) => {
-                if (filename.endsWith(".ogg")) return null;
-
-                return await readDefaultRespackFile(filename);
-            });
-        } catch (error) {
-            return null;
-        }
-    })();
-
+    // 资源包由 #/respack 统一管理：设置页切换后，重新进入谱面页即可生效。
     /**
      * 锚点 / 多押 / 编辑器用的那些小图。
      * `Player.renderLine` 会 `drawImage(Images.ANCHOR)`，两个画布编辑器也要这些图。
@@ -546,7 +535,7 @@ import Button from "@kpa/ui/Button.grain";
 
             setWasmPath(new URL("/web-demuxer.wasm", window.location.origin).href);
 
-            const respack = await respackPromise;
+            const respack = await waitRespack();
 
             if (!respack) throw new Error("respack 没有加载成功");
 
@@ -852,7 +841,9 @@ import Button from "@kpa/ui/Button.grain";
 
         if (!ops) return;
 
-        const respack = await respackPromise;
+        const respack = await waitRespack();
+
+        if (!respack) throw new Error("respack 没有加载成功");
 
         await imagesPromise;
 

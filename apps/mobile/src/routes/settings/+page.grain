@@ -11,6 +11,9 @@
         playerShowsUI,
     } from "#/store";
 
+    import { queryRespackList, uploadRespack, type RespackEntry } from "@kpa/shared/background/tauri";
+    import { respackId as currentRespackId, useRespack } from "#/respack";
+
     import Segmented from "@kpa/ui/Segmented.grain";
     import Switch from "@kpa/ui/Switch.grain";
 
@@ -24,6 +27,85 @@
     });
 
     const LANGUAGES = Object.keys(localeLangNames) as (keyof typeof localeLangNames)[];
+
+    const selectedRespackId = $node({
+        get: () => currentRespackId.get(),
+        listen: (update) => currentRespackId.subscribe(update)
+    });
+
+    let respackList = $state<RespackEntry[]>([]);
+    let pickedFile = $state<File | null>(null);
+    let respackBusy = $state(false);
+    let respackInput: HTMLInputElement | undefined;
+
+    let notice = $state<string | null>(null);
+    let noticeType = $state<"info" | "error">("info");
+    let noticeSeq = 0;
+
+    function notify(message: string, type: "info" | "error" = "info"): void {
+        noticeSeq += 1;
+
+        const id = noticeSeq;
+
+        notice = message;
+        noticeType = type;
+
+        setTimeout(() => {
+            if (noticeSeq === id) notice = null;
+        }, 5000);
+    }
+
+    async function refreshRespackList(): Promise<void> {
+        try {
+            respackList = await queryRespackList();
+        } catch (error) {
+            notify(error instanceof Error ? error.message : String(error), "error");
+        }
+    }
+
+    async function upload(): Promise<void> {
+        const file = pickedFile;
+
+        if (!file || respackBusy) return;
+
+        if (
+            file.name === "Default" ||
+            respackList.some((entry) => entry.shortPathname === file.name)
+        ) {
+            notify(_("settings.respackExists"), "error");
+
+            return;
+        }
+
+        respackBusy = true;
+
+        try {
+            await uploadRespack(file.name, file);
+            notify(_("settings.uploadSuccess"), "info");
+            await refreshRespackList();
+            pickedFile = null;
+
+            if (respackInput) respackInput.value = "";
+        } catch (error) {
+            notify(error instanceof Error ? error.message : String(error), "error");
+        } finally {
+            respackBusy = false;
+        }
+    }
+
+    async function selectRespack(id: string): Promise<void> {
+        if (respackBusy || id === selectedRespackId) return;
+
+        respackBusy = true;
+
+        try {
+            await useRespack(id);
+        } catch (error) {
+            notify(error instanceof Error ? error.message : String(error), "error");
+        } finally {
+            respackBusy = false;
+        }
+    }
 
     let lang = $state(KPASettings.lang);
 
@@ -60,6 +142,8 @@
 </script>
 
 <script onmount>
+    void refreshRespackList();
+
     return theme.subscribe(syncTheme);
 </script>
 
@@ -138,6 +222,57 @@
             />
         </div>
         <p class="hint">{_("settings.holdKeyModeHint")}</p>
+
+        <h2>{_("settings.respack")}</h2>
+        {#if notice}
+            <div class="notice {noticeType}">{notice}</div>
+        {/if}
+        <div class="respack-list">
+            <button
+                class="respack-item {selectedRespackId === 'Default' ? 'selected' : ''}"
+                disabled={respackBusy}
+                onclick={() => void selectRespack("Default")}
+            >
+                <span class="respack-name">KPA-Official</span>
+                <span class="respack-check">{selectedRespackId === "Default" ? "✓" : ""}</span>
+            </button>
+            {#for entry of respackList with key = entry.shortPathname}
+                <button
+                    class="respack-item {selectedRespackId === entry.shortPathname ? 'selected' : ''}"
+                    disabled={respackBusy}
+                    onclick={() => void selectRespack(entry.shortPathname)}
+                >
+                    <span class="respack-name">{entry.name}</span>
+                    <span class="respack-check">{selectedRespackId === entry.shortPathname ? "✓" : ""}</span>
+                </button>
+            {/for}
+        </div>
+        <div class="respack-actions">
+            <input
+                type="file"
+                accept="application/zip,.zip"
+                bind:this={respackInput}
+                onchange={(event) => {
+                    const input = event.currentTarget as HTMLInputElement;
+                    pickedFile = input.files?.[0] ?? null;
+                }}
+                hidden
+            />
+            <Button variant="plain" disabled={respackBusy} onclick={() => respackInput?.click()}>
+                {_("settings.pickFile")}
+            </Button>
+            <Button
+                variant="solid"
+                disabled={!pickedFile || respackBusy}
+                onclick={() => void upload()}
+            >
+                {_("settings.upload")}
+            </Button>
+        </div>
+        {#if pickedFile}
+            <p class="hint">{pickedFile.name}</p>
+        {/if}
+        <p class="hint">{_("settings.respackHint")}</p>
     </section>
 </main>
 
@@ -236,5 +371,74 @@
         font-size: 12px;
         line-height: 1.6;
         color: var(--text-dim);
+    }
+
+    .notice {
+        margin: 8px 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 1.5;
+        background: var(--control-bg);
+        color: var(--text);
+    }
+
+    .notice.error {
+        color: #ffb4b4;
+    }
+
+    .respack-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 8px;
+    }
+
+    .respack-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        box-sizing: border-box;
+        width: 100%;
+        padding: 12px 14px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--control-bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .respack-item.selected {
+        border-color: var(--accent);
+        background: var(--selected-bg);
+    }
+
+    .respack-item:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+
+    .respack-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .respack-check {
+        flex: none;
+        color: var(--accent);
+        font-weight: 600;
+    }
+
+    .respack-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
     }
 </style>

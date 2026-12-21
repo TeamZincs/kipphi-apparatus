@@ -48,6 +48,8 @@ settings:
   respackExists: A resource pack with this name already exists.
   uploadSuccess: Upload successful.
   upload: Upload
+  pickFile: Choose File
+  respackHint: After switching resource packs, reopen the chart to apply it.
 create:
   title: Create Chart
   name: Track Name

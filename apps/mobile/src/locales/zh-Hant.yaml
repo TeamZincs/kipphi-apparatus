@@ -48,6 +48,8 @@ settings:
   respackExists: 該名稱的資源包已存在。
   uploadSuccess: 上傳成功。
   upload: 上傳
+  pickFile: 選擇檔案
+  respackHint: 切換資源包後，需要重新進入譜面才會生效。
 create:
   title: 創建譜面
   name: 曲目名稱

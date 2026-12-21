@@ -5,6 +5,10 @@ import { exists, readDir, readTextFile, mkdir, readFile, writeFile, rename, remo
 import YAML from "yaml";
 
 import { getExtensionFromName, getMimeTypeFromName } from "../mime";
+import {
+    commonArchiveBase,
+    safeArchiveRelativePath,
+} from "../archive-paths";
 import { Chart, type ChartDataKPA, type ChartDataKPA2, type ChartDataRPE, type PhiraExtraJson } from "kipphi";
 import { unzip } from "../uncompress";
 
@@ -818,19 +822,64 @@ export async function getFileInRespack(respackName: string, filename: string) {
 }
 
 export async function uploadRespack(respackName: string, zipFile: Blob) {
+    if (
+        !respackName ||
+        respackName === "." ||
+        respackName === ".." ||
+        /[\\/]/.test(respackName)
+    ) {
+        throw new Error("Invalid resource pack name.");
+    }
+
     const RESPACK_DIRECTORY = RESPACK_DIR || (await queryMeta()).RESPACK_DIR;
     const respackPath = await join(RESPACK_DIRECTORY, respackName);
     const unzipped = await unzip(zipFile);
     if (!unzipped.success) {
-        throw new Error("Decompression failed.")
+        throw new Error("Decompression failed.");
     }
     if (await exists(respackPath)) {
         throw new Error("Occupied.");
     }
-    await mkdir(respackPath);
+
+    // 兼容「外面多包一层文件夹」的 zip，同时挡掉 zip-slip 路径。
+    const base = commonArchiveBase(unzipped.files, "info.yml");
+    const files: Array<{ relative: string; buffer: ArrayBuffer }> = [];
+
     for (const entry of unzipped.files) {
-        const name = entry.name;
-        await writeFile(await join(respackPath, name), new Uint8Array(entry.buffer));
+        const relative = safeArchiveRelativePath(entry.name, base);
+
+        if (relative) {
+            files.push({ relative, buffer: entry.buffer });
+        }
+    }
+
+    const infoFile = files.find((file) => file.relative === "info.yml");
+
+    if (!infoFile) {
+        throw new Error("Invalid resource pack: missing info.yml");
+    }
+
+    let info: { name?: string } | null = null;
+
+    try {
+        info = YAML.parse(new TextDecoder().decode(infoFile.buffer)) as {
+            name?: string;
+        } | null;
+    } catch {
+        throw new Error("Invalid resource pack: invalid info.yml");
+    }
+
+    if (!info?.name) {
+        throw new Error("Invalid resource pack: missing name in info.yml");
+    }
+
+    await mkdir(respackPath, { recursive: true });
+
+    for (const file of files) {
+        const target = await join(respackPath, ...file.relative.split("/"));
+
+        await mkdir(await dirname(target), { recursive: true });
+        await writeFile(target, new Uint8Array(file.buffer));
     }
 }
 
