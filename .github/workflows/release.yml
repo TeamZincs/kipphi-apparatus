@@ -318,6 +318,11 @@ jobs:
         working-directory: apps/mobile
         run: bun x tauri android init --ci --skip-targets-install
 
+      # android init 只会写入 Tauri 默认模板图标，需要从 app-icon.png 重新生成
+      - name: Generate Android icons
+        working-directory: apps/mobile
+        run: bun x tauri icon app-icon.png
+
       # gen/android 是生成目录，不能提交签名配置；有 keystore secret 时临时注入
       - name: Setup Android signing
         if: env.ANDROID_KEY_BASE64 != ''
