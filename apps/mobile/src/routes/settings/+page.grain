@@ -14,6 +14,7 @@
     import { queryRespackList, uploadRespack, type RespackEntry } from "@kpa/shared/background/tauri";
     import { respackId as currentRespackId, useRespack } from "#/respack";
 
+    import Button from "@kpa/ui/Button.grain";
     import Segmented from "@kpa/ui/Segmented.grain";
     import Switch from "@kpa/ui/Switch.grain";
 
