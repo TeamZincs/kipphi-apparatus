@@ -350,6 +350,7 @@ export interface I18nMapping {
 "general.modes.none": never;
 "general.return": never;
 "error.chart": never;
+"mobile.appTitle": never;
 "mobile.tabs.lines": never;
 "mobile.tabs.notes": never;
 "mobile.tabs.events": never;

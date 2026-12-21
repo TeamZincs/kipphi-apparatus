@@ -3,13 +3,18 @@
 
     import { queryCharts } from "#/background";
     import { createChart, importChartFile } from "#/chart-ops";
-    import { _ } from "#/i18n";
+    import { _i18n } from "#/i18n";
     import {
         initialImportProgress,
         type ImportProgress,
         type ImportStage,
     } from "@kpa/shared/uncompress";
     import { isTauri } from "#/tauri";
+
+    const _ = $node({
+        get: () => _i18n.get(),
+        listen: (update: (fn: unknown) => void) => _i18n.subscribe(update),
+    });
 
     interface Item {
         identifier: string;
@@ -278,7 +283,7 @@
 
 <main class="home">
     <header class="topbar">
-        <span class="app-title">Kipphi Mobile</span>
+        <span class="app-title">{_("mobile.appTitle")}</span>
         <div class="top-actions">
             <button class="top-button" onclick={() => navigate("/settings")}>
                 {_("chartIndex.nav.settings")}

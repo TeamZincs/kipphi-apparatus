@@ -130,6 +130,14 @@ async function refreshI18n(): Promise<void> {
         (id: string, options?: { values?: Record<string, unknown> }): string =>
             t(id as never, options as never),
     );
+
+    syncDocumentTitle();
+}
+
+function syncDocumentTitle(): void {
+    if (typeof document !== "undefined") {
+        document.title = t("mobile.appTitle");
+    }
 }
 
 /** 加载一门语言（不触发重载） */
@@ -158,6 +166,7 @@ export async function initI18n(): Promise<void> {
     }
 
     KPCESetLocale(name);
+    syncDocumentTitle();
 }
 
 /** 当前语言。换语言不再整页重载 —— store 换了新函数，界面自己会跟着变 */
