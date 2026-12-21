@@ -382,6 +382,11 @@ export interface I18nMapping {
 "export.convertToRPEJSONOnly": never;
 "export.exportPEZ": never;
 "export.working": never;
+"export.optionEmptyLines": never;
+"export.optionEmptyLinesHint": never;
+"export.optionInterpolationStep": never;
+"export.optionInterpolationStepHint": never;
+"export.optionInterpolationStepInvalid": never;
 "export.noShaderSupport": never;
 "about.title": never;
 "about.desc": never;

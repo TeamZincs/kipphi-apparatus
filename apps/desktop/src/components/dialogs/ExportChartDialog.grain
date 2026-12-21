@@ -4,11 +4,35 @@
     import { convertPEZ, convertRPEJSON } from "#/convertChart";
     import { downloadFile } from "#/background";
     import { notify } from "#/notify";
+    import { parseTime, toTime } from "@kpa/shared/time";
+    import type { RPEExportOptions } from "@kpa/shared/export-chart";
+    import Switch from "@kpa/ui/Switch.grain";
+    import TextField from "@kpa/ui/TextField.grain";
 
     let { chartId } = $props<{ chartId: string }>();
 
     /** 正在转换/保存的格式，同时用来禁用另一个按钮 */
     let busy = $state<"rpe" | "pez" | null>(null);
+    let deletesEmptyLines = $state(true);
+    let interpolationText = $state("1/16");
+    let optionError = $state<string | null>(null);
+
+    function readOptions(): RPEExportOptions | null {
+        const beats = parseTime(interpolationText);
+
+        if (!Number.isFinite(beats) || beats <= 0) {
+            optionError = _("export.optionInterpolationStepInvalid");
+
+            return null;
+        }
+
+        optionError = null;
+
+        return {
+            deletesEmptyLines,
+            interpolationStep: toTime(beats)
+        };
+    }
 
     function save(fileName: string, content: ArrayBuffer | string): void {
         const bytes =
@@ -23,10 +47,13 @@
     async function exportRpe(): Promise<void> {
         if (busy) return;
 
+        const options = readOptions();
+        if (!options) return;
+
         busy = "rpe";
 
         try {
-            save(`${chartId}.rpe.json`, await convertRPEJSON(chartId));
+            save(`${chartId}.rpe.json`, await convertRPEJSON(chartId, options));
         } catch (error) {
             notify(String(error), "error");
         } finally {
@@ -37,10 +64,13 @@
     async function exportPez(): Promise<void> {
         if (busy) return;
 
+        const options = readOptions();
+        if (!options) return;
+
         busy = "pez";
 
         try {
-            save(`${chartId}.pez`, await convertPEZ(chartId));
+            save(`${chartId}.pez`, await convertPEZ(chartId, options));
         } catch (error) {
             notify(String(error), "error");
         } finally {
@@ -48,6 +78,32 @@
         }
     }
 </script>
+
+<div class="options">
+    <div class="option-row">
+        <span>{_("export.optionEmptyLines")}</span>
+        <Switch
+            bind:checked={get: () => deletesEmptyLines, set: (value: boolean) => {
+                deletesEmptyLines = value;
+            }}
+        />
+    </div>
+    <p class="hint">{_("export.optionEmptyLinesHint")}</p>
+    <div class="option-row">
+        <span>{_("export.optionInterpolationStep")}</span>
+        <div class="step-field">
+            <TextField
+                bind:value={interpolationText}
+                placeholder="1/16"
+                disabled={busy !== null}
+            />
+        </div>
+    </div>
+    <p class="hint">{_("export.optionInterpolationStepHint")}</p>
+    {#if optionError}
+        <p class="error">{optionError}</p>
+    {/if}
+</div>
 
 <div class="choices">
     <button
@@ -97,5 +153,44 @@
     button:disabled {
         opacity: 0.45;
         cursor: default;
+    }
+
+    .options {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 14px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--card-bg);
+    }
+
+    .option-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--text);
+    }
+
+    .step-field {
+        flex: none;
+        width: 120px;
+    }
+
+    .hint {
+        margin: 0 0 4px;
+        font-size: 11px;
+        line-height: 1.5;
+        color: var(--text-dim, #999);
+    }
+
+    .error {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #ff7b72;
     }
 </style>

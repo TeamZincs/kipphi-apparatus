@@ -4,11 +4,15 @@
     import { queryCharts } from "#/background";
     import { createChart, importChartFile } from "#/chart-ops";
     import { _i18n } from "#/i18n";
+    import { shareChartExport, type ChartExportFormat } from "#/share";
     import {
         initialImportProgress,
         type ImportProgress,
         type ImportStage,
     } from "@kpa/shared/uncompress";
+    import { parseTime, toTime } from "@kpa/shared/time";
+    import type { RPEExportOptions } from "@kpa/shared/export-chart";
+    import Switch from "@kpa/ui/Switch.grain";
     import { isTauri } from "#/tauri";
 
     const _ = $node({
@@ -28,6 +32,12 @@
     let loading = $state(true);
     let error = $state<string | null>(null);
     let busy = $state<string | null>(null);
+
+    let exportItem = $state<Item | null>(null);
+    let exportBusy = $state<ChartExportFormat | null>(null);
+    let exportDeletesEmptyLines = $state(true);
+    let exportInterpolationText = $state("1/16");
+    let exportError = $state<string | null>(null);
 
     type StageKey = "extract" | "metadata" | "core" | "resources";
 
@@ -121,6 +131,57 @@
     /** 历史版本：主页是唯一入口，编辑页里刻意不放 */
     function openHistory(item: Item) {
         navigate(`/charts/${encodeURIComponent(item.identifier)}/history`);
+    }
+
+    function startExport(item: Item): void {
+        if (busy !== null) return;
+
+        exportItem = item;
+        exportDeletesEmptyLines = true;
+        exportInterpolationText = "1/16";
+        exportError = null;
+    }
+
+    function closeExport(): void {
+        if (exportBusy !== null) return;
+
+        exportItem = null;
+        exportError = null;
+    }
+
+    async function doExport(format: ChartExportFormat): Promise<void> {
+        const item = exportItem;
+
+        if (!item || exportBusy) return;
+
+        let options: RPEExportOptions | undefined;
+
+        if (format !== "kpa") {
+            const beats = parseTime(exportInterpolationText);
+
+            if (!Number.isFinite(beats) || beats <= 0) {
+                exportError = _("export.optionInterpolationStepInvalid");
+
+                return;
+            }
+
+            options = {
+                deletesEmptyLines: exportDeletesEmptyLines,
+                interpolationStep: toTime(beats)
+            };
+        }
+
+        exportError = null;
+        exportBusy = format;
+
+        try {
+            await shareChartExport(item.identifier, format, options);
+            exportItem = null;
+        } catch (e) {
+            exportError = errorText(e);
+        } finally {
+            exportBusy = null;
+        }
     }
 
     function fail(e: unknown) {
@@ -320,6 +381,30 @@
                             </div>
                         </button>
 
+                        <button
+                            class="share"
+                            onclick={() => startExport(item)}
+                            aria-label={_("chartIndex.charts.export")}
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <circle cx="18" cy="5" r="3"></circle>
+                                <circle cx="6" cy="12" r="3"></circle>
+                                <circle cx="18" cy="19" r="3"></circle>
+                                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                            </svg>
+                        </button>
+
                         <!-- 历史版本：主页是唯一入口（谱面加载失败时另外给链接） -->
                         <button
                             class="history"
@@ -454,6 +539,78 @@
         </div>
     {/if}
 
+    {#if exportItem}
+        <div class="dialog-mask" onclick={closeExport}>
+            <div class="dialog export-dialog" onclick={(event) => event.stopPropagation()}>
+                <p class="dialog-title">{_("export.shareTitle")}</p>
+                <p class="dialog-sub">{exportItem.title}</p>
+
+                <div class="export-options">
+                    <div class="dialog-row">
+                        <span class="dialog-label">{_("export.optionEmptyLines")}</span>
+                        <Switch
+                            bind:checked={get: () => exportDeletesEmptyLines, set: (value: boolean) => {
+                                exportDeletesEmptyLines = value;
+                            }}
+                        />
+                    </div>
+                    <p class="dialog-hint">{_("export.optionEmptyLinesHint")}</p>
+                    <div class="dialog-row">
+                        <span class="dialog-label">{_("export.optionInterpolationStep")}</span>
+                        <div class="export-step">
+                            <input
+                                class="dialog-input export-step-input"
+                                type="text"
+                                placeholder="1/16"
+                                disabled={exportBusy !== null}
+                                value={exportInterpolationText}
+                                oninput={(event) => {
+                                    exportInterpolationText = (event.currentTarget as HTMLInputElement).value;
+                                }}
+                            />
+                        </div>
+                    </div>
+                    <p class="dialog-hint">{_("export.optionInterpolationStepHint")}</p>
+                    {#if exportError}
+                        <p class="dialog-error">{exportError}</p>
+                    {/if}
+                </div>
+
+                <div class="export-choices">
+                    <button
+                        class="dialog-export-btn"
+                        disabled={exportBusy !== null}
+                        onclick={() => void doExport("pez")}
+                    >
+                        {exportBusy === "pez" ? _("export.working") : _("export.sharePEZ")}
+                    </button>
+                    <button
+                        class="dialog-export-btn"
+                        disabled={exportBusy !== null}
+                        onclick={() => void doExport("rpe")}
+                    >
+                        {exportBusy === "rpe" ? _("export.working") : _("export.shareRPE")}
+                    </button>
+                    <button
+                        class="dialog-export-btn"
+                        disabled={exportBusy !== null}
+                        onclick={() => void doExport("kpa")}
+                    >
+                        {exportBusy === "kpa" ? _("export.working") : _("export.shareKPA")}
+                    </button>
+                </div>
+
+                <div class="dialog-actions">
+                    <button
+                        class="action"
+                        disabled={exportBusy !== null}
+                        onclick={closeExport}
+                    >{_("export.cancel")}</button>
+                </div>
+            </div>
+        </div>
+    {/if}
+
     <input
         class="file-input"
         type="file"
@@ -562,9 +719,13 @@
     text-align: left;
 }
 
-.history {
+.history,
+.share {
     flex: none;
     width: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
@@ -572,6 +733,11 @@
     color: var(--text);
     font-size: 18px;
     line-height: 1;
+}
+
+.share svg {
+    width: 20px;
+    height: 20px;
 }
 
 .cover {
@@ -692,6 +858,67 @@
     margin: 0;
     font-size: 15px;
     font-weight: 600;
+}
+
+.dialog-sub {
+    margin: -6px 0 0;
+    font-size: 12px;
+    color: var(--text-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.export-dialog {
+    max-width: 360px;
+}
+
+.export-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+.export-step {
+    flex: 0 0 112px;
+    width: 112px;
+}
+
+.export-step-input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.dialog-hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-dim);
+}
+
+.export-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dialog-export-btn {
+    padding: 11px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: center;
+}
+
+.dialog-export-btn:disabled {
+    opacity: 0.5;
 }
 
 .dialog-input {

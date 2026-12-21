@@ -427,6 +427,12 @@ history:
 export:
   convertToRPEJSONOnly: Convert to RPEJSON Only
   exportPEZ: Export PEZ File
+  working: Converting…
+  optionEmptyLines: Strip empty lines
+  optionEmptyLinesHint: Remove judge lines with no notes, events, or child lines (lines with attached UI are kept).
+  optionInterpolationStep: Interpolation step
+  optionInterpolationStepHint: In beats. Fractions or decimals are supported, e.g. 1/16, 1/8, 0.05.
+  optionInterpolationStepInvalid: Interpolation step must be a number or fraction greater than 0.
   noShaderSupport: KPA only packages textures, not shaders. (In fact, it does not support using shaders)
 about:
   title: About

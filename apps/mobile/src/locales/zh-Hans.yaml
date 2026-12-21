@@ -390,7 +390,14 @@ export:
   shareTitle: 导出并分享
   sharePEZ: 分享 PEZ 文件
   shareRPE: 分享 RPE JSON
+  shareKPA: 分享 KPA JSON
   working: 导出中…
+  cancel: 取消
+  optionEmptyLines: 空线剥离
+  optionEmptyLinesHint: 移除没有音符、事件和子线的判定线（保留带绑定 UI 的判定线）。
+  optionInterpolationStep: 插值步长
+  optionInterpolationStepHint: 单位：拍。支持分数或小数，如 1/16、1/8、0.05；仅用于 RPE JSON / PEZ。
+  optionInterpolationStepInvalid: 插值步长必须是大于 0 的数字或分数。
   noShaderSupport: KPA只打包纹理，不会打包着色器。（事实上也不支持使用着色器）
 about:
   title: 关于

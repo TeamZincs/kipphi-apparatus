@@ -1,22 +1,44 @@
-import { RPEChartCompiler, ExtraJsonCompiler, type Chart } from "kipphi";
+import { RPEChartCompiler, ExtraJsonCompiler, type Chart, type TimeT } from "kipphi";
 import { fetchTexture, getChart, getChartProject, _ReturnType } from "./background/tauri";
 import { zip } from "./compress";
 import type { FileToCompress } from "./workers/zip.worker";
 import mime from "./mime-types";
 
-function toRPE(chart: Chart) {
+export interface RPEExportOptions {
+    /** 是否移除没有内容的判定线（默认由编译器决定，为 true） */
+    deletesEmptyLines?: boolean;
+    /** 折线插值步长，单位拍；默认 [0, 1, 16] */
+    interpolationStep?: TimeT;
+}
+
+function toRPE(chart: Chart, options?: RPEExportOptions) {
     const compiler = new RPEChartCompiler(chart);
+
+    if (options?.deletesEmptyLines !== undefined) {
+        compiler.deletesEmptyLines = options.deletesEmptyLines;
+    }
+
+    if (options?.interpolationStep) {
+        compiler.interpolationStep = options.interpolationStep;
+    }
+
     return compiler.compileChart();
 }
 
-export async function convertRPEJSON(chartId: string): Promise<string> {
+export async function convertRPEJSON(
+    chartId: string,
+    options?: RPEExportOptions,
+): Promise<string> {
     const chart = await getChart(chartId);
-    return JSON.stringify(toRPE(chart));
+    return JSON.stringify(toRPE(chart, options));
 }
 
 const encodeText = (text: string) => new TextEncoder().encode(text).buffer;
 
-export async function convertPEZ(chartId: string): Promise<ArrayBuffer> {
+export async function convertPEZ(
+    chartId: string,
+    options?: RPEExportOptions,
+): Promise<ArrayBuffer> {
     const { chart, illustration, music } = await getChartProject(chartId, _ReturnType.blob);
     const textures = chart.scanAllTextures();
     const textureFiles: FileToCompress[] = [];
@@ -59,7 +81,7 @@ export async function convertPEZ(chartId: string): Promise<ArrayBuffer> {
 
     const musicExt = mime.getExtension(music.type);
     const illustrationExt = mime.getExtension(illustration.type);
-    const rpe = toRPE(chart);
+    const rpe = toRPE(chart, options);
     const infoTxt =
 `#
 

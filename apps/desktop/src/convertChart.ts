@@ -1,22 +1,38 @@
 import { RPEChartCompiler, ExtraJsonCompiler, type Chart } from "kipphi";
+import type { RPEExportOptions } from "@kpa/shared/export-chart";
 import { fetchTexture, getChart, getChartProject, ReturnType } from "./background";
 import { zip } from "./compress";
 import type { FileToCompress } from "./workers/zip.worker";
 import mime from "./mime";
 
-function toRPE(chart: Chart) {
+function toRPE(chart: Chart, options?: RPEExportOptions) {
     const compiler = new RPEChartCompiler(chart);
-    return compiler.compileChart()
+
+    if (options?.deletesEmptyLines !== undefined) {
+        compiler.deletesEmptyLines = options.deletesEmptyLines;
+    }
+
+    if (options?.interpolationStep) {
+        compiler.interpolationStep = options.interpolationStep;
+    }
+
+    return compiler.compileChart();
 }
 
-export async function convertRPEJSON(chartId: string): Promise<string> {
+export async function convertRPEJSON(
+    chartId: string,
+    options?: RPEExportOptions,
+): Promise<string> {
     const chart = await getChart(chartId);
-    return JSON.stringify(toRPE(chart));
+    return JSON.stringify(toRPE(chart, options));
 }
 
 const encodeText = (text: string) => (new TextEncoder().encode(text)).buffer;
 
-export async function convertPEZ(chartId: string): Promise<ArrayBuffer> {
+export async function convertPEZ(
+    chartId: string,
+    options?: RPEExportOptions,
+): Promise<ArrayBuffer> {
     const { chart, illustration, music } = await getChartProject(chartId, ReturnType.blob);
     const textures = chart.scanAllTextures();
     const textureFiles: FileToCompress[] = [];
@@ -47,7 +63,7 @@ export async function convertPEZ(chartId: string): Promise<ArrayBuffer> {
     const musicExt = mime.getExtension(music.type)
     const illustrationExt = mime.getExtension(illustration.type)
     console.log(illustration.type, illustrationExt)
-    const rpe = toRPE(chart);
+    const rpe = toRPE(chart, options);
     const infoTxt =
 `#
 Name: ${chart.name}

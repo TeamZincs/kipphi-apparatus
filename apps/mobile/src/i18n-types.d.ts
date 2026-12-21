@@ -325,7 +325,14 @@ export interface I18nMapping {
 "export.shareTitle": never;
 "export.sharePEZ": never;
 "export.shareRPE": never;
+"export.shareKPA": never;
 "export.working": never;
+"export.cancel": never;
+"export.optionEmptyLines": never;
+"export.optionEmptyLinesHint": never;
+"export.optionInterpolationStep": never;
+"export.optionInterpolationStepHint": never;
+"export.optionInterpolationStepInvalid": never;
 "export.noShaderSupport": never;
 "about.title": never;
 "about.desc": never;

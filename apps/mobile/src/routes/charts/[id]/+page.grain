@@ -84,7 +84,6 @@
     import { setScreenOrientation } from "#/tauri";
 import { waitRespack } from "#/respack";
 import { _, _i18n } from "#/i18n";
-import { shareChartExport } from "#/share";
 import Button from "@kpa/ui/Button.grain";
 
     //#region 页面状态
@@ -1190,23 +1189,6 @@ function handleExit(): void {
 
 /** 当前谱面是否还有未保存改动（自动保存后会置回 false） */
 let chartModified = $state(false);
-
-/** 正在导出/分享的格式；同时禁用两个导出按钮 */
-let exportBusy = $state<"pez" | "rpe" | null>(null);
-
-async function shareExport(format: "pez" | "rpe"): Promise<void> {
-    if (exportBusy || !chartId) return;
-
-    exportBusy = format;
-
-    try {
-        await shareChartExport(chartId, format);
-    } catch (error) {
-        notify(error instanceof Error ? error.message : String(error), "error");
-    } finally {
-        exportBusy = null;
-    }
-}
 
 let chartNameNode = $node($chartBinding("name"));
 let chartLevelNode = $node($chartBinding("level"));
@@ -2331,25 +2313,6 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
                         </Button>
                     </div>
 
-                    <div class="export-section">
-                        <p class="export-title">{_("export.shareTitle")}</p>
-                        <div class="info-actions">
-                            <Button
-                                variant="plain"
-                                disabled={exportBusy !== null}
-                                onclick={() => void shareExport("pez")}
-                            >
-                                {exportBusy === "pez" ? _("export.working") : _("export.sharePEZ")}
-                            </Button>
-                            <Button
-                                variant="plain"
-                                disabled={exportBusy !== null}
-                                onclick={() => void shareExport("rpe")}
-                            >
-                                {exportBusy === "rpe" ? _("export.working") : _("export.shareRPE")}
-                            </Button>
-                        </div>
-                    </div>
                 </div>
             </div>
 
@@ -2952,17 +2915,6 @@ function applyHoldKeyMode(value: "rpe" | "drag"): void {
     padding-top: 14px;
     margin-top: 6px;
     border-top: 1px solid var(--border);
-}
-
-.export-section {
-    margin-top: 16px;
-}
-
-.export-title {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--text-dim);
 }
 
 .info-actions > * {

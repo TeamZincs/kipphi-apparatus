@@ -427,6 +427,12 @@ history:
 export:
   convertToRPEJSONOnly: 僅轉譜為RPEJSON
   exportPEZ: 導出PEZ文檔
+  working: 正在轉換…
+  optionEmptyLines: 空線剝離
+  optionEmptyLinesHint: 移除沒有音符、事件和子線的判定線（保留帶綁定 UI 的判定線）。
+  optionInterpolationStep: 插值步長
+  optionInterpolationStepHint: 單位：拍。支援分數或小數，如 1/16、1/8、0.05。
+  optionInterpolationStepInvalid: 插值步長必須是大於 0 的數字或分數。
   noShaderSupport: KPA只打包紋理，不會打包著色器。（事實上也不支持使用著色器）
 about:
   title: 關於

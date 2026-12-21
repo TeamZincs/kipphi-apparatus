@@ -1,9 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { appCacheDir, join } from "@tauri-apps/api/path";
 import { mkdir, writeFile } from "@tauri-apps/plugin-fs";
-import { convertPEZ, convertRPEJSON } from "@kpa/shared/export-chart";
+import { getChart } from "@kpa/shared/background/tauri";
+import {
+    convertPEZ,
+    convertRPEJSON,
+    type RPEExportOptions,
+} from "@kpa/shared/export-chart";
 
-export type ChartExportFormat = "pez" | "rpe";
+export type ChartExportFormat = "pez" | "rpe" | "kpa";
 
 function safeFilename(chartId: string, suffix: string): string {
     const base = chartId.replace(/[\\/:*?"<>|]/g, "_") || "chart";
@@ -17,19 +22,25 @@ function safeFilename(chartId: string, suffix: string): string {
  */
 export async function shareChartExport(
     chartId: string,
-    format: ChartExportFormat
+    format: ChartExportFormat,
+    options?: RPEExportOptions
 ): Promise<void> {
     let filename: string;
     let mimeType: string;
     let bytes: Uint8Array;
 
     if (format === "pez") {
-        bytes = new Uint8Array(await convertPEZ(chartId));
+        bytes = new Uint8Array(await convertPEZ(chartId, options));
         filename = safeFilename(chartId, ".pez");
         mimeType = "application/zip";
-    } else {
-        bytes = new TextEncoder().encode(await convertRPEJSON(chartId));
+    } else if (format === "rpe") {
+        bytes = new TextEncoder().encode(await convertRPEJSON(chartId, options));
         filename = safeFilename(chartId, ".rpe.json");
+        mimeType = "application/json";
+    } else {
+        const chart = await getChart(chartId);
+        bytes = new TextEncoder().encode(JSON.stringify(chart.dumpKPA()));
+        filename = safeFilename(chartId, ".kpa.json");
         mimeType = "application/json";
     }
 
