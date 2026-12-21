@@ -78,18 +78,28 @@ jobs:
         include:
           - platform: macos-latest
             id: macos-aarch64
+            os: macos
+            arch: aarch64
             args: '--target aarch64-apple-darwin'
           - platform: macos-latest
             id: macos-x64
+            os: macos
+            arch: x86_64
             args: '--target x86_64-apple-darwin'
           - platform: ubuntu-22.04
             id: linux-x64
+            os: linux
+            arch: x86_64
             args: ''
           - platform: ubuntu-22.04-arm
             id: linux-arm64
+            os: linux
+            arch: aarch64
             args: ''
           - platform: windows-latest
             id: windows-x64
+            os: windows
+            arch: x86_64
             args: ''
     steps:
       - uses: actions/checkout@v4
@@ -147,22 +157,27 @@ jobs:
         env:
           NODE_OPTIONS: '--max-old-space-size=8192'
 
+      - name: Stage release artifacts
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p release-artifacts
+          while IFS= read -r -d '' file; do
+            ext="${file##*.}"
+            cp "$file" "release-artifacts/kipphi-apparatus-desktop-tauri-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.${ext}"
+          done < <(find target -path '*/release/bundle/*' -type f \
+            \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -print0)
+          ls -lh release-artifacts
+
       - name: Upload bundles
         uses: actions/upload-artifact@v4
         with:
           name: kpa-tauri-${{ matrix.id }}
           if-no-files-found: error
-          path: |
-            target/release/bundle/**/*.exe
-            target/release/bundle/**/*.deb
-            target/release/bundle/**/*.rpm
-            target/release/bundle/**/*.AppImage
-            target/release/bundle/**/*.dmg
-            target/*/release/bundle/**/*.exe
-            target/*/release/bundle/**/*.deb
-            target/*/release/bundle/**/*.rpm
-            target/*/release/bundle/**/*.AppImage
-            target/*/release/bundle/**/*.dmg
+          path: release-artifacts/*
 
   build-electron:
     needs: prepare
@@ -173,22 +188,32 @@ jobs:
         include:
           - platform: macos-latest
             id: macos-x64
+            os: macos
+            cpu: x86_64
             target: mac
             arch: x64
           - platform: macos-latest
             id: macos-arm64
+            os: macos
+            cpu: aarch64
             target: mac
             arch: arm64
           - platform: ubuntu-22.04
             id: linux-x64
+            os: linux
+            cpu: x86_64
             target: linux
             arch: x64
           - platform: ubuntu-22.04-arm
             id: linux-arm64
+            os: linux
+            cpu: aarch64
             target: linux
             arch: arm64
           - platform: windows-latest
             id: windows-x64
+            os: windows
+            cpu: x86_64
             target: win
             arch: x64
     steps:
@@ -228,19 +253,37 @@ jobs:
         env:
           NODE_OPTIONS: '--max-old-space-size=8192'
 
+      - name: Stage release artifacts
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.cpu }}
+        run: |
+          mkdir -p release-artifacts
+          case "$TARGET_OS" in
+            windows)
+              cp apps/desktop/release/*.exe "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.exe"
+              cp apps/desktop/release/win-unpacked/resources/app.asar "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-app.asar"
+              ;;
+            macos)
+              cp apps/desktop/release/*.dmg "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.dmg"
+              cp apps/desktop/release/*.zip "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.zip"
+              ;;
+            linux)
+              cp apps/desktop/release/*.AppImage "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.AppImage"
+              ;;
+          esac
+          # 不发布自动更新元数据与差分块映射
+          rm -f apps/desktop/release/*.blockmap apps/desktop/release/latest*.yml
+          ls -lh release-artifacts
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: kpa-electron-${{ matrix.id }}
           if-no-files-found: error
-          path: |
-            apps/desktop/release/*.exe
-            apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
-            apps/desktop/release/*.AppImage
-            apps/desktop/release/*.blockmap
-            apps/desktop/release/latest*.yml
-            apps/desktop/release/win-unpacked/resources/app.asar
+          path: release-artifacts/*
 
   build-android:
     needs: prepare
@@ -344,20 +387,21 @@ jobs:
         run: |
           if [[ -n "$ANDROID_KEY_BASE64" ]]; then
             bun x tauri android build --apk --ci
-            SUFFIX=""
           else
             echo "未配置 ANDROID_KEY_BASE64，改为构建 debug 签名 APK"
             bun x tauri android build --apk --ci --debug
-            SUFFIX="-debug"
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/android-artifacts"
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | sort | head -n 1)
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/arm64/*' -name '*.apk' | sort | head -n 1)
+          if [[ -z "$APK" ]]; then
+            APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | sort | head -n 1)
+          fi
           if [[ -z "$APK" ]]; then
             echo "没有找到 APK 产物"
             exit 1
           fi
-          OUT="$GITHUB_WORKSPACE/android-artifacts/kipphi-mobile-${{ needs.prepare.outputs.version }}-android${SUFFIX}.apk"
+          OUT="$GITHUB_WORKSPACE/android-artifacts/kipphi-apparatus-mobile-tauri-${{ needs.prepare.outputs.version }}-aarch64-android.apk"
           cp "$APK" "$OUT"
           ls -lh "$OUT"
 
@@ -389,28 +433,14 @@ jobs:
           draft: ${{ needs.prepare.outputs.is_release != 'true' }}
           prerelease: ${{ needs.prepare.outputs.is_release != 'true' || needs.prepare.outputs.prerelease == 'true' }}
           files: |
-            dist/*.exe
-            dist/*.msi
-            dist/*.dmg
-            dist/*.zip
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.rpm
-            dist/*.blockmap
-            dist/latest*.yml
-            dist/*.asar
-            dist/*.apk
-            dist/**/*.exe
-            dist/**/*.msi
-            dist/**/*.dmg
-            dist/**/*.zip
-            dist/**/*.AppImage
-            dist/**/*.deb
-            dist/**/*.rpm
-            dist/**/*.blockmap
-            dist/**/latest*.yml
-            dist/**/*.asar
-            dist/**/*.apk
+            dist/kipphi-apparatus-*.exe
+            dist/kipphi-apparatus-*.dmg
+            dist/kipphi-apparatus-*.zip
+            dist/kipphi-apparatus-*.AppImage
+            dist/kipphi-apparatus-*.deb
+            dist/kipphi-apparatus-*.rpm
+            dist/kipphi-apparatus-*.apk
+            dist/kipphi-apparatus-*.asar
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

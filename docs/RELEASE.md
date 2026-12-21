@@ -108,7 +108,7 @@ npm 发布统一使用 **Trusted Publishing（GitHub OIDC）**，不再需要 `N
 
 `kipphi-apparatus` 的 release workflow 默认只使用自带的 `GITHUB_TOKEN`（workflow 已声明 `permissions: contents: write`）。
 
-如需发布**正式签名**的 Android APK，在 `kipphi-apparatus` 仓库额外配置以下 secrets（缺省时会退回构建 debug 签名 APK，文件名带 `-debug`）：
+如需发布**正式签名**的 Android APK，在 `kipphi-apparatus` 仓库额外配置以下 secrets（缺省时会退回构建 debug 签名 APK）：
 
 - `ANDROID_KEY_BASE64`：keystore 文件的 base64 编码
 - `ANDROID_KEY_ALIAS`：key alias
@@ -181,10 +181,10 @@ bun scripts/release.mjs 3.0.0-beta.1
 3. `grain` publish：校验三个包版本一致且与 tag 匹配 → `pnpm packages:build` → 通过 Trusted Publishing 依次发布 `@graints/runtime`、`@graints/vite-plugin`、`@graints/create-grain`。
 4. `kipphi-apparatus` release：
    - `prepare`：校验 tag 与版本一致，运行 `scripts/wait-npm.mjs` 挂起等待 `.github/release-deps.json` 里的四个包全部可查；
-   - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端（预发布版本在 Linux 上跳过 rpm，因为 RPM 版本号不允许 `-`，只产 deb / AppImage）；
-   - `build-electron`：5 个平台矩阵构建 Electron 备份版本；
-   - `build-android`：安装 Android SDK 37 / NDK 26.3 / JDK 21，`tauri android init` 后构建 APK（有签名 secrets 时构建 release 签名 APK，否则构建 debug 签名 APK）；
-   - `create-release`：收集全部产物创建 GitHub Release，`app-v<version>`；版本号带 `-` 时自动标记为 prerelease。
+   - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端（预发布版本在 Linux 上跳过 rpm，因为 RPM 版本号不允许 `-`，只产 deb / AppImage）；产物统一重命名为 `kipphi-apparatus-desktop-tauri-{version}-{x86_64|aarch64}-{windows|linux|macos}.{ext}`；
+   - `build-electron`：5 个平台矩阵构建 Electron 备份版本；安装包统一重命名为 `kipphi-apparatus-desktop-electron-{version}-{x86_64|aarch64}-{windows|linux|macos}.{ext}`，`app.asar` 命名为 `kipphi-apparatus-desktop-electron-{version}-app.asar`；不发布 `*.blockmap` 与 `latest*.yml`；
+   - `build-android`：安装 Android SDK 37 / NDK 26.3 / JDK 21，`tauri android init` 后构建 APK（有签名 secrets 时构建 release 签名 APK，否则构建 debug 签名 APK），产物统一命名为 `kipphi-apparatus-mobile-tauri-{version}-aarch64-android.apk`；
+   - `create-release`：只收集 `kipphi-apparatus-*` 统一命名的产物创建 GitHub Release，`app-v<version>`；版本号带 `-` 时自动标记为 prerelease。
 
 CI 上的 `bun install` 前会运行 `scripts/prepare-ci-deps.mjs`，把工作区里本地开发用的 `link:` 依赖按 `release-deps.json` 改写成 npm 版本（只改 runner 上的文件，不提交；`@graints/compiler` 仅测试使用，CI 构建时移除）。本地开发继续保留 `link:`，不要手动把 `link:` 改成版本号提交。
 
@@ -210,7 +210,7 @@ npm view kipphi-player dist-tags
 ```
 
 - 确认四个仓库的 Actions 全部成功。
-- 打开 GitHub Releases 确认 `app-v<version>` 下同时有 Tauri 和 Electron 的 Windows / macOS / Linux 产物，以及 `kipphi-mobile-<version>-android.apk`（或 `-debug.apk`）；预发布版本应勾选 prerelease。
+- 打开 GitHub Releases 确认 `app-v<version>` 下同时有 Tauri 和 Electron 的 Windows / macOS / Linux 产物、`kipphi-apparatus-desktop-electron-<version>-app.asar`，以及 `kipphi-apparatus-mobile-tauri-<version>-aarch64-android.apk`；所有安装包都应符合 `kipphi-apparatus-{desktop|mobile}-{tauri|electron}-{version}-{x86_64|aarch64}-{windows|linux|macos}.{ext}`（移动端平台段为 `android`），不应出现 `*.blockmap` 或 `latest*.yml`；预发布版本应勾选 prerelease。
 - 抽查安装包能启动、能打开谱面；需要时用新版本在干净目录跑一次 `bun add` 验证 npm 包可安装。
 
 ## 6. 回滚与注意事项
