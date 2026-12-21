@@ -280,10 +280,21 @@
         min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
+        /* 全局 body 是 manipulation；这里明确允许纵向手势滚动 */
+        touch-action: pan-y;
         padding: 14px 14px calc(20px + env(safe-area-inset-bottom));
         display: flex;
         flex-direction: column;
         gap: 10px;
+    }
+
+    /*
+     * 滚动容器里的块级内容不能被 flex 压缩：
+     * .license 有 overflow:hidden，压缩时会自动最小尺寸归零，
+     * 表现为许可证卡片被挤成一条线。
+     */
+    .body > * {
+        flex: none;
     }
 
     .desc {
