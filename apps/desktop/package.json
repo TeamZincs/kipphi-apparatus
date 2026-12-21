@@ -42,48 +42,21 @@
             "dist-electron/**/*"
         ],
         "win": {
-            "target": [
-                {
-                    "target": "nsis",
-                    "arch": [
-                        "x64"
-                    ]
-                }
-            ],
+            "target": "nsis",
             "icon": "src-tauri/icons/icon.ico",
             "signAndEditExecutable": false,
             "artifactName": "${productName}-Setup-${version}.${ext}"
         },
         "mac": {
             "target": [
-                {
-                    "target": "dmg",
-                    "arch": [
-                        "x64",
-                        "arm64"
-                    ]
-                },
-                {
-                    "target": "zip",
-                    "arch": [
-                        "x64",
-                        "arm64"
-                    ]
-                }
+                "dmg",
+                "zip"
             ],
             "icon": "src-tauri/icons/icon.icns",
             "category": "public.app-category.music"
         },
         "linux": {
-            "target": [
-                {
-                    "target": "AppImage",
-                    "arch": [
-                        "x64",
-                        "arm64"
-                    ]
-                }
-            ],
+            "target": "AppImage",
             "icon": "src-tauri/icons",
             "category": "Audio"
         }

@@ -261,17 +261,33 @@ jobs:
           TARGET_ARCH: ${{ matrix.cpu }}
         run: |
           mkdir -p release-artifacts
+          copy_first() {
+            local pattern="$1" dest="$2"
+            local -a matches=()
+            shopt -s nullglob
+            matches=($pattern)
+            shopt -u nullglob
+            if (( ${#matches[@]} == 0 )); then
+              echo "找不到产物: $pattern"
+              exit 1
+            fi
+            if (( ${#matches[@]} > 1 )); then
+              echo "匹配到多个产物，请检查构建架构配置: ${matches[*]}"
+              exit 1
+            fi
+            cp "${matches[0]}" "$dest"
+          }
           case "$TARGET_OS" in
             windows)
-              cp apps/desktop/release/*.exe "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.exe"
-              cp apps/desktop/release/win-unpacked/resources/app.asar "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-app.asar"
+              copy_first "apps/desktop/release/*.exe" "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.exe"
+              copy_first "apps/desktop/release/win-unpacked/resources/app.asar" "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-app.asar"
               ;;
             macos)
-              cp apps/desktop/release/*.dmg "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.dmg"
-              cp apps/desktop/release/*.zip "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.zip"
+              copy_first "apps/desktop/release/*.dmg" "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.dmg"
+              copy_first "apps/desktop/release/*.zip" "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.zip"
               ;;
             linux)
-              cp apps/desktop/release/*.AppImage "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.AppImage"
+              copy_first "apps/desktop/release/*.AppImage" "release-artifacts/kipphi-apparatus-desktop-electron-${VERSION}-${TARGET_ARCH}-${TARGET_OS}.AppImage"
               ;;
           esac
           # 不发布自动更新元数据与差分块映射
