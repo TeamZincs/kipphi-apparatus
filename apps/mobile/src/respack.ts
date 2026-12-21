@@ -13,6 +13,22 @@ export const respackId = writable("Default");
 
 let loading: Promise<void> = Promise.resolve();
 
+/** 读取指定资源包里的文件；Default 走 resource/fetch，用户包走私有目录 */
+export async function readRespackFile(
+    id: string,
+    filename: string,
+): Promise<Blob | null> {
+    if (id === "Default") {
+        return await readDefaultRespackFile(filename);
+    }
+
+    try {
+        return await getFileInRespack(id, filename);
+    } catch {
+        return null;
+    }
+}
+
 async function loadDefaultRespack(): Promise<void> {
     respack = await Respack.loadFromPhira(async (filename) => {
         if (filename.endsWith(".ogg")) return null;

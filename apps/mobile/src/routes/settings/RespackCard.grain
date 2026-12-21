@@ -1,0 +1,157 @@
+<script>
+    import { readRespackFile } from "#/respack";
+
+    let {
+        name,
+        shortPathname,
+        selected,
+        disabled = false,
+        onSelect
+    } = $props<{
+        name: string;
+        shortPathname: string;
+        selected: boolean;
+        disabled?: boolean;
+        onSelect: () => void;
+    }>();
+
+    let tap = $state("");
+    let flick = $state("");
+    let hold = $state("");
+    let drag = $state("");
+
+    async function loadImage(filename: string): Promise<string> {
+        try {
+            const blob = await readRespackFile(shortPathname, filename);
+
+            return blob ? URL.createObjectURL(blob) : "";
+        } catch {
+            return "";
+        }
+    }
+</script>
+
+<script onmount>
+    let disposed = false;
+    let urls: string[] = [];
+
+    void (async () => {
+        const [t, f, h, d] = await Promise.all([
+            loadImage("click.png"),
+            loadImage("flick.png"),
+            loadImage("hold.png"),
+            loadImage("drag.png")
+        ]);
+        const created = [t, f, h, d].filter(Boolean);
+
+        if (disposed) {
+            created.forEach((url) => URL.revokeObjectURL(url));
+            return;
+        }
+
+        urls = created;
+        tap = t;
+        flick = f;
+        hold = h;
+        drag = d;
+    })();
+
+    return () => {
+        disposed = true;
+        urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+</script>
+
+<button
+    class="respack {selected ? 'selected' : ''}"
+    type="button"
+    disabled={disabled}
+    onclick={() => onSelect()}
+>
+    <div class="head">
+        <span class="name">{name}</span>
+        {#if selected}
+            <span class="badge">✓</span>
+        {/if}
+    </div>
+    <div class="notes">
+        <div class="thumb">{#if tap}<img src={tap} alt="" />{/if}</div>
+        <div class="thumb">{#if flick}<img src={flick} alt="" />{/if}</div>
+        <div class="thumb">{#if hold}<img src={hold} alt="" />{/if}</div>
+        <div class="thumb">{#if drag}<img src={drag} alt="" />{/if}</div>
+    </div>
+</button>
+
+<style>
+.respack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.respack.selected {
+    border-color: var(--accent);
+    background: var(--surface-hover);
+}
+
+.respack:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 20px;
+}
+
+.name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+}
+
+.badge {
+    flex: none;
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.notes {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.thumb {
+    flex: 1;
+    min-width: 0;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    background: var(--bg);
+}
+
+.thumb img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    opacity: 0.9;
+}
+</style>

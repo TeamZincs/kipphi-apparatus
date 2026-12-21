@@ -17,6 +17,7 @@
     import Button from "@kpa/ui/Button.grain";
     import Segmented from "@kpa/ui/Segmented.grain";
     import Switch from "@kpa/ui/Switch.grain";
+    import RespackCard from "./RespackCard.grain";
 
     /*
      * 响应式取词：换语言时 `_i18n` 换新函数，模板里所有 `_("...")` 跟着重算。
@@ -229,23 +230,21 @@
             <div class="notice {noticeType}">{notice}</div>
         {/if}
         <div class="respack-list">
-            <button
-                class="respack-item {selectedRespackId === 'Default' ? 'selected' : ''}"
+            <RespackCard
+                name="KPA-Official"
+                shortPathname="Default"
+                selected={selectedRespackId === "Default"}
                 disabled={respackBusy}
-                onclick={() => void selectRespack("Default")}
-            >
-                <span class="respack-name">KPA-Official</span>
-                <span class="respack-check">{selectedRespackId === "Default" ? "✓" : ""}</span>
-            </button>
+                onSelect={() => void selectRespack("Default")}
+            />
             {#for entry of respackList with key = entry.shortPathname}
-                <button
-                    class="respack-item {selectedRespackId === entry.shortPathname ? 'selected' : ''}"
+                <RespackCard
+                    name={entry.name}
+                    shortPathname={entry.shortPathname}
+                    selected={selectedRespackId === entry.shortPathname}
                     disabled={respackBusy}
-                    onclick={() => void selectRespack(entry.shortPathname)}
-                >
-                    <span class="respack-name">{entry.name}</span>
-                    <span class="respack-check">{selectedRespackId === entry.shortPathname ? "✓" : ""}</span>
-                </button>
+                    onSelect={() => void selectRespack(entry.shortPathname)}
+                />
             {/for}
         </div>
         <div class="respack-actions">
@@ -393,47 +392,6 @@
         flex-direction: column;
         gap: 8px;
         margin-top: 8px;
-    }
-
-    .respack-item {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        box-sizing: border-box;
-        width: 100%;
-        padding: 12px 14px;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        background: var(--control-bg);
-        color: var(--text);
-        font: inherit;
-        font-size: 14px;
-        text-align: left;
-        cursor: pointer;
-    }
-
-    .respack-item.selected {
-        border-color: var(--accent);
-        background: var(--selected-bg);
-    }
-
-    .respack-item:disabled {
-        opacity: 0.6;
-        cursor: default;
-    }
-
-    .respack-name {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .respack-check {
-        flex: none;
-        color: var(--accent);
-        font-weight: 600;
     }
 
     .respack-actions {
