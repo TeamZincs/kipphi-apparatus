@@ -196,11 +196,29 @@ const APP_VERSION: string = JSON.parse(
     readFileSync(resolve(CONFIG_DIR, 'package.json')).toString()
 ).version;
 
+function getNPMPackageVersion(packageName: string): string {
+    try {
+        const raw = readFileSync(
+            resolve(REPO_ROOT, 'node_modules', packageName, 'package.json')
+        ).toString();
+        return JSON.parse(raw).version ?? '?';
+    } catch {
+        return '?';
+    }
+}
+
+const PLAYER_VERSION = JSON.stringify(getNPMPackageVersion('kipphi-player'));
+const CANVAS_EDITOR_VERSION = JSON.stringify(getNPMPackageVersion('@kpa/canvas'));
+const KIPPHI_VERSION = JSON.stringify(getNPMPackageVersion('kipphi'));
+
 export default defineConfig(() => ({
     plugins: [grain() as unknown as PluginOption],
     // 关于页用的构建期常量（桌面端同款）
     define: {
         __APP_VERSION: JSON.stringify(APP_VERSION),
+        __PLAYER_VERSION: PLAYER_VERSION,
+        __CANVAS_EDITOR_VERSION: CANVAS_EDITOR_VERSION,
+        __KIPPHI_VERSION: KIPPHI_VERSION,
         __DEPENDENCIES: JSON.stringify(dependencies),
         __LICENSE_TEXTS: JSON.stringify(texts)
     },

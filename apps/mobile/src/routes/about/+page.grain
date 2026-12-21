@@ -162,6 +162,15 @@
         <p class="desc">{_("about.desc")}</p>
         <p class="desc">{_("about.webdemuxer")}</p>
 
+        <div class="versions">
+            <span class="label">{_("about.kipphi")}</span>
+            <span class="value">{__KIPPHI_VERSION}</span>
+            <span class="label">{_("about.player")}</span>
+            <span class="value">{__PLAYER_VERSION}</span>
+            <span class="label">{_("about.canvasEditor")}</span>
+            <span class="value">{__CANVAS_EDITOR_VERSION}</span>
+        </div>
+
         <h2>{_("about.dependencies")}</h2>
 
         <!-- 包和许可证的对应关系（窄屏用两列，版本跟在包名后面） -->
@@ -309,6 +318,28 @@
         font-size: 13px;
         font-weight: 600;
         color: var(--text-dim);
+    }
+
+    .versions {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 6px 12px;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        font-size: 12px;
+        align-items: baseline;
+    }
+
+    .versions .label {
+        color: var(--text-dim);
+    }
+
+    .versions .value {
+        color: var(--text);
+        text-align: right;
+        font-variant-numeric: tabular-nums;
     }
 
     .license {
