@@ -136,7 +136,14 @@ jobs:
 
       - name: Build Tauri app
         working-directory: apps/desktop
-        run: bun x tauri build ${{ matrix.args }}
+        shell: bash
+        run: |
+          ARGS="${{ matrix.args }}"
+          # RPM 版本号不允许 '-'，预发布版本在 Linux 上跳过 rpm，只构建 deb / AppImage
+          if [[ "${{ matrix.platform }}" == ubuntu* && "${{ needs.prepare.outputs.version }}" == *-* ]]; then
+            ARGS="$ARGS --bundles deb,appimage"
+          fi
+          bun x tauri build $ARGS
         env:
           NODE_OPTIONS: '--max-old-space-size=8192'
 
@@ -256,22 +263,31 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
         shell: bash
         run: |
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [[ -z "$SDK" ]]; then
-            echo "找不到 Android SDK（ANDROID_HOME / ANDROID_SDK_ROOT 均未设置）"
+          # GitHub ubuntu runner 已预装 Android SDK；android-actions/setup-android@v3
+          # 会尝试安装已被移除的 'tools' 包导致失败，直接用预装的 sdkmanager。
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$SDK" ]]; then
+            echo "找不到 Android SDK 目录: $SDK"
             exit 1
           fi
+
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "找不到 sdkmanager（SDK=$SDK）"
+            exit 1
+          fi
+
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install \
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-37.0" \
             "build-tools;36.0.0" \

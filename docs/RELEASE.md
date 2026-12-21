@@ -181,7 +181,7 @@ bun scripts/release.mjs 3.0.0-beta.1
 3. `grain` publish：校验三个包版本一致且与 tag 匹配 → `pnpm packages:build` → 通过 Trusted Publishing 依次发布 `@graints/runtime`、`@graints/vite-plugin`、`@graints/create-grain`。
 4. `kipphi-apparatus` release：
    - `prepare`：校验 tag 与版本一致，运行 `scripts/wait-npm.mjs` 挂起等待 `.github/release-deps.json` 里的四个包全部可查；
-   - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端；
+   - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端（预发布版本在 Linux 上跳过 rpm，因为 RPM 版本号不允许 `-`，只产 deb / AppImage）；
    - `build-electron`：5 个平台矩阵构建 Electron 备份版本；
    - `build-android`：安装 Android SDK 37 / NDK 26.3 / JDK 21，`tauri android init` 后构建 APK（有签名 secrets 时构建 release 签名 APK，否则构建 debug 签名 APK）；
    - `create-release`：收集全部产物创建 GitHub Release，`app-v<version>`；版本号带 `-` 时自动标记为 prerelease。
