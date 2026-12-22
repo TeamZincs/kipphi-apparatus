@@ -422,32 +422,15 @@ function saveVideo(): void {
             );
         } else {
             const video = videoDraft.video;
-            const ops: O.Operation[] = [];
 
-            if (video.path !== videoPath) {
-                ops.push(new O.BgVideoPathChangeOperation(video, videoPath));
-            }
-            if (
-                video.time[0] !== time[0] ||
-                video.time[1] !== time[1] ||
-                video.time[2] !== time[2]
-            ) {
-                ops.push(new O.BgVideoTimeChangeOperation(chart, video, [...time] as typeof video.time));
-            }
-            if (video.scale !== videoDraft.scale) {
-                ops.push(new O.BgVideoScaleChangeOperation(video, videoDraft.scale));
-            }
-            if ((video.zIndex ?? null) !== zIndex) {
-                ops.push(new O.BgVideoZIndexChangeOperation(video, zIndex));
-            }
-
-            if (ops.length > 0) {
-                const all = new O.ComplexOperation(...ops);
-
-                all.updatesEditor = true;
-                all.comboDelta = NaN;
-                operationList.do(all);
-            }
+            operationList.do(
+                new O.BgVideoEditOperation(chart, video, {
+                    path: videoPath,
+                    time: [...time] as typeof video.time,
+                    scale: videoDraft.scale,
+                    zIndex,
+                }),
+            );
         }
 
         closeVideoDialog();

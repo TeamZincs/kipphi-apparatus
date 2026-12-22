@@ -1530,13 +1530,6 @@ export class EventSequenceEditors extends EventTarget {
                     this.pendingPaste = false;
                     this.draw();
                 }
-            },
-            {
-                // 详细信息：交给页面弹底部面板
-                id: "inspect",
-                icon: "info" as IconName,
-                disabled: !this.activatedEditor.selectedNode,
-                onClick: () => this.dispatchEvent(new Event("inspect"))
             }
         );
 
@@ -1621,7 +1614,7 @@ export class EventSequenceEditors extends EventTarget {
     }
 
     private scopeButtonList(): CanvasButton[] {
-        return (
+        const buttons: CanvasButton[] = (
             [
                 ["scope-replace", SelectState.replace, "scopeReplace"],
                 ["scope-add", SelectState.extend, "scopeAdd"],
@@ -1636,6 +1629,16 @@ export class EventSequenceEditors extends EventTarget {
                 this.activatedEditor.selectState === state,
             onClick: () => this.setSelectState(state)
         }));
+
+        // 第二排已经有 7 个按钮，详细信息挪到第三排末尾
+        buttons.push({
+            id: "inspect",
+            icon: "info" as IconName,
+            disabled: !this.activatedEditor.selectedNode,
+            onClick: () => this.dispatchEvent(new Event("inspect"))
+        });
+
+        return buttons;
     }
 
     /** 换判定线：改自己的 target，再发事件让页面回灌 `selectedLineId` */
@@ -5199,33 +5202,12 @@ export abstract class EventSequenceEditor<
         );
 
         const returnComplex = () =>
-            !keepOriginalSeq
-                ? deletesOriginal
-                    ? new O.ComplexOperation(
-                          new O.MultiNodeAddOperation(newNodes, this.target),
-                          new O.MultiNodeDeleteOperation(originalArr),
-                      )
-                    : new O.MultiNodeAddOperation(newNodes, this.target)
-                : deletesOriginal
-                  ? new O.ComplexOperation(
-                        new O.ComplexOperation(
-                            ...newNodes.map((n, i) => {
-                                return O.EventNodePairAutoInsertOperation.lazy(
-                                    n as any,
-                                    originalArr[i]!.parentSeq,
-                                );
-                            }),
-                        ),
-                        new O.MultiNodeDeleteOperation(originalArr),
-                    )
-                  : new O.ComplexOperation(
-                        ...newNodes.map((n, i) => {
-                            return O.EventNodePairAutoInsertOperation.lazy(
-                                n as any,
-                                originalArr[i]!.parentSeq,
-                            );
-                        }),
-                    );
+            new O.MultiNodePasteOperation(
+                newNodes as any,
+                originalArr as any,
+                this.target,
+                { deletesOriginal, keepOriginalSeq },
+            );
 
         this.operationList.tryDo(returnComplex);
 
@@ -6118,44 +6100,17 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                 : new Set(primary ? [primary] : []);
 
         const entries = [...ghost].sort((a, b) => b[1].beats - a[1].beats);
-        const operations: O.Operation[] = [];
+        const items: O.MultiNodeDragEntry[] = entries.map(([node, target]) => ({
+            node: node as EventStartNode<any>,
+            value: target.value,
+            // 只有真正被拖的那批才动时刻；背靠背的伙伴只改值。
+            ...(movable.has(node as EventStartNode<any>)
+                ? { targetBeats: target.beats }
+                : {}),
+        }));
 
-        /*
-         * 时刻变更走**批量**操作：选中的节点步调一致地平移。
-         *
-         * 原来每个节点各发一条 `EventNodePairTimeChangeOperation`，它在构造期
-         * 只看"目标位置有没有节点" —— 批量拖动时那个节点往往正是同批稍后会被
-         * 移走的，于是互相误判 `ineffective`。批量操作把同批节点从冲突里排除。
-         *
-         * 只改值（不移动时刻）的节点仍走单独的值操作。
-         */
-        const moving = [...movable].map((node) => ({
-          node,
-          target: ghost.get(node as EventStartNode<any>),
-        })).filter((item): item is { node: EventStartNode<any>, target: { value: number; beats: number } } =>
-          !!item.target && TC.toBeats(item.node.time) !== item.target.beats,
-        );
-
-        for (const [node, target] of entries) {
-          operations.push(
-          new O.EventNodeValueChangeOperation(node, target.value),
-          );
-        }
-
-        // 用第一条算统一 delta；批量拖动本来就是所有节点挪同样的距离
-        if (moving.length > 0) {
-          const first = moving[0]!;
-
-          operations.push(
-          new O.EventNodesBatchTimeChangeOperation(
-          moving.map((item) => item.node),
-          [first.target.beats - TC.toBeats(first.node.time), 0, 1] as any,
-          ),
-          );
-        }
-
-        if (operations.length > 0) {
-          this.operationList.do(new O.ComplexOperation(...operations));
+        if (items.length > 0) {
+            this.operationList.do(new O.MultiNodeDragOperation(items));
         }
     }
     downHandler(event: PointerEvent) {

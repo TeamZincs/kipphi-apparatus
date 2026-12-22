@@ -142,10 +142,11 @@
                 operationList: operationList,
                 chart: operationList.chart,
                 op(fn) {
-                    const operation = new Op.ComplexOperation(...KP.Op.ez.operate(operationList.chart, fn))
-                    operation.updatesEditor = true;
-                    operation.comboDelta = NaN;
-                    operationList.do(operation);
+                    operationList.do(
+                        new Op.ScriptOperation(
+                            KP.Op.ez.operate(operationList.chart, fn),
+                        ),
+                    );
                 },
                 // 脚本里直接 `ctx.log(...)`，输出到面板下方的消息区
                 log: pushLog

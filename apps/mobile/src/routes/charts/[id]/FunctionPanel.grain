@@ -207,7 +207,7 @@
         },
     });
 
-    /** 执行：整批提交为一条 ComplexOperation，然后自动选中 */
+    /** 执行：整批提交为一条具名操作，然后自动选中 */
     function run(): void {
         if (!operationList?.chart || !notesEditor?.target) {
             notify("谱面还没加载好", "error");
@@ -258,11 +258,7 @@
                 },
             );
 
-            const all = new Op.ComplexOperation(...outcome.operations);
-
-            all.updatesEditor = true;
-            all.comboDelta = NaN;
-            operationList.do(all);
+            operationList.do(outcome.operation);
 
             // 自动选中新生成的那批（和 notesEditor 粘贴后一致）
             const selected = new Set(outcome.notes);

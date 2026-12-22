@@ -605,20 +605,6 @@
         );
     }
 
-    function applyEffectOps(...ops: any[]): void {
-        const list = operationList;
-
-        if (!list || ops.length === 0) return;
-
-        try {
-            list.tryDo(() =>
-                ops.length === 1 ? ops[0] : new Op.ComplexOperation(...ops)
-            );
-        } catch (err: any) {
-            error = err?.message ?? String(err);
-        }
-    }
-
     function setTargetRangeOn(next: boolean): void {
         const list = operationList;
 
@@ -632,32 +618,31 @@
                 maxZIndex: 9,
                 exclusive: false,
             };
-            const ops: any[] = [];
-
-            // targetRange 与 global 互斥：打开 targetRange 时关掉 global
-            if (node.global) {
-                ops.push(
-                    new Op.EffectPropChangeOperation(list.chart, node, "global", false)
-                );
-            }
-
-            if (!node.targetRange) {
-                ops.push(
-                    new Op.EffectTargetRangeChangeOperation(list.chart, node, current)
-                );
-            }
-
             targetRangeOn = true;
             minZ = String(current.minZIndex);
             maxZ = String(current.maxZIndex);
             exclusive = current.exclusive === true;
-            applyEffectOps(...ops);
+
+            // targetRange 与 global 互斥：由内核操作一并关掉 global
+            list.tryDo(
+                () =>
+                    new Op.EffectTargetRangeEnableOperation(
+                        list.chart,
+                        node,
+                        current
+                    )
+            );
         } else {
             targetRangeOn = false;
 
             if (node.targetRange) {
-                applyEffectOps(
-                    new Op.EffectTargetRangeChangeOperation(list.chart, node, null)
+                list.tryDo(
+                    () =>
+                        new Op.EffectTargetRangeChangeOperation(
+                            list.chart,
+                            node,
+                            null
+                        )
                 );
             }
         }
@@ -684,12 +669,13 @@
         }
 
         error = null;
-        applyEffectOps(
-            new Op.EffectTargetRangeChangeOperation(list.chart, node, {
-                minZIndex: min,
-                maxZIndex: max,
-                exclusive,
-            })
+        list.tryDo(
+            () =>
+                new Op.EffectTargetRangeChangeOperation(list.chart, node, {
+                    minZIndex: min,
+                    maxZIndex: max,
+                    exclusive,
+                })
         );
     }
 
@@ -705,8 +691,14 @@
 
         globalOn = next;
         error = null;
-        applyEffectOps(
-            new Op.EffectPropChangeOperation(list.chart, node, "global", next)
+        list.tryDo(
+            () =>
+                new Op.EffectPropChangeOperation(
+                    list.chart,
+                    node,
+                    "global",
+                    next
+                )
         );
     }
 
@@ -901,18 +893,15 @@
 
         error = null;
 
-        const queue: any[] = [];
+        const edit: { time?: any; value?: any } = {};
 
         if (Math.abs(beats - TC.toBeats(node.time)) > 1e-6)
-            queue.push(new Op.EventNodePairTimeChangeOperation(node, toTime(beats)));
-        if (next !== node.value)
-            queue.push(new Op.EventNodeValueChangeOperation(node, next));
+            edit.time = toTime(beats);
+        if (next !== node.value) edit.value = next;
 
-        if (queue.length === 0) return;
+        if (edit.time === undefined && edit.value === undefined) return;
 
-        ops.tryDo(() =>
-            queue.length === 1 ? queue[0] : new Op.ComplexOperation(...queue)
-        );
+        ops.tryDo(() => new Op.EventNodeEditOperation(node, edit));
     }
 
     /** 切换求值器：缓动 ↔ 表达式（各自保留已有配置） */

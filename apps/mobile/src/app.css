@@ -85,3 +85,23 @@ button {
     color: inherit;
     border-radius: 0;
 }
+
+/*
+ * 底部面板里的单行输入框限制在半个屏幕宽：
+ * 竖屏下通栏输入框太长，和旁边的标签放一起也不协调。
+ */
+.sheet-content input[type="text"],
+.sheet-content input[type="number"],
+.sheet-content input:not([type]) {
+    max-width: 50vw;
+}
+
+/* NumField 是输入框 + 两个微调按钮的整体，限制整体宽度 */
+.sheet-content .field > .field {
+    width: 50vw;
+    max-width: 100%;
+}
+
+.sheet-content .suggestion-input-container {
+    max-width: 50vw;
+}

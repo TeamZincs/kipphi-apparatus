@@ -320,30 +320,12 @@
 
                 if (!startChanged && !endChanged) return;
 
-                // 开始时间的变化必须走「换 node」的那条路；结束时间单独一条
-                if (startChanged) {
-                    ops.tryDo(() => {
-                        const move = new Op.NoteTimeChangeOperation(
-                            note,
-                            seq.getNodeOf(toTime(start))
-                        );
-
-                        if (!endChanged) return move;
-
-                        return new Op.ComplexOperation(
-                            move,
-                            new Op.HoldEndTimeChangeOperation(
-                                note,
-                                toTime(end)
-                            )
-                        );
-                    });
-
-                    return;
-                }
-
-                ops.do(
-                    new Op.HoldEndTimeChangeOperation(note, toTime(end))
+                ops.tryDo(
+                    () =>
+                        new Op.NoteTimeRangeChangeOperation(note, {
+                            startTime: startChanged ? toTime(start) : undefined,
+                            endTime: endChanged ? toTime(end) : undefined,
+                        })
                 );
 
                 return;

@@ -190,13 +190,14 @@ export interface CurveFillOutcome {
     notes: Note[];
     /** 已按顺序排好：先整批添加，再逐个挂宏 */
     operations: Op.Operation[];
+    /** 整批填充作为一条可撤销操作（具名类，撤销栈可读） */
+    operation: Op.Operation;
 }
 
 /**
  * 生成一批音符和对应的操作。
  *
- * 调用方用 `new Op.ComplexOperation(...outcome.operations)` 提交，
- * 这样整批填充是**一条**可撤销操作。
+ * 调用方直接提交 `outcome.operation`，这样整批填充是**一条**可撤销操作。
  */
 export function buildCurveFill(
     input: CurveFillInput,
@@ -262,5 +263,13 @@ export function buildCurveFill(
         }
     }
 
-    return { notes, operations };
+    return {
+        notes,
+        operations,
+        operation: new Op.MultiNoteAddWithMacroOperation(
+            notes,
+            context.line,
+            context.macro,
+        ),
+    };
 }

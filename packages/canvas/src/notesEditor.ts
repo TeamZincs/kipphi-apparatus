@@ -410,7 +410,7 @@ export class NotesEditor extends EventTarget {
      * 拖动期间的**预览位置**（ghost）：音符 -> 目标 `NoteGhost`。
      *
      * 拖动时**不提交操作**，只在 `draw` 里按这张表画半透明副本、并隐藏真实
-     * 音符；松手时一次性发 `ComplexOperation`。每帧都提交会让撤销栈里塞进
+     * 音符；松手时一次性发 `MultiNoteDragOperation`。每帧都提交会让撤销栈里塞进
      * 几百条，撤销一次只挪一像素。
      */
     private dragGhost: Map<Note, NoteGhost> | null = null;
@@ -852,26 +852,8 @@ export class NotesEditor extends EventTarget {
     private applyMove(moves: readonly NoteMoveTarget[]): void {
         if (moves.length === 0) return;
 
-        const operations: O.Operation[] = [];
-        for (const move of moves) {
-            if (move.positionX !== move.note.positionX) {
-                operations.push(
-                    new O.NotePropChangeOperation(
-                        move.note,
-                        "positionX",
-                        move.positionX,
-                    ),
-                );
-            }
-        }
-
-        // 纯横移不必重建音符时间索引。
-        const shiftsTime = moves.some(
-            (m) =>
-                !TC.eq(m.startTime, m.note.startTime) ||
-                (m.endTime !== undefined && !TC.eq(m.endTime, m.note.endTime)),
-        );
-        this.submitMoves(operations, shiftsTime ? moves : []);
+        // 纯横移不必重建音符时间索引，由操作内部判断是否真的改了时刻。
+        this.operationList.tryDo(() => new O.MultiNoteDragOperation(moves));
         this.draw(this.lastBeats);
     }
 
@@ -1261,48 +1243,17 @@ export class NotesEditor extends EventTarget {
         const entries = [...ghost].sort(
             (a, b) => TC.toBeats(b[1].time) - TC.toBeats(a[1].time),
         );
-        const operations: O.Operation[] = [];
-        const timeMoves: { note: Note; startTime: TimeT; endTime?: TimeT }[] =
-            [];
+        const moves: O.NoteTimeMove[] = entries.map(([note, target]) => ({
+            note,
+            positionX: target.positionX,
+            startTime: target.time,
+            ...(note.type === NoteType.hold
+                ? { endTime: target.endTime ?? note.endTime }
+                : {}),
+        }));
 
-        for (const [note, target] of entries) {
-            if (target.positionX !== note.positionX) {
-                operations.push(
-                    new O.NotePropChangeOperation(
-                        note,
-                        "positionX",
-                        target.positionX,
-                    ),
-                );
-            }
-
-            timeMoves.push({
-                note,
-                startTime: target.time,
-                ...(note.type === NoteType.hold
-                    ? { endTime: target.endTime ?? note.endTime }
-                    : {}),
-            });
-        }
-
-        this.submitMoves(operations, timeMoves);
-    }
-
-    // 普通拖动、中段平移和键盘微调共用同一个原子操作，撤销时一起还原。
-    private submitMoves(
-        operations: O.Operation[],
-        timeMoves: readonly { note: Note; startTime: TimeT; endTime?: TimeT }[],
-    ): void {
-        if (timeMoves.length > 0) {
-            // 头尾一起原子移动：批量拖动时不会因为先移头导致 end < start 被判无效
-            operations.push(new O.MultiNoteTimeMoveOperation(timeMoves));
-        }
-
-        if (operations.length > 0) {
-            this.operationList.tryDo(
-                () => new O.ComplexOperation(...operations),
-            );
-        }
+        // 位置和时间一起提交成一条具名操作，撤销时整体还原。
+        this.operationList.tryDo(() => new O.MultiNoteDragOperation(moves));
     }
 
     //#region 边缘自动滚动
@@ -3765,75 +3716,18 @@ export class NotesEditor extends EventTarget {
         const offset: TimeT = TC.sub(dest, startTime);
 
         const newNotes: Note[] = notes.map((n) => n.clone(offset));
-        if (keepOriginalList) {
-            if (notes.some((n) => !n.parentNode)) {
-                return;
-            }
-            if (deletesOriginal) {
-                this.operationList.tryDo(
-                    () =>
-                        new O.ComplexOperation(
-                            new O.ComplexOperation(
-                                ...newNotes.map((n, i) => {
-                                    return new O.NoteAddOperation(
-                                        n,
-                                        notes[
-                                            i
-                                        ]!.parentNode.parentSeq.getNodeOf(
-                                            n.startTime,
-                                        ),
-                                    );
-                                }),
-                            ),
-                            new O.MultiNoteDeleteOperation(notes),
-                        ),
-                );
-            } else {
-                this.operationList.tryDo(
-                    () =>
-                        new O.ComplexOperation(
-                            ...newNotes.map((n, i) => {
-                                return new O.NoteAddOperation(
-                                    n,
-                                    notes[i]!.parentNode.parentSeq.getNodeOf(
-                                        n.startTime,
-                                    ),
-                                );
-                            }),
-                        ),
-                );
-            }
-        } else {
-            const selected = this.targetNNList;
-            // 选中的 HN/NNList 能全部合法接收这批音符时，直接粘到该列表；
-            // 否则按音符自身的 speed / yOffset 走默认列表查询分下去
-            const allFit =
-                !!selected &&
-                newNotes.every((note) => this.noteFitsList(note, selected));
-            const addOperation = allFit
-                ? new O.ComplexOperation(
-                      ...newNotes.map(
-                          (note) =>
-                              new O.NoteAddOperation(
-                                  note,
-                                  selected.getNodeOf(note.startTime),
-                              ),
-                      ),
-                  )
-                : new O.MultiNoteAddOperation(newNotes, this.target);
-
-            if (deletesOriginal) {
-                this.operationList.tryDo(
-                    () =>
-                        new O.ComplexOperation(
-                            addOperation,
-                            new O.MultiNoteDeleteOperation(notes),
-                        ),
-                );
-            } else {
-                this.operationList.tryDo(() => addOperation);
-            }
+        if (keepOriginalList && notes.some((n) => !n.parentNode)) {
+            return;
         }
+
+        this.operationList.tryDo(
+            () =>
+                new O.MultiNotePasteOperation(newNotes, notes, this.target, {
+                    deletesOriginal,
+                    keepOriginalList,
+                    targetNNList: this.targetNNList,
+                }),
+        );
         this.notesSelection = new Set<Note>(newNotes);
         this.dispatchEvent(new KPANoteScopselectedEvent(this.notesSelection));
     }

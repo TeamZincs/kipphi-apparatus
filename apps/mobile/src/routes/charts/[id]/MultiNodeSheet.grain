@@ -145,29 +145,46 @@
             return;
         }
 
-        const operations: Op.Operation[] = [];
+        const picked = pickedNodes();
 
-        for (const node of pickedNodes()) {
-            try {
-                operations.push(
-                    field === "value"
-                        ? new Op.EventNodeValueChangeOperation(
-                              node,
-                              fn(node.value, node) as number,
-                          )
-                        : new Op.EventNodePairTimeChangeOperation(
-                              node,
-                              fn(node.time, node) as TimeT,
-                          ),
-                );
-            } catch (error) {
-                console.error("批量编辑跳过一条", error);
+        if (!picked.length) return;
+
+        if (field === "value") {
+            const edits: { node: any; value: any }[] = [];
+
+            for (const node of picked) {
+                try {
+                    edits.push({
+                        node,
+                        value: fn(node.value, node) as number,
+                    });
+                } catch (error) {
+                    console.error("批量编辑跳过一条", error);
+                }
             }
+
+            if (!edits.length) return;
+
+            operationList.do(new Op.MultiNodeValueChangeOperation(edits));
+        } else {
+            const edits: { node: any; time: TimeT }[] = [];
+
+            for (const node of picked) {
+                try {
+                    edits.push({
+                        node,
+                        time: fn(node.time, node) as TimeT,
+                    });
+                } catch (error) {
+                    console.error("批量编辑跳过一条", error);
+                }
+            }
+
+            if (!edits.length) return;
+
+            operationList.do(new Op.MultiNodeTimeChangeOperation(edits));
         }
 
-        if (!operations.length) return;
-
-        operationList.do(new Op.ComplexOperation(...operations));
         refreshAll();
         onclose();
     }

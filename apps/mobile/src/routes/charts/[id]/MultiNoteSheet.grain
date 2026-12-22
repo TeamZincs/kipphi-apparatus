@@ -46,61 +46,6 @@
     /** 表达式（`val` = 当前值，`note` = 音符对象） */
     let code = $state("val");
 
-    /** 字段 → 一条操作；目标不存在（比如时刻落到范围外）就返回 null */
-    function makeOperation(
-        note: Note,
-        fn: (value: any, note: Note) => any,
-    ): Op.Operation | null {
-        switch (field) {
-            case "positionX":
-            case "size":
-            case "alpha":
-            case "above":
-            case "isFake":
-            case "judgeSize":
-            case "visibleBeats":
-            case "tintHitEffects":
-            case "type":
-                return new (Op.NotePropChangeOperation as any)(
-                    note,
-                    field,
-                    fn((note as any)[field], note),
-                );
-
-            case "startTime": {
-                // 和桌面 `MultiNoteEditor` 的 `startTime` 分支一致：
-                // 要的是**目标时刻对应的 NN 节点**，不是时间本身
-                const next = fn(note.startTime, note);
-                const node = note.parentNode.parentSeq.getNodeOf(next);
-
-                return node ? new Op.NoteTimeChangeOperation(note, node) : null;
-            }
-
-            case "endTime":
-                return new Op.HoldEndTimeChangeOperation(
-                    note,
-                    fn(note.endTime, note),
-                );
-
-            case "speed":
-                return new Op.NoteSpeedChangeOperation(
-                    note,
-                    fn(note.speed, note),
-                    note.parentNode.parentSeq.parentLine,
-                );
-
-            case "yOffset":
-                return new Op.NoteYOffsetChangeOperation(
-                    note,
-                    fn(note.yOffset, note),
-                    note.parentNode.parentSeq.parentLine,
-                );
-
-            default:
-                return null;
-        }
-    }
-
     function apply(): void {
         if (!operationList || !notes.length) return;
 
@@ -115,22 +60,24 @@
             return;
         }
 
-        const operations: Op.Operation[] = [];
+        const edits: { note: Note; field: typeof field; value: any }[] = [];
 
         for (const note of notes) {
             try {
-                const op = makeOperation(note, fn);
-
-                if (op) operations.push(op);
+                edits.push({
+                    note,
+                    field,
+                    value: fn((note as any)[field], note),
+                });
             } catch (error) {
                 // 单条算错（比如类型不合法）就跳过这一条，别整批回滚
                 console.error("批量编辑跳过一条", error);
             }
         }
 
-        if (!operations.length) return;
+        if (!edits.length) return;
 
-        operationList.do(new Op.ComplexOperation(...operations));
+        operationList.do(new Op.MultiNoteEditOperation(edits));
         refreshAll();
         onclose();
     }
