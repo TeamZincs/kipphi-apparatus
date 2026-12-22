@@ -430,7 +430,30 @@ jobs:
 
   create-release:
     needs: [prepare, build-tauri, build-electron, build-android]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-electron.result == 'success' && (needs.build-tauri.result == 'success' || needs.build-tauri.result == 'skipped') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') }}
+    # 预发布版本 macOS Runner 经常分配不到而被取消，矩阵聚合后整个 build 任务都会
+    # 变成失败；只要 prepare 成功且还有别的构建任务产出产物，就照常创建 release。
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.prepare.result == 'success' &&
+        (
+          (
+            needs.prepare.outputs.is_release != 'true' &&
+            needs.build-electron.result == 'success' &&
+            (needs.build-tauri.result == 'success' || needs.build-tauri.result == 'skipped') &&
+            (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
+          ) ||
+          (
+            needs.prepare.outputs.is_release == 'true' &&
+            needs.prepare.outputs.prerelease == 'true' &&
+            (
+              needs.build-tauri.result == 'success' ||
+              needs.build-electron.result == 'success' ||
+              needs.build-android.result == 'success'
+            )
+          )
+        )
+      }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts

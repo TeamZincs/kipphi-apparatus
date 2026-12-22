@@ -184,7 +184,7 @@ bun scripts/release.mjs 3.0.0-beta.1
    - `build-tauri`：5 个平台矩阵构建 Tauri 桌面端（预发布版本在 Linux 上跳过 rpm，因为 RPM 版本号不允许 `-`，只产 deb / AppImage）；产物统一重命名为 `kipphi-apparatus-desktop-tauri-{version}-{x86_64|aarch64}-{windows|linux|macos}.{ext}`；
    - `build-electron`：5 个平台矩阵构建 Electron 备份版本；安装包统一重命名为 `kipphi-apparatus-desktop-electron-{version}-{x86_64|aarch64}-{windows|linux|macos}.{ext}`，`app.asar` 命名为 `kipphi-apparatus-desktop-electron-{version}-app.asar`；不发布 `*.blockmap` 与 `latest*.yml`；
    - `build-android`：安装 Android SDK 37 / NDK 26.3 / JDK 21，`tauri android init` 后构建 APK（有签名 secrets 时构建 release 签名 APK，否则构建 debug 签名 APK），产物统一命名为 `kipphi-apparatus-mobile-tauri-{version}-aarch64-android.apk`；
-   - `create-release`：只收集 `kipphi-apparatus-*` 统一命名的产物创建 GitHub Release，`app-v<version>`；版本号带 `-` 时自动标记为 prerelease。
+   - `create-release`：只收集 `kipphi-apparatus-*` 统一命名的产物创建 GitHub Release，`app-v<version>`；版本号带 `-` 时自动标记为 prerelease。预发布版本即使 macOS Runner 分配不到导致部分构建被取消，只要还有构建任务成功产出产物，仍会创建 Release。
 
 CI 上的 `bun install` 前会运行 `scripts/prepare-ci-deps.mjs`，把工作区里本地开发用的 `link:` 依赖按 `release-deps.json` 改写成 npm 版本（只改 runner 上的文件，不提交；`@graints/compiler` 仅测试使用，CI 构建时移除）。本地开发继续保留 `link:`，不要手动把 `link:` 改成版本号提交。
 
