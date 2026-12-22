@@ -96,6 +96,15 @@ function assertTagFree(repo, tag) {
     }
 }
 
+/** HEAD 上精确指向的 tag（没有则返回空串） */
+function headTag(repo) {
+    try {
+        return git(repo.dir, 'describe', '--tags', '--exact-match', 'HEAD');
+    } catch {
+        return '';
+    }
+}
+
 async function confirm(question, yes) {
     if (yes) return;
 
@@ -240,22 +249,35 @@ async function releaseAll(args) {
 
     let grainVersion = args.grain;
     let releaseGrain = true;
+    let grainSkipReason = '';
+
+    const grainHeadTag = headTag(REPOS.grain);
 
     if (!grainVersion) {
         const current = readJson(join(REPOS.grain.dir, 'packages/runtime/package.json')).version;
-        let changed = true;
-        try {
-            changed = Number(git(REPOS.grain.dir, 'rev-list', '--count', `v${current}..HEAD`)) > 0;
-        } catch {
-            changed = true;
-        }
-
-        if (changed) {
-            grainVersion = bumpPatch(current);
-        } else {
+        if (grainHeadTag) {
+            // HEAD 已经有 tag，说明这个提交已经发过，别再 bump 出一个空版本
             grainVersion = current;
             releaseGrain = false;
+            grainSkipReason = `HEAD 已有 tag ${grainHeadTag}`;
+        } else {
+            let changed = true;
+            try {
+                changed = Number(git(REPOS.grain.dir, 'rev-list', '--count', `v${current}..HEAD`)) > 0;
+            } catch {
+                changed = true;
+            }
+
+            if (changed) {
+                grainVersion = bumpPatch(current);
+            } else {
+                grainVersion = current;
+                releaseGrain = false;
+                grainSkipReason = `自上次 tag 后没有改动`;
+            }
         }
+    } else if (grainHeadTag) {
+        throw new Error(`grain HEAD 已经有 tag ${grainHeadTag}，不要再发布同一个提交`);
     }
 
     assertTagFree(REPOS.kipphi, `v${kipphiVersion}`);
@@ -276,7 +298,7 @@ async function releaseAll(args) {
     console.log(
         releaseGrain
             ? `  - grain:            v${grainVersion}`
-            : `  - grain:            不发布（沿用 ${grainVersion}，自上次 tag 后没有改动）`
+            : `  - grain:            不发布（沿用 ${grainVersion}，${grainSkipReason}）`
     );
     console.log(`  - kipphi-apparatus: app-v${version}`);
     console.log('  依赖版本清单:', releaseDeps);
