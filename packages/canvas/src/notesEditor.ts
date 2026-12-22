@@ -214,6 +214,11 @@ export class NotesEditor extends EventTarget {
     /** RPE 模式下已经放了头、正在等第二次 R 放尾 */
     private rpeHoldActive = false;
 
+    /** 画布当前是否接管键盘（与 keyDownHandler 的守卫一致） */
+    get keyboardFocused(): boolean {
+        return Boolean(this.mouseIn) && document.activeElement === document.body;
+    }
+
     /**
      * 用户在设置里改过的键位（`HotkeyAction` → 绑定）。
      *

@@ -730,7 +730,11 @@ const handleKeydown = (event: KeyboardEvent) => {
         }
         break;
     case "Escape":
-        // Esc 留给画布（取消 Hold 放置），不再作为「去谱面信息」的全局键
+        // 画布接管 Esc 时让给它取消 Hold 放置；其余情况回到谱面信息（退出按钮在那里）
+        if (!notesEditor || !notesEditor.keyboardFocused) {
+            previousActiveSecondarySidebar.set(SecondarySidebar.CHART);
+            activeSecondarySidebar.set(SecondarySidebar.CHART);
+        }
         break;
     case "z":
         operationList.undo();
