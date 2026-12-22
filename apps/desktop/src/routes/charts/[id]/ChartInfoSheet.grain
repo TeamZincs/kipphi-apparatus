@@ -245,7 +245,7 @@
                 void handleSave();
             }}
         >{_("main.chart.save")}</Button>
-        <Button variant="plain" onclick={handleExit}>
+        <Button variant="danger" onclick={handleExit}>
             {_("main.chart.exit")}
         </Button>
     </div>
