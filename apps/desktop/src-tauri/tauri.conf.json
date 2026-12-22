@@ -1,7 +1,7 @@
 {
     "$schema": "https://schema.tauri.app/config/2",
     "productName": "kipphi-apparatus",
-    "version": "3.0.0-beta.2",
+    "version": "3.0.0-beta.4",
     "identifier": "com.zincs.kpa",
     "build": {
         "beforeDevCommand": "bun run dev",

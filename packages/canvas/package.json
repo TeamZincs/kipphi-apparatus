@@ -1,6 +1,6 @@
 {
     "name": "@kpa/canvas",
-    "version": "3.0.0-beta.2",
+    "version": "3.0.0-beta.4",
     "private": true,
     "type": "module",
     "description": "Kipphi Apparatus - 画布编辑器内核（音符 / 事件曲线 / 缓动曲线 / 选择)",

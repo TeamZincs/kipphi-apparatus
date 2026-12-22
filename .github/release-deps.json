@@ -1,6 +1,6 @@
 {
-    "kipphi": "3.0.0-beta.2",
-    "kipphi-player": "3.0.0-beta.2",
-    "@graints/runtime": "0.5.1",
-    "@graints/vite-plugin": "0.5.1"
+    "kipphi": "3.0.0-beta.4",
+    "kipphi-player": "3.0.0-beta.4",
+    "@graints/runtime": "0.5.2",
+    "@graints/vite-plugin": "0.5.2"
 }
