@@ -461,7 +461,8 @@
     /* 和谱内设置页同一套行布局：左标签、右控件对齐 */
     .row {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 210px;
+        /* 右侧控件列最多占半屏，窄屏下不再挤掉左侧标签 */
+        grid-template-columns: minmax(0, 1fr) min(210px, 50vw);
         align-items: center;
         column-gap: 12px;
         padding: 10px 0 6px;
