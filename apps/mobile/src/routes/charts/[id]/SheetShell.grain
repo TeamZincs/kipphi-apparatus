@@ -127,12 +127,12 @@
             onpointerup={up}
             onpointercancel={up}
         >
-            <svg viewBox="0 0 100 14" preserveAspectRatio="none">
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none">
                 <path
                     class="handle-body"
-                    d="M14 1 H86 C92 1 96 4 98 8 L99 13 H1 L2 8 C4 4 8 1 14 1 Z"
+                    d="M10 1 H90 C95 1 98 5 99 10 L100 19 H0 L1 10 C2 5 5 1 10 1 Z"
                 ></path>
-                <polyline class="handle-arrow" points="36 6 50 8.5 64 6"></polyline>
+                <polyline class="handle-arrow" points="40 9 50 11.5 60 9"></polyline>
             </svg>
         </div>
 
@@ -200,11 +200,12 @@
 
     .handle {
         position: absolute;
-        top: -14px;
+        /* 按成年人食指宽度放宽放大：手指更容易点到、也更容易往下拖 */
+        top: -24px;
         left: 50%;
         transform: translateX(-50%);
-        width: 50vw;
-        height: 16px;
+        width: min(72vw, 320px);
+        height: 30px;
         touch-action: none;
         cursor: grab;
     }

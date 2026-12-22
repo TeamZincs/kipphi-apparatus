@@ -14,6 +14,7 @@
         editingLineId,
         openLineId,
         operationList,
+        refreshAll,
         reflowAll,
         registerRefresh,
         registerReflow,
@@ -35,6 +36,7 @@
     }>();
 
     //#region 状态数值：钩子里从 target 读，不用 refreshKey 那套
+    let name = $state(target.name ?? "");
     let moveX = $state(target.moveX);
     let moveY = $state(target.moveY);
     let rotate = $state(target.rotate);
@@ -43,12 +45,68 @@
 
     /** 刷新钩子（`refreshAll()` 时被调用，见 store 的 registerRefresh） */
     function refreshValues(): void {
+        name = target.name ?? "";
         moveX = target.moveX;
         moveY = target.moveY;
         rotate = target.rotate;
         alpha = target.alpha;
         speed = target.speed;
     }
+
+    //#region 就地重命名
+    let editingName = $state(false);
+    let nameDraft = $state("");
+    let nameInput: HTMLInputElement | null = null;
+
+    function startRename(event: Event): void {
+        event.stopPropagation();
+        nameDraft = name;
+        editingName = true;
+
+        // 等输入框挂上去再聚焦
+        setTimeout(() => {
+            nameInput?.focus();
+            nameInput?.select();
+        }, 0);
+    }
+
+    function commitName(): void {
+        if (!editingName) return;
+
+        editingName = false;
+
+        const next = nameDraft.trim();
+
+        if (!operationList || next === name) {
+            nameDraft = name;
+
+            return;
+        }
+
+        operationList.do(new Op.JudgeLineRenameOperation(target, next));
+        name = next;
+        refreshAll();
+    }
+
+    function cancelName(): void {
+        if (!editingName) return;
+
+        editingName = false;
+        nameDraft = name;
+    }
+
+    function onNameKeyDown(event: KeyboardEvent): void {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            commitName();
+            nameInput?.blur();
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            cancelName();
+            nameInput?.blur();
+        }
+    }
+    //#endregion
 
     registerRefresh(refreshValues);
     //#endregion
@@ -304,7 +362,40 @@
 
         <span class="head">
             <span class="id">#{target.id}</span>
-            <span class="name">{target.name ?? ""}</span>
+            {#if editingName}
+                <input
+                    class="name-input"
+                    bind:this={nameInput}
+                    bind:value={nameDraft}
+                    onpointerdown={(event: PointerEvent) => event.stopPropagation()}
+                    onclick={(event: MouseEvent) => event.stopPropagation()}
+                    onblur={commitName}
+                    onkeydown={onNameKeyDown}
+                />
+            {:else}
+                <span class="name">{name}</span>
+                <button
+                    class="rename"
+                    type="button"
+                    aria-label="重命名"
+                    onpointerdown={(event: PointerEvent) => event.stopPropagation()}
+                    onclick={startRename}
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        width="14"
+                        height="14"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    >
+                        <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+                        <path d="m15 5 4 4" />
+                    </svg>
+                </button>
+            {/if}
         </span>
 
         <span class="stats">
@@ -420,6 +511,34 @@
 .name {
     font-size: 14px;
     white-space: nowrap;
+}
+
+.rename {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+}
+
+.rename:active {
+    background: var(--surface-2);
+    color: var(--text);
+}
+
+.name-input {
+    width: 96px;
+    padding: 3px 6px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--input-bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
 }
 
 .stats {

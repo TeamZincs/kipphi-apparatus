@@ -907,7 +907,7 @@ import Button from "@kpa/ui/Button.grain";
 
         // 画布上那个「批量编辑」按钮（框选组右边、两格宽）→ 开面板
         notesEditor.addEventListener("multiedit", openMultiNote);
-        eventEditors.addEventListenerForAll("multiedit", openMultiNode);
+        eventEditors.addEventListener("multiedit", openMultiNode);
 
         syncEditorTargets();
 

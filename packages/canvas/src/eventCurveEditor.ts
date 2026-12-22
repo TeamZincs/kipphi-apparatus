@@ -710,7 +710,24 @@ export class EventSequenceEditors extends EventTarget {
             this.draw();
         });
         on(["pointerdown"], this.canvas, (event) => {
-            if (this.activePointerId !== null) return;
+            if (this.activePointerId !== null) {
+                // 小窗显示时允许第二根手指按倍数按钮，不打断主指针的拖动
+                if (this.zoomPointerId === null && this.activatedEditor.magnifier.active) {
+                    const point = this.pointerInBitmap(event);
+
+                    if (this.zoomButtons.press(point.x, point.y) !== null) {
+                        this.zoomPointerId = event.pointerId;
+                        try {
+                            this.canvas.setPointerCapture(event.pointerId);
+                        } catch {
+                            // 不支持 pointer capture 的环境退化为普通事件
+                        }
+                        this.draw();
+                    }
+                }
+
+                return;
+            }
 
             this.activePointerId = event.pointerId;
             try {
@@ -813,6 +830,13 @@ export class EventSequenceEditors extends EventTarget {
             this.stopEdgeScroll();
         });
         on(["pointercancel"], this.canvas, (event) => {
+            if (this.zoomPointerId !== null && event.pointerId === this.zoomPointerId) {
+                this.zoomButtons.release(-1, -1);
+                this.zoomPointerId = null;
+
+                return;
+            }
+
             if (
                 this.activePointerId !== null &&
                 event.pointerId !== this.activePointerId
@@ -821,6 +845,10 @@ export class EventSequenceEditors extends EventTarget {
             }
 
             this.activePointerId = null;
+            if (this.zoomPointerId !== null) {
+                // 保留 id，等副指针自己的 pointerup 来收尾，别让它落到画布逻辑里
+                this.zoomButtons.release(-1, -1);
+            }
             this.buttonPressed = false;
             this.dragOverTrash = false;
 
@@ -837,6 +865,16 @@ export class EventSequenceEditors extends EventTarget {
             this.draw(this.lastBeats);
         });
         on(["pointerup"], this.canvas, (event) => {
+            if (this.zoomPointerId !== null && event.pointerId === this.zoomPointerId) {
+                const point = this.pointerInBitmap(event);
+
+                this.zoomPointerId = null;
+                this.zoomButtons.release(point.x, point.y);
+                this.draw(this.lastBeats);
+
+                return;
+            }
+
             if (
                 this.activePointerId !== null &&
                 event.pointerId !== this.activePointerId
@@ -845,6 +883,10 @@ export class EventSequenceEditors extends EventTarget {
             }
 
             this.activePointerId = null;
+            if (this.zoomPointerId !== null) {
+                // 保留 id，等副指针自己的 pointerup 来收尾，别让它落到画布逻辑里
+                this.zoomButtons.release(-1, -1);
+            }
 
             // onClick 是在 release 里触发的，必须先交给按钮
             const point = this.pointerInBitmap(event);
@@ -1045,6 +1087,14 @@ export class EventSequenceEditors extends EventTarget {
     /** 当前主指针 id；多指时只认第一根按下的指针，避免副手打断手势 */
     private activePointerId: number | null = null;
 
+    /**
+     * 第二根按在小窗倍数按钮上的指针 id。
+     *
+     * 小窗只在按住元素时出现，倍数按钮只能由另一根手指按；主指针继续拖节点，
+     * 副指针单独走按钮的 press / release。
+     */
+    private zoomPointerId: number | null = null;
+
     /** 这次按下落在按钮上（松手时不要转发给子编辑器） */
     private buttonPressed = false;
 
@@ -1112,9 +1162,11 @@ export class EventSequenceEditors extends EventTarget {
 
         const point = this.pointerInBitmap(event);
         const axis =
-            this.panAxis === "free"
-                ? this.freePanAxis(pan, point)
-                : this.panAxis;
+            this.activatedEditor instanceof GeneralEventSequencesEditor
+                ? "time"
+                : this.panAxis === "free"
+                  ? this.freePanAxis(pan, point)
+                  : this.panAxis;
 
         // `"free"` 模式下位移还太小，方向未定 —— 这一帧先不动
         if (!axis) return;
@@ -1642,10 +1694,25 @@ export class EventSequenceEditors extends EventTarget {
             this.scopeButtons.draw(context, this.scopeButtonList());
         }
 
-        this.zoomButtons.draw(
-            context,
-            this.activatedEditor.magnifierButtons()
+        const zoomButtons = this.activatedEditor.magnifierButtons();
+        const [, insetTop] = insetRect(
+            this.activatedEditor.innerWidth,
+            this.activatedEditor.innerHeight,
+            10,
+            this.activatedEditor.magnifier.pointer
         );
+        const zoomStep = 44;
+        const zoomCount = zoomButtons.length;
+        const zoomHeight = zoomCount > 0 ? (zoomCount - 1) * zoomStep + 40 : 0;
+
+        this.zoomButtons.setLayout({
+            kind: "column",
+            x: 14,
+            y: Math.max(14, insetTop - 8 - zoomHeight),
+            size: 40,
+            step: zoomStep
+        });
+        this.zoomButtons.draw(context, zoomButtons);
 
         /*
          * 「批量编辑」：框选组靠右（3 格 + 2 道缝 = 132），所以它排在左边一格：
@@ -2925,6 +2992,15 @@ const OVERVIEW_PALETTE: ButtonPalette = {
 };
 
 export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
+    /**
+     * 总览没有"模式"，但外层靠 `state === select` 决定按下空白是否进入拖动平移。
+     * 一直保持 select，拖动才会滚时间轴。
+     */
+    state = EventCurveEditorState.select;
+
+    /** 按下时的位置：松开时位移没超过阈值才算一次完整点击 */
+    private pressStart: { x: number; y: number; coord: Coordinate } | null = null;
+
     layer: LayerID = "0";
     layerButtons: Path2D[] = [];
     /** `eff` 层右侧那排「看第几 line」的按钮（窗口最多 5 个） */
@@ -3033,7 +3109,7 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         }
 
         const videoNextY =
-            -0.475 * this.innerHeight + 45 * GeneralEventSequencesEditor.VIDEO_SLOTS;
+            -0.475 * this.innerHeight + 45 * GeneralEventSequencesEditor.VIDEO_SLOTS + 10;
         const halfWidth = videoWidth / 2;
 
         this.videoAddButton = buttonAt(videoX, videoNextY, halfWidth - 3, 40);
@@ -3522,6 +3598,24 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         const videoWidth = (2 * innerWidth) / 7;
         const videoX = 0.475 * innerWidth - videoWidth;
 
+        const currentVideo = videos[this.videoLine];
+
+        // 视频起点：虚线横贯，看得出"从哪一拍开始"；先画，别盖在按钮上面
+        if (currentVideo) {
+            const startY =
+                -((currentVideo.startBeats - beats) * this.timeRatio -
+                    innerHeight * this.timeBasis);
+
+            if (startY > -innerHeight / 2 && startY < innerHeight / 2) {
+                context.save();
+                context.strokeStyle = "#888";
+                context.lineWidth = 2;
+                context.setLineDash([6, 4]);
+                drawLine(context, -innerWidth / 2, startY, innerWidth / 2, startY);
+                context.restore();
+            }
+        }
+
         context.textAlign = "center";
         context.textBaseline = "middle";
 
@@ -3562,12 +3656,18 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         }
 
         const halfWidth = videoWidth / 2;
-        const nextY = -0.475 * innerHeight + 45 * size;
+        /*
+         * `+` / `ⓘ` 固定排在 5 个槽位下面再往下 10px：视频少的时候
+         * 紧跟列表会太靠上，和切线 / 顶部区域撞在一起。
+         */
+        const nextY =
+            -0.475 * innerHeight
+            + 45 * GeneralEventSequencesEditor.VIDEO_SLOTS
+            + 10;
 
         /*
-         * `+` / `ⓘ` 画在当前视频列表下面，行号取决于当前视频数 `size`；
-         * 命中路径不能再用构造时写死的第 `VIDEO_SLOTS` 行，否则视频少于 5 条
-         * （尤其是空列表）时按钮看得见却点不到。每次绘制按同一坐标重建。
+         * `+` / `ⓘ` 固定排在 5 个槽位下面；命中路径每次绘制按同一坐标重建，
+         * 不依赖构造时写死的位置。
          */
         const videoButtonPath = (x: number, y: number, width: number, height: number) => {
             const path = new Path2D();
@@ -3618,20 +3718,6 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
 
         const video = videos[this.videoLine];
         if (!video) return;
-
-        // 视频起点：虚线横贯，看得出"从哪一拍开始"
-        const startY =
-            -((video.startBeats - beats) * this.timeRatio -
-                innerHeight * this.timeBasis);
-
-        if (startY > -innerHeight / 2 && startY < innerHeight / 2) {
-            context.save();
-            context.strokeStyle = "#888";
-            context.lineWidth = 2;
-            context.setLineDash([6, 4]);
-            drawLine(context, -innerWidth / 2, startY, innerWidth / 2, startY);
-            context.restore();
-        }
 
         const unit = innerWidth / 7;
         const channels = [
@@ -3874,15 +3960,37 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             this.canvasMatrixInverted,
         ));
     }
-    override upHandler(event: PointerEvent): void {}
-    override downHandler(event: PointerEvent): void {
-        const context = this.context;
+    override upHandler(event: PointerEvent): void {
+        const press = this.pressStart;
+        this.pressStart = null;
+        if (!press) return;
+
         const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
             event,
             this.canvas,
             this.elementMatrixInverted,
             this.canvasMatrixInverted,
         ));
+
+        // 拖动是滚时间轴，只有位移很小的完整点击才进入序列 / 切层
+        if (Math.hypot(canvasCoord.x - press.x, canvasCoord.y - press.y) >= 6) {
+            return;
+        }
+
+        this.activateAt(press.coord);
+    }
+    override downHandler(event: PointerEvent): void {
+        const canvasCoord = (this.canvasPoint = getCanvasCoordFromEvent(
+            event,
+            this.canvas,
+            this.elementMatrixInverted,
+            this.canvasMatrixInverted,
+        ));
+        this.pressStart = { x: canvasCoord.x, y: canvasCoord.y, coord: canvasCoord };
+    }
+    /** 真正处理一次点击：命中浮层按钮或序列条带 */
+    private activateAt(canvasCoord: Coordinate): void {
+        const context = this.context;
         /*
          * 先判浮层按钮，再判序列条带。
          *
@@ -6158,6 +6266,8 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                 this.wasEditing = false;
                 break;
             case EventCurveEditorState.edit:
+                // 触屏没有悬停 move，单点一下也得按这次按下的位置重采
+                this.applyDragAt(canvasCoord);
                 // 按下只起预览，松手才落子（和音符画布一致）
                 this.beginPreview();
                 break;
@@ -6566,14 +6676,7 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
         super(type, canvas, clippingRect, operationList, parentEditorSet);
         this.updateMatrix();
     }
-    override moveHandler(event: PointerEvent): void {
-        const coord = (this.canvasPoint = getCanvasCoordFromEvent(
-            event,
-            this.canvas,
-            this.elementMatrixInverted,
-            this.canvasMatrixInverted,
-        ));
-
+    private syncPointedTime(coord: Coordinate): void {
         const timeDivisor = this.parentEditorSet.timeDivisor;
 
         const offsetBeats =
@@ -6594,6 +6697,17 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
             beatFraction,
             this.parentEditorSet.timeDivisor,
         ];
+    }
+
+    override moveHandler(event: PointerEvent): void {
+        const coord = (this.canvasPoint = getCanvasCoordFromEvent(
+            event,
+            this.canvas,
+            this.elementMatrixInverted,
+            this.canvasMatrixInverted,
+        ));
+
+        this.syncPointedTime(coord);
 
         switch (this.state) {
             case EventCurveEditorState.selecting:
@@ -6640,6 +6754,8 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
                 this.wasEditing = false;
                 break;
             case EventCurveEditorState.edit:
+                // 触屏单点没有 move，先按这次按下的位置重采时间
+                this.syncPointedTime(canvasCoord);
                 this.placeNode(null);
                 this.state = EventCurveEditorState.selecting;
                 this.wasEditing = true;
@@ -6775,14 +6891,7 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
         super(type, canvas, clippingRect, operationList, parentEditorSet);
         this.updateMatrix();
     }
-    override moveHandler(event: PointerEvent): void {
-        const coord = (this.canvasPoint = getCanvasCoordFromEvent(
-            event,
-            this.canvas,
-            this.elementMatrixInverted,
-            this.canvasMatrixInverted,
-        ));
-
+    private syncPointedTime(coord: Coordinate): void {
         const timeDivisor = this.parentEditorSet.timeDivisor;
 
         const offsetBeats =
@@ -6803,6 +6912,17 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
             beatFraction,
             this.parentEditorSet.timeDivisor,
         ];
+    }
+
+    override moveHandler(event: PointerEvent): void {
+        const coord = (this.canvasPoint = getCanvasCoordFromEvent(
+            event,
+            this.canvas,
+            this.elementMatrixInverted,
+            this.canvasMatrixInverted,
+        ));
+
+        this.syncPointedTime(coord);
 
         switch (this.state) {
             case EventCurveEditorState.selecting:
@@ -6849,6 +6969,8 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
                 this.wasEditing = false;
                 break;
             case EventCurveEditorState.edit:
+                // 触屏单点没有 move，先按这次按下的位置重采时间
+                this.syncPointedTime(canvasCoord);
                 this.placeNode(null);
                 this.state = EventCurveEditorState.selecting;
                 this.wasEditing = true;

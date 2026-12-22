@@ -351,6 +351,14 @@ export class NotesEditor extends EventTarget {
     /** 当前主指针 id；多指时只认第一根按下的指针，避免副手打断手势 */
     private activePointerId: number | null = null;
 
+    /**
+     * 第二根按在小窗倍数按钮上的指针 id。
+     *
+     * 小窗只在按住元素时出现，所以倍数按钮只能由另一根手指按 ——
+     * 主指针继续拖元素，副指针单独走按钮的 press / release。
+     */
+    private zoomPointerId: number | null = null;
+
     /** 这次按下落在工具栏按钮上（松手时不再走画布逻辑） */
     private toolbarPressed = false;
 
@@ -541,7 +549,24 @@ export class NotesEditor extends EventTarget {
             ["pointerdown"],
             this.canvas,
             (event) => {
-                if (this.activePointerId !== null) return;
+                if (this.activePointerId !== null) {
+                    // 小窗显示时允许第二根手指按倍数按钮，不打断主指针的拖动
+                    if (this.zoomPointerId === null && this.magnifier.active) {
+                        const point = this.pointerInBitmap(event);
+
+                        if (this.zoomButtons.press(point.x, point.y) !== null) {
+                            this.zoomPointerId = event.pointerId;
+                            try {
+                                this.canvas.setPointerCapture(event.pointerId);
+                            } catch {
+                                // 不支持 pointer capture 的环境退化为普通事件
+                            }
+                            this.draw(this.lastBeats);
+                        }
+                    }
+
+                    return;
+                }
 
                 this.activePointerId = event.pointerId;
                 try {
@@ -570,6 +595,13 @@ export class NotesEditor extends EventTarget {
             this.stopEdgeScroll();
         });
         on(["pointercancel"], this.canvas, (event) => {
+            if (this.zoomPointerId !== null && event.pointerId === this.zoomPointerId) {
+                this.zoomButtons.release(-1, -1);
+                this.zoomPointerId = null;
+
+                return;
+            }
+
             if (
                 this.activePointerId !== null &&
                 event.pointerId !== this.activePointerId
@@ -578,6 +610,10 @@ export class NotesEditor extends EventTarget {
             }
 
             this.activePointerId = null;
+            if (this.zoomPointerId !== null) {
+                // 保留 id，等副指针自己的 pointerup 来收尾，别让它落到画布逻辑里
+                this.zoomButtons.release(-1, -1);
+            }
             this.toolbarPressed = false;
             this.preview = null;
             this.pasteGhosts = [];
@@ -591,6 +627,16 @@ export class NotesEditor extends EventTarget {
             this.draw(this.lastBeats);
         });
         on(["pointerup"], this.canvas, (event) => {
+            if (this.zoomPointerId !== null && event.pointerId === this.zoomPointerId) {
+                const point = this.pointerInBitmap(event);
+
+                this.zoomPointerId = null;
+                this.zoomButtons.release(point.x, point.y);
+                this.draw(this.lastBeats);
+
+                return;
+            }
+
             if (
                 this.activePointerId !== null &&
                 event.pointerId !== this.activePointerId
@@ -599,6 +645,10 @@ export class NotesEditor extends EventTarget {
             }
 
             this.activePointerId = null;
+            if (this.zoomPointerId !== null) {
+                // 保留 id，等副指针自己的 pointerup 来收尾，别让它落到画布逻辑里
+                this.zoomButtons.release(-1, -1);
+            }
             this.upHandler(event);
         });
         on(
@@ -1980,14 +2030,26 @@ export class NotesEditor extends EventTarget {
         const listX = Math.max(14, this.logicalWidth - 64 - 14);
         const zoomX = Math.max(14, listX - 6 - 40);
 
+        const zoomButtons = this.magnifierButtons();
+        const [, , logicalWidth, logicalHeight] = this.clippingRect;
+        const [, insetTop] = insetRect(
+            logicalWidth,
+            logicalHeight,
+            this.padding,
+            this.magnifier.pointer,
+        );
+        const zoomStep = 44;
+        const zoomCount = zoomButtons.length;
+        const zoomHeight = zoomCount > 0 ? (zoomCount - 1) * zoomStep + 40 : 0;
+
         this.zoomButtons.setLayout({
             kind: "column",
             x: zoomX,
-            y: 14,
+            y: Math.max(14, insetTop - 8 - zoomHeight),
             size: 40,
-            step: 46
+            step: zoomStep
         });
-        this.zoomButtons.draw(this.context, this.magnifierButtons());
+        this.zoomButtons.draw(this.context, zoomButtons);
 
         this.listButtons.setLayout({
             kind: "column",

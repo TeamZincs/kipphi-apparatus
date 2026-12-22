@@ -21,6 +21,7 @@
     } from "@kpa/shared/background/tauri";
 
     import NumField from "@kpa/ui/NumField.grain";
+    import Segmented from "@kpa/ui/Segmented.grain";
     import SuggestionInput from "@kpa/ui/SuggestionInput.grain";
     import Switch from "@kpa/ui/Switch.grain";
 
@@ -87,40 +88,74 @@
         refreshAll();
     }
 
+    /** 父线 / 分组选项的刷新计数（数组本身不是响应式的） */
+    let optionVersion = $state(0);
+
     /** 可选的分组名（没分组时只有一个默认组，也要列出来） */
-    const groupOptions = $node(
-        () => chart?.judgeLineGroups?.map((item) => item.name) ?? [],
-    );
+    const groupOptions = $node({
+        get: () => {
+            optionVersion;
+
+            return chart?.judgeLineGroups?.map((item) => item.name) ?? [];
+        },
+    });
 
     /**
-     * 可选父线：排除自己，且**会成环的标成不可选**。
+     * 父线常用值：只收集谱面里**已经有子线**的线，排除自己以及会成环的线。
      *
-     * `JudgeLine.checkinterdependency` 就是库里的循环校验，桌面端
-     * `checkFather()` 也是拿它提前标红 —— 真正的守卫在
-     * `JudgeLineInheritanceChangeOperation` 构造函数里（非法会 `ineffective`），
-     * 这里只是让用户点不到。
+     * `JudgeLine.checkinterdependency` 是库里的循环校验，直接拿来过滤 / 校验。
      */
-    const fatherOptions = $node(() =>
-        (chart?.judgeLines ?? [])
-            .filter((item) => item.id !== line.id)
-            .map((item) => ({
-                id: item.id,
-                invalid: JudgeLine.checkinterdependency(line, item)
-            })),
-    );
+    const fatherOptions = $node({
+        get: () => {
+            optionVersion;
+
+            return (chart?.judgeLines ?? [])
+                .filter((item) => item.children.size > 0)
+                .filter((item) => !JudgeLine.checkinterdependency(line, item))
+                .sort((a, b) => a.id - b.id)
+                .map((item): [number, string] => [item.id, `#${item.id}`]);
+        },
+    });
+
+    let fatherError = $state("");
 
     function commitFather(raw: string): void {
         if (!chart) return;
 
-        const id = Number(raw);
-        const father =
-            Number.isFinite(id) && id >= 0
-                ? chart.judgeLines.find((item) => item.id === id) ?? null
-                : null;
+        const text = raw.trim();
+        let father: JudgeLine | null = null;
 
+        if (text !== "" && text !== "-1") {
+            const id = Number(text);
+
+            if (!Number.isInteger(id)) {
+                fatherError = "父线必须是整数线号";
+
+                return;
+            }
+
+            const found = chart.judgeLines.find((item) => item.id === id) ?? null;
+
+            if (!found) {
+                fatherError = `判定线 #${id} 不存在`;
+
+                return;
+            }
+
+            if (JudgeLine.checkinterdependency(line, found)) {
+                fatherError = "不能设成自己或自己的子孙";
+
+                return;
+            }
+
+            father = found;
+        }
+
+        fatherError = "";
         operationList?.do(
             new Op.JudgeLineInheritanceChangeOperation(chart, line, father),
         );
+        optionVersion += 1;
         refreshAll();
     }
 
@@ -298,19 +333,41 @@
 
     <div class="field">
         <span>父判定线</span>
-        <select
-            value={String(line.father?.id ?? -1)}
-            onchange={(event: Event) =>
-                commitFather((event.currentTarget as HTMLSelectElement).value)}
-        >
-            <option value="-1">（无）</option>
-            {#for item of fatherOptions with key = item.id}
-                <option value={String(item.id)} disabled={item.invalid}>
-                    {item.invalid ? `#${item.id}（会成环）` : `#${item.id}`}
-                </option>
-            {/for}
-        </select>
+        <NumField
+            inputmode="numeric"
+            step="1"
+            placeholder="无"
+            bind:value={
+                get: () => {
+                    optionVersion;
+
+                    return line.father ? String(line.father.id) : "";
+                },
+                set: (value: string) => commitFather(value)
+            }
+        />
     </div>
+
+    {#if fatherOptions.length > 0}
+        <div class="presets">
+            <Segmented
+                variant="plain"
+                options={fatherOptions}
+                bind:value={
+                    get: () => {
+                        optionVersion;
+
+                        return line.father ? line.father.id : -1;
+                    },
+                    set: (value: number) => commitFather(String(value))
+                }
+            />
+        </div>
+    {/if}
+
+    {#if fatherError}
+        <p class="father-error">{fatherError}</p>
+    {/if}
 
     <div class="field">
         <span>贴图</span>
@@ -395,6 +452,19 @@
         color: var(--text);
         font: inherit;
         font-size: 13px;
+    }
+
+    .presets {
+        display: flex;
+        justify-content: flex-end;
+        padding: 6px 0 2px;
+    }
+
+    .father-error {
+        margin: 0;
+        padding: 4px 0 0;
+        font-size: 12px;
+        color: var(--danger, #d9534f);
     }
 
     .upload {
