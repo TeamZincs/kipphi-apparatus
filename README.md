@@ -20,6 +20,20 @@ KPA 3.x 基于 Tauri + Grain 开发。其谱面内核代码和谱面播放器代
 
 `/public/cmdysj.ttf`为字体文件，直接来自于Re:PhiEdit。
 
+## Electron 版本手动更新 ASAR
+
+Electron 版本的发布产物中附带独立的 `app.asar`（命名格式为
+`kipphi-apparatus-desktop-electron-<version>-app.asar`）。如果只想更新界面与逻辑，
+可以只下载这个文件替换安装目录里的 `resources/app.asar`，不必重新下载完整安装包：
+
+1. 完全退出应用。
+2. 先备份原 `app.asar`，以便出问题时换回。
+3. 将下载的 ASAR 文件重命名为 `app.asar`，覆盖安装目录中的同名文件：
+   - Windows（NSIS 安装）：通常为 `%LOCALAPPDATA%\Programs\kipphi-apparatus-electron\resources\app.asar`
+   - macOS：`/Applications/kipphi-apparatus-electron.app/Contents/Resources/app.asar`
+   - Linux（AppImage）：AppImage 是只读镜像，需先用 `--appimage-extract` 解包，替换 `squashfs-root/resources/app.asar` 后重新打包，或直接下载完整安装包。
+4. 重新启动应用。
+
 ## 参与开发
 请参考[贡献指南](./contributing.md)
 
