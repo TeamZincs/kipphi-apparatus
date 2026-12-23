@@ -1,6 +1,6 @@
 {
     "name": "@kpa/ui",
-    "version": "3.0.0-beta.4",
+    "version": "3.0.0-beta.5",
     "private": true,
     "type": "module",
     "description": "Kipphi Apparatus - 两端共用的基础组件（纯 UI，无平台依赖）",
