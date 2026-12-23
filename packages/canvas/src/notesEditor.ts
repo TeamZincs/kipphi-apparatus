@@ -350,6 +350,17 @@ export class NotesEditor extends EventTarget {
      */
     private modeBeforeEdit: NotesEditorState | null = null;
 
+    /**
+     * 单次框选完成后要恢复到的模式；`null` 表示当前框选是持久的。
+     *
+     * 和 `modeBeforeEdit` 同一套语义：第一次点框选是单次（蓝框），
+     * 再点一次变成持久（蓝底）。
+     */
+    private modeBeforeScope: NotesEditorState | null = null;
+
+    /** 框选起点的世界坐标：x = 横坐标值，y = 谱面拍数 */
+    private scopeAnchor: { x: number; y: number } | null = null;
+
     /** 松手时指针是否落在画布内（拖出即放只有在画布内才真的放） */
     private pointerInsideCanvas = false;
 
@@ -727,6 +738,7 @@ export class NotesEditor extends EventTarget {
                 ) {
                     this.state = NotesEditorState.select;
                     this.selectState = SelectState.none;
+                    this.modeBeforeScope = null;
                     this.draw();
                 }
             } else if (
@@ -927,6 +939,7 @@ export class NotesEditor extends EventTarget {
             }
             this.state = NotesEditorState.selectScope;
             this.selectState = this.lastSelectState;
+            this.modeBeforeScope = NotesEditorState.select;
             this.draw();
             return;
         }
@@ -1272,6 +1285,7 @@ export class NotesEditor extends EventTarget {
     private isDraggingElement(): boolean {
         return (
             this.state === NotesEditorState.selecting ||
+            this.state === NotesEditorState.selectingScope ||
             this.state === NotesEditorState.placingHold
         );
     }
@@ -1875,11 +1889,26 @@ export class NotesEditor extends EventTarget {
         }));
     }
 
-    /** 切范围选择的合并方式，并进入 selectScope 模式 */
+    /**
+     * 切范围选择的合并方式，并进入 selectScope 模式。
+     *
+     * 从别的模式进来算单次；已在框选时再点同一模式按钮才切持久。
+     */
     private setSelectState(state: SelectState): void {
+        const current = this.baseState();
+        const same = this.selectState === state;
+
+        if (current === NotesEditorState.selectScope) {
+            if (same && this.modeBeforeScope !== null) {
+                this.modeBeforeScope = null;
+            }
+        } else {
+            this.modeBeforeScope = current;
+            this.state = NotesEditorState.selectScope;
+        }
+
         this.lastSelectState = state;
         this.selectState = state;
-        this.state = NotesEditorState.selectScope;
         this.draw(this.lastBeats);
     }
 
@@ -1911,12 +1940,21 @@ export class NotesEditor extends EventTarget {
                         ? ("selectingScope" as const)
                         : ("selectScope" as const),
                 active: scoping,
+                activeStyle:
+                    scoping && this.modeBeforeScope !== null
+                        ? "outline"
+                        : "filled",
                 onClick: () => this.setMode("scope"),
             },
             {
                 id: "edit",
                 icon: "edit" as const,
                 active: state === NotesEditorState.edit,
+                activeStyle:
+                    state === NotesEditorState.edit &&
+                    this.modeBeforeEdit !== null
+                        ? "outline"
+                        : "filled",
                 onClick: () => this.setMode("edit"),
             },
             // 四种音符：按下 = 进 edit 模式 + 把待放音符设成这个类型
@@ -1980,11 +2018,11 @@ export class NotesEditor extends EventTarget {
 
         // 档位按钮贴右边缘：x 依赖画布宽度，每帧重算
         /*
-         * 右侧两列：HN/NNList 列表贴右边（外边距 14px，和事件侧边按钮一致），
-         * 放大镜列移到列表左侧，两列之间留 6px。
+         * HN/NNList 列表贴右边（外边距 14px，和事件侧边按钮一致）；
+         * 放大镜倍数按钮始终在左边，和事件画布保持一致。
          */
         const listX = Math.max(14, this.logicalWidth - 64 - 14);
-        const zoomX = Math.max(14, listX - 6 - 40);
+        const zoomX = 14;
 
         const zoomButtons = this.magnifierButtons();
         const [, , logicalWidth, logicalHeight] = this.clippingRect;
@@ -2043,27 +2081,53 @@ export class NotesEditor extends EventTarget {
         };
     }
 
+    /** 把 selecting / selectingScope 这类中间态收回到基础态 */
+    private baseState(): NotesEditorState {
+        if (this.state === NotesEditorState.selecting) {
+            return NotesEditorState.select;
+        }
+        if (this.state === NotesEditorState.selectingScope) {
+            return NotesEditorState.selectScope;
+        }
+        if (this.state === NotesEditorState.placingHold) {
+            return NotesEditorState.select;
+        }
+
+        return this.state;
+    }
+
     /**
      * 切到基础模式。
      *
      * 一律落在 select / selectScope / edit 上 —— 不能停在 selecting /
      * selectingScope（那是"已选中"的中间态，没有选中物时是非法的）。
+     *
+     * `edit` / `scope` 第一次点进入单次（蓝框），完成一次操作后回到原模式；
+     * 已在该模式时再点一次切成持久（蓝底）。
      */
     private setMode(mode: "select" | "scope" | "edit"): void {
-        // 手动切模式就不再有"放完回原模式"这回事（类型按钮会在 setMode 之后另行设置）
-        this.modeBeforeEdit = null;
+        const current = this.baseState();
 
-        this.state =
-            mode === "edit"
-                ? NotesEditorState.edit
-                : mode === "scope"
-                  ? NotesEditorState.selectScope
-                  : NotesEditorState.select;
+        if (mode === "select") {
+            this.modeBeforeEdit = null;
+            this.modeBeforeScope = null;
+            this.state = NotesEditorState.select;
+        } else if (mode === "edit") {
+            if (current === NotesEditorState.edit) {
+                this.modeBeforeEdit = null;
+            } else {
+                this.state = NotesEditorState.edit;
+                this.modeBeforeEdit = current;
+            }
+        } else if (current === NotesEditorState.selectScope) {
+            this.modeBeforeScope = null;
+        } else {
+            this.state = NotesEditorState.selectScope;
+            this.selectState = this.lastSelectState;
+            this.modeBeforeScope = current;
+        }
 
-        // 进范围选择必须带上合并方式，否则松手时不会选中任何东西
-        if (mode === "scope") this.selectState = this.lastSelectState;
-
-        this.draw();
+        this.draw(this.lastBeats);
     }
 
     /** 点到了按钮就吃掉这次事件 */
@@ -2251,6 +2315,7 @@ export class NotesEditor extends EventTarget {
         this.pastingFromClipboard = false;
         this.pasteGhosts = [];
         this.modeBeforeEdit = null;
+        this.modeBeforeScope = null;
         this.state = NotesEditorState.select;
         this.draw(this.lastBeats);
     }
@@ -2482,11 +2547,12 @@ export class NotesEditor extends EventTarget {
             TC.gt(ghost.endTime, ghost.time)
         ) {
             const end = TC.toBeats(ghost.endTime) - this.matrixBeats;
+            const endY = new Coordinate(ghost.positionX, end).mul(matrix).y;
 
             context.drawImage(
                 respack.HOLD_BODY,
                 x - width / 2,
-                -end * timeRatio,
+                endY,
                 width,
                 Math.max((end - start) * timeRatio - height / 2, 0),
             );
@@ -2708,6 +2774,10 @@ export class NotesEditor extends EventTarget {
             case NotesEditorState.selectScope:
                 this.startingPoint = coord;
                 this.startingCanvasPoint = canvasCoord;
+                this.scopeAnchor = {
+                    x: coord.x,
+                    y: coord.y + this.lastBeats,
+                };
                 this.state = NotesEditorState.selectingScope;
                 break;
         }
@@ -2776,14 +2846,14 @@ export class NotesEditor extends EventTarget {
                     : NotesEditorState.select;
                 break;
             case NotesEditorState.selectingScope:
-                const [sx, ex] = [
-                    this.startingCanvasPoint.x,
-                    canvasCoord.x,
-                ].sort((a, b) => a - b);
-                const [sy, ey] = [
-                    this.startingCanvasPoint.y,
-                    canvasCoord.y,
-                ].sort((a, b) => a - b);
+                const start = this.scopeStartCanvas();
+                const [sx, ex] = [start.x, canvasCoord.x].sort(
+                    (a, b) => a - b,
+                );
+                const [sy, ey] = [start.y, canvasCoord.y].sort(
+                    (a, b) => a - b,
+                );
+                this.scopeAnchor = null;
                 const array = this.selectionManager.selectScope(sy, sx, ey, ex);
                 // console.log("Arr", array);
                 // console.log(sx, sy, ex, ey)
@@ -2819,7 +2889,12 @@ export class NotesEditor extends EventTarget {
                         new KPANoteScopselectedEvent(this.notesSelection),
                     );
                 }
-                this.state = NotesEditorState.selectScope;
+                if (this.modeBeforeScope !== null) {
+                    this.state = this.modeBeforeScope;
+                    this.modeBeforeScope = null;
+                } else {
+                    this.state = NotesEditorState.selectScope;
+                }
                 break;
             case NotesEditorState.placingHold:
                 if (!this.rpeHoldActive) {
@@ -2837,6 +2912,20 @@ export class NotesEditor extends EventTarget {
      * 按 2 的幂取整（1x → 1、2x~3x → 2、4x~7x → 4…）：连续倍率会让步长变成
      * 非整数，网格每帧漂一点点，看起来像在抖。
      */
+    /**
+     * 当前框选起点对应的画布坐标。
+     *
+     * 起点锚定在「横坐标-时间」世界坐标里，自动滚动改变视野后仍钉在原位置。
+     */
+    private scopeStartCanvas(): Coordinate {
+        if (!this.scopeAnchor) return this.startingCanvasPoint;
+
+        return new Coordinate(
+            this.scopeAnchor.x,
+            this.scopeAnchor.y - this.lastBeats,
+        ).mul(this.matrix);
+    }
+
     private gridSubdivision(
         zoom = this.magnifier.zooming ? this.magnifier.zoom : 1
     ): number {
@@ -3299,15 +3388,16 @@ export class NotesEditor extends EventTarget {
             context.restore();
         }
         if (this.state === NotesEditorState.selectingScope) {
-            const { startingCanvasPoint, canvasPoint } = this;
+            const start = this.scopeStartCanvas();
+            const { canvasPoint } = this;
             context.save();
             context.lineWidth = 3;
             context.strokeStyle = this.scopingColor;
             context.strokeRect(
-                startingCanvasPoint.x,
-                startingCanvasPoint.y,
-                canvasPoint.x - startingCanvasPoint.x,
-                canvasPoint.y - startingCanvasPoint.y,
+                start.x,
+                start.y,
+                canvasPoint.x - start.x,
+                canvasPoint.y - start.y,
             );
             context.restore();
         }
@@ -3459,12 +3549,29 @@ export class NotesEditor extends EventTarget {
         if (note) {
             const width = this.noteWidth;
             const height = this.noteHeight;
-            const snappedX = this.pointedPositionX ?? anchor.x;
-            const snappedBeats = this.pointedTime
-                ? TC.toBeats(this.pointedTime)
-                : anchor.y;
-            const x = (snappedX - anchor.x) * unitX;
-            const y = -(snappedBeats - anchor.y) * unitT;
+            /*
+             * 用 ghost 的目标位置：拖动 Hold 的头 / 身体 / 尾巴时
+             * `dragGhost` 里是完整的 `{ time, endTime, positionX }`，
+             * 小窗才能画出整条 Hold，而不是只画一个跟着走的头。
+             */
+            const target = this.dragGhost?.get(note);
+            const positionX = target?.positionX ?? note.positionX;
+            const startTime = target?.time ?? note.startTime;
+            const endTime = target?.endTime ?? note.endTime;
+            const x = (positionX - anchor.x) * unitX;
+            const y = -(TC.toBeats(startTime) - anchor.y) * unitT;
+
+            if (note.type === NoteType.hold && TC.gt(endTime, startTime)) {
+                const endY = -(TC.toBeats(endTime) - anchor.y) * unitT;
+
+                context.drawImage(
+                    this.respack.HOLD_BODY,
+                    x - width / 2,
+                    endY,
+                    width,
+                    Math.max(y - endY - height / 2, 0),
+                );
+            }
 
             context.drawImage(
                 this.respack.getNoteFromType(note.type),
@@ -3537,6 +3644,8 @@ export class NotesEditor extends EventTarget {
         const { x: posX, y: posY } = new Coordinate(note.positionX, start).mul(
             matrix,
         );
+        // 尾端也过 matrix：放大时它和头共用同一套缩放 / 偏移，不能手算
+        const endY = new Coordinate(note.positionX, end).mul(matrix).y;
         const NOTE_WIDTH = this.noteWidth;
         const NOTE_HEIGHT = this.noteHeight;
         const posLeft = posX - NOTE_WIDTH / 2;
@@ -3625,7 +3734,7 @@ export class NotesEditor extends EventTarget {
                 context.drawImage(
                     respack.HOLD_BODY,
                     posLeft,
-                    -end * timeRatio,
+                    endY,
                     NOTE_WIDTH,
                     (end - start) * timeRatio - NOTE_HEIGHT / 2,
                 );
@@ -3637,7 +3746,7 @@ export class NotesEditor extends EventTarget {
                 context.lineWidth = 2;
                 context.strokeRect(
                     posLeft,
-                    -end * timeRatio,
+                    endY,
                     NOTE_WIDTH,
                     (end - start) * timeRatio + NOTE_HEIGHT / 2,
                 );
@@ -3647,7 +3756,7 @@ export class NotesEditor extends EventTarget {
                 context.drawImage(
                     Images.SELECT_NOTE,
                     posLeft,
-                    -end * timeRatio,
+                    endY,
                     NOTE_WIDTH,
                     NOTE_HEIGHT,
                 );
@@ -3679,7 +3788,7 @@ export class NotesEditor extends EventTarget {
             this.selectionManager.add({
                 target: new HoldTail(note),
                 left: posLeft,
-                top: -end * timeRatio,
+                top: endY,
                 height: NOTE_HEIGHT,
                 width: NOTE_WIDTH,
                 priority: 1,
@@ -3687,7 +3796,7 @@ export class NotesEditor extends EventTarget {
             this.selectionManager.add({
                 target: note,
                 left: posLeft,
-                top: -end * timeRatio,
+                top: endY,
                 height: (end - start) * timeRatio,
                 width: NOTE_WIDTH,
                 priority: 0,

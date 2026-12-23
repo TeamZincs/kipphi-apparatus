@@ -291,7 +291,8 @@ export class EventSequenceEditors extends EventTarget {
         if (
             !this.edgeScrollEnabled ||
             !editor ||
-            editor.state !== EventCurveEditorState.selecting
+            (editor.state !== EventCurveEditorState.selecting &&
+                editor.state !== EventCurveEditorState.selectingScope)
         ) {
             this.stopEdgeScroll();
 
@@ -679,6 +680,8 @@ export class EventSequenceEditors extends EventTarget {
             }
 
             editor.moveHandler(event);
+            // 框选 / 拖动都允许指针到边缘时自动滚动（数值子编辑器内部也会调，重复无害）
+            this.updateEdgeScroll(event);
 
             /*
              * 拖节点/音符时检测有没有滑进垃圾桶。
@@ -941,9 +944,8 @@ export class EventSequenceEditors extends EventTarget {
 
             // 画布上按下起的预览：松手就在这里落子
             if (this.activatedEditor.previewPoint) {
+                // 单次 edit 模式会在 commitPreview 里恢复原模式
                 this.activatedEditor.commitPreview();
-                // 从「笔」按钮进来的就回到原模式，手动在 edit 里点的留在 edit
-                this.finishPlacement();
                 this.draw();
 
                 return;
@@ -1130,14 +1132,6 @@ export class EventSequenceEditors extends EventTarget {
     private pasting = false;
 
     /**
-     * 通过「笔」按钮进入 edit 之前的模式。
-     *
-     * 从按钮进来的"放一个节点"是一次性的，放完应该回到原来的模式；
-     * 直接在 edit 模式里连点的则留在 edit。
-     */
-    private modeBeforeEdit: EventCurveEditorState | null = null;
-
-    /**
      * 轴向拖动（select 模式下点空白处按住拖）。
      *
      * 拖什么看 `panAxis`：`"time"` 竖向拖时间（走 `timescroll` → 页面 seek），
@@ -1301,24 +1295,25 @@ export class EventSequenceEditors extends EventTarget {
                     ? "selectingScope"
                     : "selectScope") as IconName,
                 active: scoping,
+                activeStyle:
+                    scoping && this.activatedEditor.transientModeReturn !== null
+                        ? "outline"
+                        : "filled",
                 onClick: () => this.setMode("scope")
             },
             {
                 id: "edit",
                 icon: "edit" as IconName,
                 active: state === EventCurveEditorState.edit,
+                activeStyle:
+                    state === EventCurveEditorState.edit &&
+                    this.activatedEditor.transientModeReturn !== null
+                        ? "outline"
+                        : "filled",
                 // 按下"笔"之后可以拖到画布上放节点
                 onPress: () => {
-                    const editor = this.activatedEditor;
-                    const previous = editor.state;
-
                     this.setMode("edit");
                     this.dragPlaceMode = true;
-                    // 记住进来之前的模式：放完要回到它
-                    this.modeBeforeEdit =
-                        previous === EventCurveEditorState.edit
-                            ? null
-                            : previous;
                 },
                 onRelease: (inside: boolean) => {
                     const placing = this.dragPlaceMode;
@@ -1333,51 +1328,77 @@ export class EventSequenceEditors extends EventTarget {
                         return;
                     }
 
+                    // 单次模式会在 commitPreview 里恢复原模式
                     this.activatedEditor.commitPreview();
-                    // 放完回到进"笔"之前的模式
-                    this.finishPlacement();
                     this.draw();
                 }
             }
         ];
     }
 
-    /** 一律落在基础态（不是 selecting / selectingScope） */
+    /** 把 selecting / selectingScope 这类中间态收回到对应基础态 */
+    private baseStateOf(state: EventCurveEditorState): EventCurveEditorState {
+        if (state === EventCurveEditorState.selecting) {
+            return EventCurveEditorState.select;
+        }
+        if (state === EventCurveEditorState.selectingScope) {
+            return EventCurveEditorState.selectScope;
+        }
+
+        return state;
+    }
+
+    /**
+     * 切模式。`edit` / `scope` 有单次与持久两态：
+     *   · 不在该模式时点击 → 进入单次（蓝框），完成一次操作后恢复原模式；
+     *   · 已在该模式时再点 → 切成持久（蓝底），不再自动退出。
+     */
     private setMode(mode: "select" | "scope" | "edit"): void {
         const editor = this.activatedEditor;
+        const current = this.baseStateOf(editor.state);
 
-        // 手动切模式就不再有"放完回原模式"这回事（笔按钮会在 setMode 之后另行设置）
-        this.modeBeforeEdit = null;
-
-        editor.state =
-            mode === "edit"
-                ? EventCurveEditorState.edit
-                : mode === "scope"
-                  ? EventCurveEditorState.selectScope
-                  : EventCurveEditorState.select;
-
-        // 进范围选择必须带上合并方式，否则松手时 `switch (selectState)` 一个都不命中
-        if (mode === "scope") editor.selectState = editor.lastSelectState;
+        if (mode === "select") {
+            editor.state = EventCurveEditorState.select;
+            editor.transientModeReturn = null;
+        } else if (mode === "edit") {
+            if (current === EventCurveEditorState.edit) {
+                editor.transientModeReturn = null;
+            } else {
+                editor.state = EventCurveEditorState.edit;
+                editor.transientModeReturn = current;
+            }
+        } else if (current === EventCurveEditorState.selectScope) {
+            editor.transientModeReturn = null;
+        } else {
+            editor.state = EventCurveEditorState.selectScope;
+            editor.selectState = editor.lastSelectState;
+            editor.transientModeReturn = current;
+        }
 
         this.draw();
     }
 
-    /** 落子之后：如果是从「笔」按钮进来的，就回到原来的模式 */
-    private finishPlacement(): void {
-        const previous = this.modeBeforeEdit;
-
-        this.modeBeforeEdit = null;
-
-        if (previous !== null) this.activatedEditor.state = previous;
-    }
-
-    /** 切范围选择的合并方式，并进入 selectScope */
+    /**
+     * 切范围选择的合并方式，并进入 selectScope。
+     *
+     * 从别的模式进来算单次；已在 selectScope 时再点同一模式按钮才切持久。
+     */
     private setSelectState(state: SelectState): void {
         const editor = this.activatedEditor;
+        const current = this.baseStateOf(editor.state);
+        const same = editor.selectState === state;
+
+        if (current === EventCurveEditorState.selectScope) {
+            if (same && editor.transientModeReturn !== null) {
+                editor.transientModeReturn = null;
+            }
+        } else {
+            editor.state = EventCurveEditorState.selectScope;
+            editor.transientModeReturn = current;
+        }
 
         editor.lastSelectState = state;
         editor.selectState = state;
-        editor.state = EventCurveEditorState.selectScope;
         this.draw();
     }
 
@@ -1722,12 +1743,17 @@ export class EventSequenceEditors extends EventTarget {
          * width - 右边距 - 组宽 - 间隙 - 自身宽（两格 = 86）。
          */
         if (this.nodeSelectionSize() > 0 || this.nodeDragActive()) {
+            /*
+             * 放到第四排：第三排是 4 个框选按钮（含详细信息），窄屏上
+             * 「批量编辑」和垃圾桶会盖住它们，下移一排最稳。
+             */
+            const y = 14 + (40 + 6) * 3;
             const x = this.logicalWidth - 14 - 132 - 6 - 86;
 
             this.multiButtons.setLayout({
                 kind: "row",
                 x,
-                y: 14 + (40 + 6) * 2,
+                y,
                 cell: 86,
                 height: 40
             });
@@ -1737,7 +1763,7 @@ export class EventSequenceEditors extends EventTarget {
             this.trashButtons.setLayout({
                 kind: "row",
                 x: x - 6 - 40,
-                y: 14 + (40 + 6) * 2,
+                y,
                 cell: 40,
                 height: 40
             });
@@ -2340,6 +2366,14 @@ export abstract class EventSequenceEditorBase extends EventTarget {
      */
     sameValueLinked = false;
 
+    /**
+     * 单次模式完成后要恢复到的状态；`null` 表示当前模式是持久的。
+     *
+     * 用于 `edit` / `selectScope` 两个按钮：第一次点进入单次（蓝框），
+     * 再点一次清空此字段变成持久（蓝底）；完成一次操作后恢复到这里的状态。
+     */
+    transientModeReturn: EventCurveEditorState | null = null;
+
     /** 放大镜：按住节点时放大主视图 + 侧边局部视图（和音符画布同一套） */
     readonly magnifier = new Magnifier();
 
@@ -2736,8 +2770,8 @@ export abstract class EventSequenceEditorBase extends EventTarget {
 
         context.save();
         this.setScreenTransform(context);
-        context.globalAlpha = 0.16;
-        context.fillStyle = this.timeGridColor;
+        context.globalAlpha = 0.28;
+        context.fillStyle = "#FFFFFF";
         context.font = `${scaleFont(26, this.logicalWidth)}px phigros`;
         context.textAlign = "center";
         context.textBaseline = "middle";
@@ -4264,6 +4298,28 @@ export abstract class EventSequenceEditor<
         null;
 
     /**
+     * 框选起点的世界坐标：`y` 始终是谱面拍数；
+     * 数值序列的 `x` 是值，非数值序列的 `x` 是画布像素（横向不滚动）。
+     */
+    protected scopeAnchor: { x: number; y: number } | null = null;
+
+    /**
+     * 当前框选起点对应的画布坐标。
+     *
+     * 不能直接复用按下时的 `startingCanvasPoint`：自动滚动后视野变了，
+     * 起点必须仍钉在原来的世界位置上。非数值序列横向不滚动，x 用像素。
+     */
+    protected scopeStartCanvas(): Coordinate {
+        if (!this.scopeAnchor) return this.startingCanvasPoint;
+
+        return new Coordinate(
+            this.scopeAnchor.x,
+            -(this.scopeAnchor.y - this.lastBeats) * this.timeRatio +
+                this.innerHeight * this.timeBasis,
+        );
+    }
+
+    /**
      * 松手时落在垃圾桶上：外层置位，`upHandler` 里改成删除。
      *
      * 不能由外层直接删完 `return` —— 那样会跳过下面的状态收尾，`state` 停在
@@ -4306,6 +4362,7 @@ export abstract class EventSequenceEditor<
                 }
                 this.state = EventCurveEditorState.selectScope;
                 this.selectState = this.lastSelectState;
+                this.transientModeReturn = EventCurveEditorState.select;
                 this.draw();
                 return;
             }
@@ -4361,6 +4418,7 @@ export abstract class EventSequenceEditor<
                 ) {
                     this.state = EventCurveEditorState.select;
                     this.selectState = SelectState.none;
+                    this.transientModeReturn = null;
                     this.draw();
                 }
             }
@@ -4575,9 +4633,16 @@ export abstract class EventSequenceEditor<
 
         this.clearPreview();
         this.placeNode(this.pointedValue);
-        // 留在 edit：可以接着放
         this.wasEditing = true;
-        this.state = EventCurveEditorState.edit;
+
+        // 单次 edit：放完回到原模式；持久 edit：留在 edit 接着放
+        if (this.transientModeReturn !== null) {
+            this.state = this.transientModeReturn;
+            this.transientModeReturn = null;
+        } else {
+            this.state = EventCurveEditorState.edit;
+        }
+
         this.draw(this.lastBeats);
     }
 
@@ -4917,15 +4982,16 @@ export abstract class EventSequenceEditor<
         this.putReturnButton();
 
         if (this.state === EventCurveEditorState.selectingScope) {
-            const { startingCanvasPoint, canvasPoint } = this;
+            const start = this.scopeStartCanvas();
+            const { canvasPoint } = this;
             context.save();
             context.lineWidth = 3;
             context.strokeStyle = this.scopingColor;
             context.strokeRect(
-                startingCanvasPoint.x,
-                startingCanvasPoint.y,
-                canvasPoint.x - startingCanvasPoint.x,
-                canvasPoint.y - startingCanvasPoint.y,
+                start.x,
+                start.y,
+                canvasPoint.x - start.x,
+                canvasPoint.y - start.y,
             );
             context.restore();
         }
@@ -5420,7 +5486,15 @@ export function draggedNodes<Node>(
     group: Iterable<Node> | null,
     partner: Node | Node[] | null,
 ): Node[] {
-    if (group) return [...group];
+    if (group) {
+        const out = [...group];
+
+        // 拖的是集合里的结束节点时它本身不在 group（group 只装开始节点），
+        // 预览也得把它带上，否则看起来只有被多选的节点在动
+        if (!out.includes(selected)) out.unshift(selected);
+
+        return out;
+    }
 
     const partners =
         partner === null || partner === undefined
@@ -5551,6 +5625,15 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         node: EventStartNode<number> | EventEndNode<number>,
     ): boolean {
         return sameValuePartner(node) !== null;
+    }
+
+    protected override scopeStartCanvas(): Coordinate {
+        if (!this.scopeAnchor) return this.startingCanvasPoint;
+
+        return new Coordinate(
+            this.scopeAnchor.x,
+            this.scopeAnchor.y - this.lastBeats,
+        ).mul(this.matrix);
     }
 
     /** 局部视图：值网格 + 时间网格（密度跟着倍率走） */
@@ -5689,6 +5772,37 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
 
                 node = node.next;
             }
+        }
+
+        // 拖动 ghost：小窗里也要有跟手的半透明副本（和主视图同一套）
+        if (this.dragGhost && this.dragGhost.size > 0) {
+            context.save();
+            context.globalAlpha = 0.6;
+
+            for (const [node, ghost] of this.dragGhost) {
+                if (
+                    Math.abs(ghost.value - anchor.x) > halfValue ||
+                    Math.abs(ghost.beats - anchor.y) > halfBeats
+                ) {
+                    continue;
+                }
+
+                const x = (ghost.value - anchor.x) * unitX;
+                const y = -(ghost.beats - anchor.y) * unitT;
+
+                this.paintNode(
+                    context,
+                    x - this.nodeWidth / 2,
+                    y - this.nodeHeight / 2,
+                    this.nodeWidth,
+                    this.nodeHeight,
+                    node instanceof EventEndNode
+                        ? NODE_END_COLOR
+                        : NODE_START_COLOR,
+                );
+            }
+
+            context.restore();
         }
 
         context.restore();
@@ -5977,7 +6091,9 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
          * 算好缓存的，触摸拖动会残留上一轮的值。
          */
         const partner = this.sameValueLinked
-            ? sameValueChain(selected as any)
+            ? sameValueChain(selected as any).filter(
+                  (node) => !this.nodesSelection.has(node as any),
+              )
             : null;
 
         for (const node of draggedNodes(
@@ -5997,12 +6113,20 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             }
 
             /*
-             * 背靠背的伙伴：值跟着被拖那个走，**时刻不动** ——
-             * 交界处本来就贴在同一刻，跟着挪反而会把它拆开。
+             * 同值链上的伙伴：值跟着被拖那个走。
+             *
+             * 只有**同一时刻的背靠背伙伴**时刻也跟着走 —— 提交时
+             * `EventNodesBatchTimeChangeOperation` 会把被拖节点所在的那一对
+             * （`getEndStart`）一起挪走；链上其它时刻的节点只改值，时刻不动。
              */
+            const sameBoundary =
+                Math.abs(TC.toBeats(node.time) - TC.toBeats(selected.time)) < 1e-9;
+
             ghost.set(node, {
                 value: base.value + deltaValue,
-                beats: TC.toBeats(node.time),
+                beats: sameBoundary
+                    ? TC.toBeats(node.time) + deltaBeats
+                    : TC.toBeats(node.time),
             });
         }
 
@@ -6154,10 +6278,21 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                      * 这里按几何关系取（`previous`），不看值是否相同 ——
                      * 同值才联动是紫节点模式的事，另一条路径。
                      */
+                    /*
+                     * 拖动的是结束节点时，它在**同一时刻**配对的开始节点是
+                     * `next`（背靠背的下一段 start），不是 `previous`（那是
+                     * 同一段对面的 start，不同时刻）。
+                     */
+                    const endNext =
+                        this.selectedNode instanceof EventEndNode
+                            ? (this.selectedNode as EventEndNode<any>).next
+                            : null;
                     const owner =
                         this.selectedNode instanceof EventStartNode
                             ? this.selectedNode
-                            : (this.selectedNode as EventEndNode<any>).previous;
+                            : endNext instanceof EventStartNode
+                              ? endNext
+                              : null;
 
                     this.dragGroupStart =
                         this.nodesSelection.size > 1 &&
@@ -6229,6 +6364,10 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             case EventCurveEditorState.selectScope:
                 this.startingPoint = coord;
                 this.startingCanvasPoint = canvasCoord;
+                this.scopeAnchor = {
+                    x: coord.x,
+                    y: coord.y + this.lastBeats,
+                };
                 this.state = EventCurveEditorState.selectingScope;
                 break;
         }
@@ -6260,14 +6399,14 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                 }
                 break;
             case EventCurveEditorState.selectingScope:
-                const [sx, ex] = [
-                    this.startingCanvasPoint.x,
-                    canvasCoord.x,
-                ].sort((a, b) => a - b);
-                const [sy, ey] = [
-                    this.startingCanvasPoint.y,
-                    canvasCoord.y,
-                ].sort((a, b) => a - b);
+                const start = this.scopeStartCanvas();
+                const [sx, ex] = [start.x, canvasCoord.x].sort(
+                    (a, b) => a - b,
+                );
+                const [sy, ey] = [start.y, canvasCoord.y].sort(
+                    (a, b) => a - b,
+                );
+                this.scopeAnchor = null;
                 const array = this.selectionManager.selectScope(sy, sx, ey, ex);
                 // console.log("Arr", array);
                 // console.log(sx, sy, ex, ey)
@@ -6301,7 +6440,12 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                         new KPANodeScopeselectedEvent(this.nodesSelection),
                     );
                 }
-                this.state = EventCurveEditorState.selectScope;
+                if (this.transientModeReturn !== null) {
+                    this.state = this.transientModeReturn;
+                    this.transientModeReturn = null;
+                } else {
+                    this.state = EventCurveEditorState.selectScope;
+                }
                 break;
             default:
                 this.state = EventCurveEditorState.select;
@@ -6717,6 +6861,13 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
                 break;
             case EventCurveEditorState.selectScope:
                 this.startingCanvasPoint = canvasCoord;
+                this.scopeAnchor = {
+                    x: canvasCoord.x,
+                    y:
+                        (this.innerHeight * this.timeBasis - canvasCoord.y) /
+                            this.timeRatio +
+                        this.lastBeats,
+                };
                 this.state = EventCurveEditorState.selectingScope;
                 break;
         }
@@ -6742,14 +6893,14 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
                 }
                 break;
             case EventCurveEditorState.selectingScope:
-                const [sx, ex] = [
-                    this.startingCanvasPoint.x,
-                    canvasCoord.x,
-                ].sort((a, b) => a - b);
-                const [sy, ey] = [
-                    this.startingCanvasPoint.y,
-                    canvasCoord.y,
-                ].sort((a, b) => a - b);
+                const start = this.scopeStartCanvas();
+                const [sx, ex] = [start.x, canvasCoord.x].sort(
+                    (a, b) => a - b,
+                );
+                const [sy, ey] = [start.y, canvasCoord.y].sort(
+                    (a, b) => a - b,
+                );
+                this.scopeAnchor = null;
                 const array = this.selectionManager.selectScope(sy, sx, ey, ex);
                 // console.log("Arr", array);
                 // console.log(sx, sy, ex, ey)
@@ -6783,7 +6934,12 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
                         new KPANodeScopeselectedEvent(this.nodesSelection),
                     );
                 }
-                this.state = EventCurveEditorState.selectScope;
+                if (this.transientModeReturn !== null) {
+                    this.state = this.transientModeReturn;
+                    this.transientModeReturn = null;
+                } else {
+                    this.state = EventCurveEditorState.selectScope;
+                }
                 break;
             default:
                 this.state = EventCurveEditorState.select;
@@ -6932,6 +7088,13 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
                 break;
             case EventCurveEditorState.selectScope:
                 this.startingCanvasPoint = canvasCoord;
+                this.scopeAnchor = {
+                    x: canvasCoord.x,
+                    y:
+                        (this.innerHeight * this.timeBasis - canvasCoord.y) /
+                            this.timeRatio +
+                        this.lastBeats,
+                };
                 this.state = EventCurveEditorState.selectingScope;
                 break;
         }
@@ -6957,14 +7120,14 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
                 }
                 break;
             case EventCurveEditorState.selectingScope:
-                const [sx, ex] = [
-                    this.startingCanvasPoint.x,
-                    canvasCoord.x,
-                ].sort((a, b) => a - b);
-                const [sy, ey] = [
-                    this.startingCanvasPoint.y,
-                    canvasCoord.y,
-                ].sort((a, b) => a - b);
+                const start = this.scopeStartCanvas();
+                const [sx, ex] = [start.x, canvasCoord.x].sort(
+                    (a, b) => a - b,
+                );
+                const [sy, ey] = [start.y, canvasCoord.y].sort(
+                    (a, b) => a - b,
+                );
+                this.scopeAnchor = null;
                 const array = this.selectionManager.selectScope(sy, sx, ey, ex);
                 // console.log("Arr", array);
                 // console.log(sx, sy, ex, ey)
@@ -6998,7 +7161,12 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
                         new KPANodeScopeselectedEvent(this.nodesSelection),
                     );
                 }
-                this.state = EventCurveEditorState.selectScope;
+                if (this.transientModeReturn !== null) {
+                    this.state = this.transientModeReturn;
+                    this.transientModeReturn = null;
+                } else {
+                    this.state = EventCurveEditorState.selectScope;
+                }
                 break;
             default:
                 this.state = EventCurveEditorState.select;

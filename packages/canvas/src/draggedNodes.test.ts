@@ -48,4 +48,8 @@ describe("拖动 ghost 的节点集合", () => {
     it("多选拖动 → 整批（伙伴已经在里面也不重复）", () => {
         expect(draggedNodes(a, [a, b, c], b)).toEqual([a, b, c]);
     });
+
+    it("多选拖动拖到集合外的节点（结束节点）→ 也要把它自己带上", () => {
+        expect(draggedNodes(c, [a, b], null)).toEqual([c, a, b]);
+    });
 });

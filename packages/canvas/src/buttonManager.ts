@@ -32,6 +32,8 @@ export interface CanvasButton {
     icon?: IconName;
     /** 选中态（由编辑器每帧给） */
     active?: boolean;
+    /** 激活态样式：默认填充；`outline` 表示仅外框蓝色（单次模式） */
+    activeStyle?: "filled" | "outline";
     disabled?: boolean;
 
     /** 左键按下 */
@@ -194,6 +196,7 @@ export class ButtonManager {
             label: button.label ?? "",
             icon: button.icon,
             active: button.active,
+            activeStyle: button.activeStyle,
             disabled: button.disabled,
             paint: button.paint
         };

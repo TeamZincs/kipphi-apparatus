@@ -284,6 +284,12 @@ export interface ButtonSpec {
     icon?: IconName;
     /** 当前是否处于激活态 */
     active?: boolean;
+    /**
+     * 激活态的样式：
+     *   · `"filled"`（默认）—— 蓝色填充，表示操作完成后仍保持该模式；
+     *   · `"outline"` —— 仅蓝色外框，表示单次模式（完成一次后自动退出）。
+     */
+    activeStyle?: "filled" | "outline";
     disabled?: boolean;
     /** 组内占几格宽（排形按钮里不等宽的情况） */
     span?: number;
@@ -415,7 +421,7 @@ export function drawGroup(
     context.clip();
 
     for (const box of boxes) {
-        if (box.spec.active) {
+        if (box.spec.active && box.spec.activeStyle !== "outline") {
             context.fillStyle = palette.activeBackground;
             context.fillRect(box.x, box.y, box.width, box.height);
         }
@@ -436,9 +442,13 @@ export function drawGroup(
         context.stroke();
     }
 
-    // 外框
+    // 外框：单次模式只给外框上蓝色
     roundRectPath(context, groupX + 0.5, groupY + 0.5, groupWidth - 1, groupHeight - 1, radius);
-    context.strokeStyle = palette.border;
+    const outlined = boxes.some(
+        (box) => box.spec.active && box.spec.activeStyle === "outline"
+    );
+    context.strokeStyle = outlined ? palette.activeBackground : palette.border;
+    context.lineWidth = outlined ? 2 : 1;
     context.stroke();
 
     // 文字
@@ -451,7 +461,7 @@ export function drawGroup(
     for (const box of boxes) {
         const color = box.spec.disabled
             ? palette.disabledForeground
-            : box.spec.active
+            : box.spec.active && box.spec.activeStyle !== "outline"
               ? palette.activeForeground
               : palette.foreground;
 
@@ -489,12 +499,15 @@ export function drawButton(
 
     context.save();
 
+    const outline = box.spec.active && box.spec.activeStyle === "outline";
+
     roundRectPath(context, box.x, box.y, box.width, box.height, radius);
-    context.fillStyle = box.spec.active ? palette.activeBackground : palette.background;
+    context.fillStyle =
+        box.spec.active && !outline ? palette.activeBackground : palette.background;
     context.fill();
 
-    context.strokeStyle = palette.border;
-    context.lineWidth = 1;
+    context.strokeStyle = outline ? palette.activeBackground : palette.border;
+    context.lineWidth = outline ? 2 : 1;
     context.stroke();
 
     const fontSize = options.fontSize ?? Math.round(box.height * 0.44);
@@ -504,7 +517,7 @@ export function drawButton(
     context.textBaseline = "middle";
     const color = box.spec.disabled
         ? palette.disabledForeground
-        : box.spec.active
+        : box.spec.active && !outline
           ? palette.activeForeground
           : palette.foreground;
 
