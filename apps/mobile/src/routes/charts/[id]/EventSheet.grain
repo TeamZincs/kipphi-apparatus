@@ -75,7 +75,10 @@
     import BezierEditor from "@kpa/ui/BezierEditor.grain";
     import EasingBox from "@kpa/ui/EasingBox.grain";
     import Segmented from "@kpa/ui/Segmented.grain";
+    import SuggestionInput from "@kpa/ui/SuggestionInput.grain";
     import Switch from "@kpa/ui/Switch.grain";
+
+    import { BUILTIN_EFFECT_SHADERS } from "kipphi-player";
 
     import { chart, eventSequenceEditors, operationList } from "#/store";
     import { KPASettings } from "#/settings";
@@ -846,6 +849,26 @@
 
     (editor as any)?.addEventListenerForAll?.("nodeselected", onNodeSelected);
 
+    /** 着色器候选：播放器内置 + 谱面里已经用到的自定义着色器 */
+    function shaderSuggestions(input: string): Promise<string[]> {
+        const query = input.trim().toLowerCase();
+        const names = new Set<string>();
+
+        for (const shader of BUILTIN_EFFECT_SHADERS) names.add(shader.name);
+        // `blur` 是播放器把两趟模糊合成一组的组合名
+        names.add("blur");
+
+        try {
+            for (const name of chart?.scanAllShaders?.() ?? []) names.add(name);
+        } catch {
+            // 谱面还没就绪时至少给出内置项
+        }
+
+        return Promise.resolve(
+            [...names].filter((name) => name.toLowerCase().includes(query)),
+        );
+    }
+
     function toggleTimeMode(): void {
         timeSingle = !timeSingle;
 
@@ -1199,10 +1222,27 @@
     </div>
 
     <div class="col">
-        <label class="field">
+        <div class="field">
             <span>{isEffectNode ? "着色器" : "值"}</span>
-            <input type="text" bind:value={value} />
-        </label>
+            {#if isEffectNode}
+                <SuggestionInput
+                    bind:value={
+                        get: () => value,
+                        set: (next: string) => {
+                            value = next;
+                        }
+                    }
+                    getSuggestions={shaderSuggestions}
+                    placeholder="内置着色器或 /路径"
+                    onchange={(next: string) => {
+                        value = next;
+                        commit();
+                    }}
+                />
+            {:else}
+                <input type="text" bind:value={value} />
+            {/if}
+        </div>
     </div>
 </div>
 

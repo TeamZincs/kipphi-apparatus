@@ -245,6 +245,10 @@ async function mountSheet(
         "@kpa/ui/BezierEditor.grain": bezierEditor,
         "@kpa/ui/EasingBox.grain": easingBox,
         "@kpa/ui/Segmented.grain": segmented,
+        "@kpa/ui/SuggestionInput.grain": await build(
+            join(UI_SRC, "SuggestionInput.grain"),
+            `ev-suggestion-input-${tag}`
+        ),
         "@kpa/ui/Switch.grain": await build(
             join(UI_SRC, "Switch.grain"),
             `ev-switch-${tag}`

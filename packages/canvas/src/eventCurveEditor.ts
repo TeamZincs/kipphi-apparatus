@@ -6,7 +6,14 @@ import {
     Images,
     Matrix33,
     rgb,
+    type EffectShader,
 } from "kipphi-player";
+import {
+    builtinShaderUniforms,
+    shaderUniformsOf,
+    type ShaderUniform,
+    type ShaderUniformValue,
+} from "./shaderUniforms";
 import { KPAEvent, SelectState, type LTWH } from "./notesEditor";
 import {
     BezierEasing,
@@ -15,7 +22,9 @@ import {
     ColorEasedEvaluator,
     EasedEvaluator,
     Easing,
+    EffectEndNode,
     EffectNodeSequence,
+    EffectStartNode,
     EventEndNode,
     EventNode,
     EventNodeLike,
@@ -2046,6 +2055,69 @@ export class EventSequenceEditors extends EventTarget {
     returnToGeneralActively() {
         this.changeTypeActively("general");
     }
+
+    /**
+     * 自定义着色器源码解析器。
+     *
+     * 画布自己拿不到谱面包里的 `.glsl`：内置着色器能直接从 kipphi-player
+     * 的表里取，自定义路径只能由页面（播放器注册表 / 谱面包读取）注入。
+     */
+    private shaderResolver:
+        | ((name: string) => EffectShader | null | Promise<EffectShader | null>)
+        | null = null;
+    private shaderUniformCache = new Map<string, ShaderUniform[]>();
+    private shaderUniformPending = new Set<string>();
+
+    setShaderResolver(
+        resolver:
+            | ((name: string) => EffectShader | null | Promise<EffectShader | null>)
+            | null,
+    ) {
+        this.shaderResolver = resolver;
+        this.shaderUniformCache.clear();
+        this.shaderUniformPending.clear();
+        this.draw(this.lastBeats);
+    }
+
+    /**
+     * 取某个着色器声明的 uniform 列表。
+     *
+     * 内置的同步就有；自定义的是异步读文件 —— 首次返回 `null` 并后台解析，
+     * 解析完成后自动重画一次（暂停状态下也能看到「未创建」的提示）。
+     */
+    getShaderUniforms(name: string): ShaderUniform[] | null {
+        if (!name) return [];
+
+        const cached = this.shaderUniformCache.get(name);
+        if (cached) return cached;
+
+        const builtin = builtinShaderUniforms(name);
+        if (builtin) {
+            this.shaderUniformCache.set(name, builtin);
+            return builtin;
+        }
+
+        if (this.shaderUniformPending.has(name)) return null;
+
+        const resolver = this.shaderResolver;
+        if (!resolver) return null;
+
+        this.shaderUniformPending.add(name);
+        void Promise.resolve()
+            .then(() => resolver(name))
+            .then((shader) => {
+                this.shaderUniformCache.set(name, shaderUniformsOf(shader));
+            })
+            .catch(() => {
+                this.shaderUniformCache.set(name, []);
+            })
+            .finally(() => {
+                this.shaderUniformPending.delete(name);
+                this.draw(this.lastBeats);
+            });
+
+        return null;
+    }
     changeLayerActively(layer: LayerID) {
         this.changeTarget({ layerID: layer });
         this.dispatchEvent(new KPALayerChangeEvent(layer));
@@ -3483,12 +3555,24 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             end >= startBeats && start <= endBeats;
 
         // 这条 line 里所有特效段的 uniform：名字 + 段的起止 + 子序列
-        const entries: {
-            name: string;
-            start: number;
-            end: number;
-            sequence: EventNodeSequence<EventValueESType>;
-        }[] = [];
+        type EffectVarEntry =
+            | {
+                  name: string;
+                  start: number;
+                  end: number;
+                  sequence: EventNodeSequence<EventValueESType>;
+                  missing?: false;
+              }
+            | {
+                  name: string;
+                  start: number;
+                  end: number;
+                  sequence: null;
+                  missing: true;
+                  node: EffectStartNode;
+                  defaultValue: ShaderUniformValue;
+              };
+        const entries: EffectVarEntry[] = [];
         for (const node of sequence.effects()) {
             const start = TC.toBeats(node.time);
             const endNode = node.next;
@@ -3499,6 +3583,23 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             if (!inView(start, end)) continue;
             for (const [name, sub] of node.vars) {
                 entries.push({ name, start, end, sequence: sub });
+            }
+
+            // 着色器声明了、但这个特效段还没建序列的 uniform
+            const uniforms = this.parentEditorSet.getShaderUniforms(node.value);
+            if (uniforms) {
+                for (const uniform of uniforms) {
+                    if (node.vars.has(uniform.name)) continue;
+                    entries.push({
+                        name: uniform.name,
+                        start,
+                        end,
+                        sequence: null,
+                        missing: true,
+                        node,
+                        defaultValue: uniform.defaultValue,
+                    });
+                }
             }
         }
         entries.sort((a, b) => a.start - b.start);
@@ -3566,13 +3667,27 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             // 只画当前页的列，页外的跳过（但仍然留在 `placed` 里，翻回来还在）
             if (column < firstColumn || column >= lastColumn) continue;
 
+            const offset = left + slot * (column - firstColumn + 1.5);
+
+            if (entry.missing) {
+                this.drawMissingEffectVar(
+                    beats,
+                    startBeats,
+                    endBeats,
+                    entry,
+                    offset,
+                    width,
+                );
+                continue;
+            }
+
             this.drawSequence(
                 beats,
                 startBeats,
                 endBeats,
                 entry.name,
                 entry.sequence,
-                left + slot * (column - firstColumn + 1.5),
+                offset,
                 {
                     width,
                     /*
@@ -3597,6 +3712,117 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         }
 
         this.drawEffectVarPager(pages);
+    }
+
+    /**
+     * 画一列「着色器有、但还没创建序列」的 uniform：虚线框 + 名字 + 创建按钮。
+     *
+     * 点整列都算点创建按钮，创建出来的常量取着色器 `// %默认值%` 里的值。
+     */
+    private drawMissingEffectVar(
+        beats: number,
+        startBeats: number,
+        endBeats: number,
+        entry: {
+            name: string;
+            start: number;
+            end: number;
+            node: EffectStartNode;
+            defaultValue: ShaderUniformValue;
+        },
+        offset: number,
+        width: number,
+    ) {
+        const { context, innerHeight } = this;
+        const timeRatio = this.timeRatio;
+        const yZero = innerHeight * this.timeBasis;
+        const segStart = Math.max(entry.start, startBeats);
+        const segEnd = Math.min(entry.end, endBeats);
+        const startY = (segStart - beats) * timeRatio - yZero;
+        const endY = (segEnd - beats) * timeRatio - yZero;
+        const top = -endY;
+        const height = Math.max(0, endY - startY);
+
+        context.save();
+        if (segEnd >= segStart && height > 0) {
+            context.strokeStyle = "#F5C26B";
+            context.globalAlpha = 0.55;
+            context.lineWidth = 2;
+            context.setLineDash([6, 4]);
+            context.strokeRect(offset - width / 2, top, width, height);
+        }
+        context.restore();
+
+        // 名字和普通变量列一样放在段末尾；段末尾在窗口外就贴顶
+        const labelInside =
+            entry.end !== Infinity &&
+            entry.end >= startBeats &&
+            entry.end <= endBeats;
+        const labelY = labelInside
+            ? -((entry.end - beats) * timeRatio - yZero)
+            : -innerHeight / 2;
+        context.fillStyle = "#F5C26B";
+        context.textBaseline = "top";
+        const labelDrop = Math.round(scaleFont(20, this.logicalWidth) * 0.9);
+        context.fillText(entry.name, offset, labelY + labelDrop);
+
+        // 可见段中间放「+」按钮，夹在画布上下边之内
+        const buttonSize = Math.min(36, Math.max(22, width - 8));
+        const middleTime = (segStart + segEnd) / 2;
+        const rawY = -(middleTime - beats) * timeRatio + yZero;
+        const buttonY = Math.max(
+            -innerHeight / 2 + buttonSize / 2 + 4,
+            Math.min(innerHeight / 2 - buttonSize / 2 - 4, rawY),
+        );
+
+        drawButton(
+            context,
+            {
+                id: `create-uniform-${entry.name}`,
+                spec: { id: `create-uniform-${entry.name}`, label: "+" },
+                x: offset - buttonSize / 2,
+                y: buttonY - buttonSize / 2,
+                width: buttonSize,
+                height: buttonSize,
+            },
+            OVERVIEW_PALETTE,
+            { radius: 6, fontSize: 16 },
+        );
+
+        this.selectionManager.add({
+            target: () =>
+                this.createEffectVar(
+                    entry.node,
+                    entry.name,
+                    entry.defaultValue,
+                ),
+            left: offset - width / 2,
+            top: -innerHeight / 2,
+            width,
+            height: innerHeight,
+            priority: 0,
+        });
+    }
+
+    /** 给特效段补一个 uniform 序列（常量取着色器默认值） */
+    private createEffectVar(
+        node: EffectStartNode,
+        name: string,
+        defaultValue: ShaderUniformValue,
+    ) {
+        const chart = this.operationList.chart;
+
+        this.operationList.tryDo(
+            () =>
+                new O.EffectVarChangeOperation(
+                    chart,
+                    node,
+                    name,
+                    defaultValue as any,
+                ),
+        );
+
+        this.draw(this.lastBeats);
     }
 
     /**
@@ -4742,7 +4968,20 @@ export abstract class EventSequenceEditor<
         }
         value = value ?? prev.value;
         let node: EventStartNode<VT>, endNode: EventEndNode<VT>;
-        if (this.type === EventType.bpm) {
+        if (this.target instanceof EffectNodeSequence) {
+            /*
+             * 特效序列必须用 `EffectStartNode` / `EffectEndNode`：普通
+             * `EventStartNode` 没有 `vars` / `isEmpty`，插进去之后
+             * `sequence.effects()` 会直接抛错。求值器也由构造器固定成
+             * 常量求值器，不能像普通序列那样再覆盖。
+             */
+            (node as any) = new EffectStartNode(time, String(prev.value ?? ""));
+            (endNode as any) = new EffectEndNode(time);
+            EventNode.connect(endNode, node);
+            this.operationList.do(new O.EventNodePairInsertOperation(node, prev));
+            this.selectedNode = node;
+            return;
+        } else if (this.type === EventType.bpm) {
             (node as any as BPMStartNode) = new BPMStartNode(
                 time,
                 value as number,

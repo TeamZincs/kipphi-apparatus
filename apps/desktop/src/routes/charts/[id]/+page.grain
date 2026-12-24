@@ -948,6 +948,22 @@ async function boot() {
     eventSequenceEditors.wheelReversed = KPASettings.useRpeWheel;
 
     /*
+     * 事件总览要按着色器声明的 uniform 标出「还没创建序列」的项：
+     * 内置着色器由画布自己查表，自定义路径交给播放器注册表 / 谱面包读取。
+     */
+    eventSequenceEditors.setShaderResolver(async (name) => {
+        const registered = player?.gpu?.getShader(name);
+        if (registered) return registered;
+        if (!name.startsWith("/")) return null;
+
+        try {
+            return await fetchShader(chartId, name);
+        } catch {
+            return null;
+        }
+    });
+
+    /*
      * 画布派来的提示（复制粘贴的键位反馈）。
      *
      * 文本已经在 canvas 的 `messages` 表里按当前语言取好了，这里只负责显示 ——

@@ -836,6 +836,24 @@ import Button from "@kpa/ui/Button.grain";
         );
         notesEditor.holdKeyMode = KPASettings.holdKeyMode;
         eventEditors = new EventSequenceEditors(eventsCanvas, fitEditorCanvas(eventsCanvas), ops, 0.5);
+        /*
+         * 事件总览要按着色器声明的 uniform 标出「还没创建序列」的项：
+         * 内置着色器由画布自己查表，自定义路径交给播放器注册表 / 谱面包读取。
+         */
+        eventEditors.setShaderResolver(async (name) => {
+            const registered = player?.gpu?.getShader(name);
+            if (registered) return registered;
+            if (!name.startsWith("/") || !chartId) return null;
+
+            try {
+                return await fetchShader(
+                    chartId,
+                    name.startsWith("/") ? name.slice(1) : name,
+                );
+            } catch {
+                return null;
+            }
+        });
         // 功能页的曲线填充要读默认配置 / 当前线，并写 ghost 预览
         setNotesEditor(notesEditor);
     // 面板要「跳到某个模板缓动的画布」，得能拿到这个实例
