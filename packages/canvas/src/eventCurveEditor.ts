@@ -3091,6 +3091,9 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
     /** 右侧一屏放几个 line 按钮 */
     static readonly EFFECT_LINE_SLOTS = 5;
 
+    /** 「+」按钮比普通行距再多空一点，避免贴住 / 被上面的线号按钮盖住 */
+    static readonly EFFECT_ADD_GAP = 12;
+
     /**
      * 变量列一屏放几列。
      *
@@ -3142,9 +3145,15 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
         for (let i = 0; i < GeneralEventSequencesEditor.EFFECT_LINE_SLOTS; i++) {
             this.effectLineButtons.push(button(right, -0.475 * this.innerHeight + 45 * i));
         }
+        const effectLineCount = Math.min(
+            GeneralEventSequencesEditor.EFFECT_LINE_SLOTS,
+            this.operationList.chart.effects.length,
+        );
         this.effectAddButton = button(
             right,
-            -0.475 * this.innerHeight + 45 * GeneralEventSequencesEditor.EFFECT_LINE_SLOTS,
+            -0.475 * this.innerHeight +
+                45 * effectLineCount +
+                GeneralEventSequencesEditor.EFFECT_ADD_GAP,
         );
 
         /*
@@ -3433,13 +3442,27 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
             );
         }
         if (this.effectAddButton) {
+            const addX = 0.475 * innerWidth - 40;
+            const addY =
+                -0.475 * innerHeight +
+                45 * size +
+                GeneralEventSequencesEditor.EFFECT_ADD_GAP;
+
+            /*
+             * 「+」的位置跟着实际显示的 line 按钮数量走，命中路径必须一起更新
+             * —— 以前路径固定在第五行，少于 5 条时按钮画在上面却点不到。
+             */
+            const addPath = new Path2D();
+            addPath.roundRect(addX, addY, 40, 40, 5);
+            this.effectAddButton = addPath;
+
             drawButton(
                 context,
                 {
                     id: "add",
                     spec: { id: "add", label: "+" },
-                    x: 0.475 * innerWidth - 40,
-                    y: -0.475 * innerHeight + 45 * size,
+                    x: addX,
+                    y: addY,
                     width: 40,
                     height: 40,
                 },
@@ -4208,16 +4231,29 @@ export class GeneralEventSequencesEditor extends EventSequenceEditorBase {
      */
     private hitsOverlayButton(canvasCoord: Coordinate): boolean {
         const context = this.context;
-        const paths: (Path2D | null)[] = [
-            ...this.layerButtons,
-            ...this.effectLineButtons,
-            ...this.effectVarPageButtons,
-            this.effectAddButton,
-            // 视频按钮只存在于 vdo 层，其他层不能拿上次的路径误拦截点击
-            ...(this.layer === "vdo"
-                ? [...this.videoButtons, this.videoAddButton, this.videoInfoButton]
-                : []),
-        ];
+        const paths: (Path2D | null)[] = [...this.layerButtons];
+
+        if (this.layer === "eff") {
+            const { size } = this.effectLineWindow();
+
+            paths.push(
+                // 只算这一屏真正画出来的 line 按钮；隐藏的那些不能挡点击
+                ...this.effectLineButtons.slice(0, size),
+                this.effectAddButton,
+                ...this.effectVarPageButtons,
+            );
+        }
+
+        // 视频按钮只存在于 vdo 层，其他层不能拿上次的路径误拦截点击
+        if (this.layer === "vdo") {
+            const { size } = this.videoWindow();
+
+            paths.push(
+                ...this.videoButtons.slice(0, size),
+                this.videoAddButton,
+                this.videoInfoButton,
+            );
+        }
 
         context.save();
         context.resetTransform();
