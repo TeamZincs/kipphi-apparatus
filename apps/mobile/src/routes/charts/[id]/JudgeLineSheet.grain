@@ -445,13 +445,23 @@
     .field select {
         flex: 0 1 auto;
         min-width: 0;
-        padding: 6px 8px;
+        padding: 8px 10px;
         border: 1px solid var(--input-border, var(--border));
         border-radius: 8px;
         background: var(--input-bg);
         color: var(--text);
         font: inherit;
-        font-size: 13px;
+        line-height: 1.5;
+    }
+
+    /* 共享 `SuggestionInput` 的字号和圆角对齐侧栏里的普通输入框 */
+    .field :global(.suggestion-input) {
+        font-size: inherit;
+        border-radius: 8px;
+    }
+
+    .field :global(.suggestion) {
+        font-size: inherit;
     }
 
     .presets {

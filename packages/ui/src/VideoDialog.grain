@@ -204,6 +204,11 @@
         font: inherit;
     }
 
+    /* 原生 select 的内容高度比 input 矮一截，补上行高让两者等高 */
+    select {
+        line-height: 1.5;
+    }
+
     .video-error {
         margin: 0;
         color: #ff6b6b;

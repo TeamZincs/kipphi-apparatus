@@ -588,7 +588,7 @@
         color: var(--text-dim);
     }
 
-    /* 宏：和上面的属性列一样宽，中间一条分隔线 */
+    /* 宏：和上面的属性列一样宽 */
     .macro {
         flex: 0 0 auto;
         display: flex;
@@ -596,7 +596,6 @@
         gap: 8px;
         width: 100%;
         padding-top: 8px;
-        border-top: 1px solid var(--border);
     }
 
     /* 关联宏：只读的小标签，排不下就换行 */
@@ -631,6 +630,11 @@
         /* 自实现的数字框：不要浏览器那对上下箭头 */
         appearance: none;
         -webkit-appearance: none;
+    }
+
+    /* 原生 select 的内容高度比 input 矮一截，补上行高让两者等高 */
+    .field select {
+        line-height: 1.5;
     }
 
     /* 非 hold 没有结束时间：禁用态要一眼看出来，别让人以为输入坏了 */

@@ -291,13 +291,13 @@
 
     .field select,
     .code {
-        padding: 6px 8px;
+        padding: 8px 10px;
         border: 1px solid var(--border);
         border-radius: 8px;
         background: var(--input-bg);
         color: var(--text);
         font: inherit;
-        font-size: 13px;
+        line-height: 1.5;
     }
 
     .code {

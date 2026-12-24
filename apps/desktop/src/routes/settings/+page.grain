@@ -469,13 +469,13 @@ h2 {
 
 select.field {
     min-width: 150px;
-    padding: 6px 10px;
+    padding: 8px 10px;
     border: 1px solid var(--input-border, var(--border));
     border-radius: 8px;
     background: var(--input-bg);
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    line-height: 1.5;
 }
 
 select.field:focus {

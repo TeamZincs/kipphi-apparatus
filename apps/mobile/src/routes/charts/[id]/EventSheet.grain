@@ -1540,7 +1540,6 @@
         gap: 8px;
         width: 100%;
         padding-top: 8px;
-        border-top: 1px solid var(--border);
     }
 
     /* 特效段属性（targetRange / global）：和求值器一样通栏 */
@@ -1551,7 +1550,6 @@
         gap: 8px;
         width: 100%;
         padding-top: 8px;
-        border-top: 1px solid var(--border);
     }
 
     /* 宏：和求值器一样通栏，两个下拉框各占一行 */
@@ -1562,7 +1560,6 @@
         gap: 8px;
         width: 100%;
         padding-top: 8px;
-        border-top: 1px solid var(--border);
     }
 
     /* 关联宏：只读的小标签，排不下就换行 */
@@ -1660,6 +1657,25 @@
         font: inherit;
         appearance: none;
         -webkit-appearance: none;
+    }
+
+    /* 原生 select 的内容高度比 input 矮一截，补上行高让两者等高 */
+    .field select,
+    .field .pick {
+        line-height: 1.5;
+    }
+
+    /*
+     * 共享的 `SuggestionInput` 默认字号吃 `--font-size-medium`，
+     * 在侧栏里会比旁边的时间框大一圈，拉回和 `.field input` 一致。
+     */
+    .field :global(.suggestion-input) {
+        font-size: inherit;
+        border-radius: 8px;
+    }
+
+    .field :global(.suggestion) {
+        font-size: inherit;
     }
 
     .field code {

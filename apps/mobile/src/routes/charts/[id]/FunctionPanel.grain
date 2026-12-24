@@ -549,13 +549,19 @@
     select,
     input[type="text"] {
         min-width: 0;
-        padding: 3px 5px;
+        box-sizing: border-box;
+        padding: 8px 10px;
         border: 1px solid var(--input-border, var(--border-strong, #4a4a4a));
-        border-radius: 4px;
+        border-radius: 8px;
         background: var(--input-bg);
         color: var(--text, #ddd);
         font: inherit;
-        font-size: 12px;
+        font-size: inherit;
+    }
+
+    /* 原生 select 的内容高度比 input 矮一截，补上行高让两者等高 */
+    select {
+        line-height: 1.5;
     }
 
     .hint,

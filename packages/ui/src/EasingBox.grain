@@ -173,6 +173,11 @@
         -webkit-appearance: none;
     }
 
+    /* 原生 select 的内容高度比 input 矮一截，补上行高让两者等高 */
+    .pick {
+        line-height: 1.5;
+    }
+
     .row :global(.segmented) {
         flex: 1 1 0;
         min-width: 0;
