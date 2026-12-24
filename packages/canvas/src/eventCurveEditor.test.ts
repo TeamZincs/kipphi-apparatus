@@ -16,6 +16,7 @@ type AnyNode = { value: number; next: unknown; previous: unknown };
 
 let EventStartNode: any;
 let EventEndNode: any;
+let backToBackPartner: (node: AnyNode) => AnyNode | null;
 let sameValuePartner: (node: AnyNode) => AnyNode | null;
 let chooseGridStep: (
     baseSpan: number,
@@ -43,8 +44,13 @@ beforeAll(async () => {
     };
 
     ({ EventStartNode, EventEndNode } = await import("kipphi"));
-    ({ sameValuePartner, chooseGridStep, pickValueGridSpan, roundValue } =
-        await import("./eventCurveEditor"));
+    ({
+        backToBackPartner,
+        sameValuePartner,
+        chooseGridStep,
+        pickValueGridSpan,
+        roundValue,
+    } = await import("./eventCurveEditor"));
 });
 
 /** 用原型造节点，`instanceof` 判断能过；只需要 value / next / previous */
@@ -83,6 +89,28 @@ function chain(segments: [number, number][]): AnyNode[] {
 
     return starts;
 }
+
+describe("backToBackPartner", () => {
+    it("交界处的 end 和 start 互为伙伴，不看值是否相同", () => {
+        const [start1, start2] = chain([
+            [1, 1],
+            [2, 2]
+        ]);
+        const end1 = start1.next as AnyNode;
+
+        expect(backToBackPartner(end1)).toBe(start2);
+        expect(backToBackPartner(start2)).toBe(end1);
+    });
+
+    it("序列第一个 start 没有伙伴", () => {
+        const [start1] = chain([
+            [5, 5],
+            [5, 5]
+        ]);
+
+        expect(backToBackPartner(start1)).toBeNull();
+    });
+});
 
 describe("sameValuePartner", () => {
     it("交界处同值的 end 和 start 互为伙伴", () => {

@@ -5441,18 +5441,15 @@ export abstract class EventSequenceEditor<
 const isReturn = (e: { target: any }) => e && e.target === "return";
 
 /**
- * 与 `node` **背靠背**的那个节点。
+ * 与 `node` **背靠背**的那个节点（不看值）。
  *
  * 链是 `start₁ → end₁ → start₂ → end₂ …`：
  *   · 一段内部 `startₖ → endₖ` 之间隔着一整段时间，是"面对面"，**不绑**；
  *   · **交界处**的 `endₖ` 和 `startₖ₊₁` 同一时刻贴身站着，才是"背靠背"。
  *
- * 两者值相同就是一对同值绑定 —— 一起变紫、一起拖。
- * 序列第一个 `start` 左边没有 `end`，配不上对，所以它永远不紫。
- *
- * 单独抽出来是为了能直接测（编辑器实例要 canvas / operationList，太重）。
+ * 序列第一个 `start` 左边没有 `end`，配不上对，所以它永远没有伙伴。
  */
-export function sameValuePartner(
+export function backToBackPartner(
     node: EventStartNode<number> | EventEndNode<number>,
 ): EventStartNode<number> | EventEndNode<number> | null {
     // 起点看左边、终点看右边：交界处的那一个
@@ -5464,9 +5461,26 @@ export function sameValuePartner(
     if (partner.type === NodeType.HEAD || partner.type === NodeType.TAIL) {
         return null;
     }
-    if ((partner as EventStartNode<number>).value !== node.value) return null;
 
     return partner as EventStartNode<number> | EventEndNode<number>;
+}
+
+/**
+ * 与 `node` **同值的背靠背**伙伴。
+ *
+ * 两者值相同就是一对同值绑定 —— 一起变紫、合并模式拖动时值一起变。
+ *
+ * 单独抽出来是为了能直接测（编辑器实例要 canvas / operationList，太重）。
+ */
+export function sameValuePartner(
+    node: EventStartNode<number> | EventEndNode<number>,
+): EventStartNode<number> | EventEndNode<number> | null {
+    const partner = backToBackPartner(node);
+
+    if (!partner) return null;
+    if ((partner as EventStartNode<number>).value !== node.value) return null;
+
+    return partner;
 }
 
 export class NumericEventCurveEditor extends EventSequenceEditor<number> {
@@ -5940,8 +5954,9 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
     /**
      * 把当前指针位置换算成 ghost（预览位置），不碰真实数据。
      *
-     * 多选时每个节点 = **自己的起点** + 同一个偏移；开了紫节点绑定时，
-     * 再带上同值的背靠背伙伴 —— 但伙伴只跟值，时刻不动。
+     * 多选时每个节点 = **自己的起点** + 同一个偏移；背靠背的交界伙伴
+     * 时刻也跟着走（KPA 序列稠密，改时刻的操作本来就一次移这一对）。
+     * 开了合并（紫节点）模式且两边同值时，伙伴的值也一起变。
      */
     private updateDragGhost(): void {
         const selected = this.selectedNode as EventStartNode<any> | null;
@@ -5984,32 +5999,34 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         }
 
         /*
-         * 紫节点（合并）模式：只带动**同值的背靠背伙伴**，不是整条同值链。
+         * 背靠背的交界伙伴：**时刻永远跟着被拖节点走**。
          *
-         * 伙伴是同刻交界处那一个（`sameValuePartner`），而且**只跟值、不动时刻**
-         * —— 提交时 `EventNodesBatchTimeChangeOperation` 只会挪被拖节点所在
-         * 的那一对（`getEndStart`），伙伴拿到的只有 `value`。
+         * KPA 序列是稠密的，交界处的 `endₖ` 与 `startₖ₊₁` 共享同一时刻；
+         * 提交时 `EventNodesBatchTimeChangeOperation` 按 `getEndStart` 取这一对
+         * 一起平移 —— 无论开没开合并模式，伙伴的时刻都会变。预览必须如实
+         * 画出来，否则松手时伙伴会突然跳到新时刻。
          *
-         * 看开关本身（`sameValueLinked`）而不是缓存标记：触摸拖动不会残留。
+         * 只有合并（紫节点）模式且两边同值时，伙伴的**值**才跟着变
+         * （`sameValuePartner`）。伙伴不单独产生改时刻的操作：一个操作本来
+         * 就改这一对的两个节点，没有只改一个的原语；提交时只有真正被拖的
+         * 那批带 `targetBeats`。
          */
-        if (this.sameValueLinked) {
-            for (const node of [...ghost.keys()]) {
-                const partner = sameValuePartner(node as any);
+        for (const node of [...ghost.keys()]) {
+            const partner = backToBackPartner(node as any);
 
-                if (!partner || ghost.has(partner)) continue;
-                // 拖集合外的节点时不要连带已多选的节点
-                if (
-                    !this.dragGroupStart &&
-                    this.nodesSelection.has(partner as any)
-                ) {
-                    continue;
-                }
+            if (!partner || ghost.has(partner as any)) continue;
 
-                ghost.set(partner as EventStartNode<any>, {
-                    value: ghost.get(node)!.value,
-                    beats: TC.toBeats((partner as any).time),
-                });
-            }
+            const target = ghost.get(node)!;
+            const linked =
+                this.sameValueLinked &&
+                sameValuePartner(node as any) === partner;
+
+            ghost.set(partner as EventStartNode<any>, {
+                value: linked
+                    ? target.value
+                    : ((partner as any).value as number),
+                beats: target.beats,
+            });
         }
 
         /*
@@ -6097,19 +6114,32 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         /*
          * 只有「真正被拖的那批」才动时刻。
          *
-         * 背靠背的伙伴是被 `updateDragGhost` 顺手塞进来的 —— 它的值要跟，
-         * 但时刻不能单独再移一次（那会把交界处拆开）。
+         * 背靠背的伙伴是被 `updateDragGhost` 顺手塞进来的 —— 它的时刻本来就会
+         * 跟着被拖节点的那一对一起被 `getEndStart` 移走，不能再单独发一条改
+         * 时刻的操作（一个操作本来就改两个节点，没有只改一个的原语）。
+         * 它只在合并模式下同值时跟着改值。
          */
         const movable =
             group && group.size > 1
                 ? new Set(group.keys())
                 : new Set(primary ? [primary] : []);
 
-        const entries = [...ghost].sort((a, b) => b[1].beats - a[1].beats);
+        const entries = [...ghost]
+            .filter(([node, target]) => {
+                const nodeValue = (node as any).value;
+                const valueChanged = target.value !== nodeValue;
+                const timeChanged =
+                    movable.has(node as EventStartNode<any>) &&
+                    Math.abs(target.beats - TC.toBeats((node as any).time)) >=
+                        1e-9;
+
+                return valueChanged || timeChanged;
+            })
+            .sort((a, b) => b[1].beats - a[1].beats);
         const items: O.MultiNodeDragEntry[] = entries.map(([node, target]) => ({
             node: node as EventStartNode<any>,
             value: target.value,
-            // 只有真正被拖的那批才动时刻；背靠背的伙伴只改值。
+            // 只有真正被拖的那批才动时刻；背靠背的伙伴只跟值。
             ...(movable.has(node as EventStartNode<any>)
                 ? { targetBeats: target.beats }
                 : {}),
