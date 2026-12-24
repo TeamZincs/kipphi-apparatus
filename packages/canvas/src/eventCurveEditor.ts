@@ -2806,6 +2806,21 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         context.fillStyle = this.backgroundColor;
         context.fillRect(0, 0, this.canvas.width, this.canvas.height);
         context.restore();
+
+        /*
+         * 每次绘制都显式设字体：`canvas.width` 变化（窗口尺寸 / DPR 变化）会把
+         * 2D context 的状态重置回默认 10px sans-serif，只靠构造函数设一次的话
+         * resize 后主视图时间标签会缩得看不清。
+         */
+        const labelFontSize = Math.max(
+            9,
+            Math.round(scaleFont(30, this.logicalWidth)),
+        );
+        const labelFont = "Phigros, sans-serif";
+
+        context.font = `${labelFontSize}px ${labelFont}`;
+        context.textAlign = "left";
+
         // const beatCents = beats * 100
         // const middleValue = Math.round(-this.basis / this.valueRatio)
         // const basis = -medianOf(valueRange) / lengthOf(valueRange) * this.innerHeight;
@@ -2857,20 +2872,6 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         const origin = primaryIsGlobal ? -offset : 0;
         const firstLine =
             Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
-
-        /*
-         * 字号和网格标签原来的保持一致：`scaleFont(30)`，600 宽画布下约 9px。
-         *
-         * 之前写的是 `scaleFont(13)` —— 缩到 4px，小到看不清（`drawCoordination`
-         * 本身不设 font，一直沿用构造时那套 30 号）。
-         */
-        const labelFontSize = Math.max(
-            9,
-            Math.round(scaleFont(30, this.logicalWidth)),
-        );
-
-        // 时间轴一直是 Phigros；`drawBeatLabel` 的默认 system-ui 是音符画布那边的
-        const labelFont = "Phigros, sans-serif";
 
         /*
          * 主标签和带分数标签共用 `middle` 基线，但整块要**压在线的上方**
@@ -4710,6 +4711,17 @@ export abstract class EventSequenceEditor<
         context.fillStyle = this.backgroundColor;
         context.fillRect(0, 0, this.canvas.width, this.canvas.height);
         context.restore();
+
+        // 同上：canvas.width 变化会重置 context 状态，字体必须每次绘制都设
+        const labelFontSize = Math.max(
+            9,
+            Math.round(scaleFont(30, this.logicalWidth)),
+        );
+        const labelFont = "Phigros, sans-serif";
+
+        context.font = `${labelFontSize}px ${labelFont}`;
+        context.textAlign = "left";
+
         // const beatCents = beats * 100
         // const middleValue = Math.round(-this.basis / this.valueRatio)
         // const basis = -medianOf(valueRange) / lengthOf(valueRange) * this.innerHeight;
@@ -4762,20 +4774,6 @@ export abstract class EventSequenceEditor<
         const origin = primaryIsGlobal ? -offset : 0;
         const firstLine =
             Math.ceil((startBeats - origin) / timeGridSpan) * timeGridSpan + origin;
-
-        /*
-         * 字号和网格标签原来的保持一致：`scaleFont(30)`，600 宽画布下约 9px。
-         *
-         * 之前写的是 `scaleFont(13)` —— 缩到 4px，小到看不清（`drawCoordination`
-         * 本身不设 font，一直沿用构造时那套 30 号）。
-         */
-        const labelFontSize = Math.max(
-            9,
-            Math.round(scaleFont(30, this.logicalWidth)),
-        );
-
-        // 时间轴一直是 Phigros；`drawBeatLabel` 的默认 system-ui 是音符画布那边的
-        const labelFont = "Phigros, sans-serif";
 
         /*
          * 主标签和带分数标签共用 `middle` 基线，但整块要**压在线的上方**
