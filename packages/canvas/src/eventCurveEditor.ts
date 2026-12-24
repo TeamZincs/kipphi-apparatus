@@ -2027,6 +2027,10 @@ export class EventSequenceEditors extends EventTarget {
             this.video,
             this.videoAlpha,
             this.videoDim,
+            // eff 层的临时编辑器也要派发 nodeselected / 接收键位与重置偏移，
+            // 否则桌面端点特效节点收不到选中事件，侧栏打不开。
+            this.effectShader,
+            this.effectVar,
         ];
     }
 
@@ -5321,7 +5325,11 @@ export abstract class EventSequenceEditor<
             const lastStart = previousEndNode.next!;
             const startXY = this.calculatePos(beats, lastStart, index, total);
             const [startX, startY] = startXY;
-            const topY = startY - NODE_HEIGHT;
+            // 末段起点被选中时也要放大，和其它节点保持一致
+            const lastSelected = this.selectedNode === lastStart;
+            const lastWidth = lastSelected ? NODE_WIDTH * 1.5 : NODE_WIDTH;
+            const lastHeight = lastSelected ? NODE_HEIGHT * 1.5 : NODE_HEIGHT;
+            const topY = startY - lastHeight;
             const selected = this.nodesSelection.has(lastStart);
             // 末段起点同样只看左边的交界处（第一个 start 天然没有伙伴）
             const linked =
@@ -5337,10 +5345,10 @@ export abstract class EventSequenceEditor<
             }
             this.paintNode(
                 context,
-                startX - NODE_WIDTH / 2,
-                startY - NODE_HEIGHT,
-                NODE_WIDTH,
-                NODE_HEIGHT,
+                startX - lastWidth / 2,
+                startY - lastHeight,
+                lastWidth,
+                lastHeight,
                 linked ? NODE_LINKED_COLOR : NODE_START_COLOR,
                 // 末段 start 没有面对面伙伴，尖端默认朝上（时间增大方向）
                 -Math.PI / 2,
@@ -5348,10 +5356,10 @@ export abstract class EventSequenceEditor<
             );
             selectionManager.add({
                 target: lastStart,
-                left: startX - NODE_WIDTH / 2,
+                left: startX - lastWidth / 2,
                 top: topY,
-                width: NODE_WIDTH,
-                height: NODE_HEIGHT,
+                width: lastWidth,
+                height: lastHeight,
                 priority: 1,
             });
         }
@@ -6437,6 +6445,11 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             case EventCurveEditorState.selecting:
                 if (!this.wasEditing) {
                     this.state = EventCurveEditorState.select;
+                } else if (this.transientModeReturn !== null) {
+                    // 文本 / 颜色编辑器在按下时直接落子（没有预览 ghost），
+                    // 单次放置完成后也要在这里回到原模式，不能停在放置态。
+                    this.state = this.transientModeReturn;
+                    this.transientModeReturn = null;
                 } else {
                     this.state = EventCurveEditorState.edit;
                 }
@@ -6931,6 +6944,11 @@ export class TextEventSequenceEditor extends EventSequenceEditor<string> {
             case EventCurveEditorState.selecting:
                 if (!this.wasEditing) {
                     this.state = EventCurveEditorState.select;
+                } else if (this.transientModeReturn !== null) {
+                    // 文本 / 颜色编辑器在按下时直接落子（没有预览 ghost），
+                    // 单次放置完成后也要在这里回到原模式，不能停在放置态。
+                    this.state = this.transientModeReturn;
+                    this.transientModeReturn = null;
                 } else {
                     this.state = EventCurveEditorState.edit;
                 }
@@ -7158,6 +7176,11 @@ export class ColorEventSequenceEditor extends EventSequenceEditor<RGB> {
             case EventCurveEditorState.selecting:
                 if (!this.wasEditing) {
                     this.state = EventCurveEditorState.select;
+                } else if (this.transientModeReturn !== null) {
+                    // 文本 / 颜色编辑器在按下时直接落子（没有预览 ghost），
+                    // 单次放置完成后也要在这里回到原模式，不能停在放置态。
+                    this.state = this.transientModeReturn;
+                    this.transientModeReturn = null;
                 } else {
                     this.state = EventCurveEditorState.edit;
                 }
