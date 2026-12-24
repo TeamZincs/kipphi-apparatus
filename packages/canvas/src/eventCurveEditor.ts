@@ -259,6 +259,37 @@ const NODE_START_COLOR = "#4c8dff";
 const NODE_END_COLOR = "#f2545b";
 const NODE_LINKED_COLOR = "#a855f7";
 
+/**
+ * 圆角多边形路径：在每个顶点用 `arcTo` 切圆角。
+ *
+ * `points` 按顺序给出多边形顶点；从第一条边的中点起笔，依次在顶点处倒角。
+ */
+function roundedPolygonPath(
+    context: CanvasRenderingContext2D,
+    points: ReadonlyArray<{ x: number; y: number }>,
+    radius: number,
+): void {
+    const count = points.length;
+
+    if (count < 3) return;
+
+    const r = Math.max(0, radius);
+    const first = points[0]!;
+    const second = points[1]!;
+
+    context.beginPath();
+    context.moveTo((first.x + second.x) / 2, (first.y + second.y) / 2);
+
+    for (let index = 1; index <= count; index += 1) {
+        const current = points[index % count]!;
+        const next = points[(index + 1) % count]!;
+
+        context.arcTo(current.x, current.y, next.x, next.y, r);
+    }
+
+    context.closePath();
+}
+
 export class EventSequenceEditors extends EventTarget {
     selectState: SelectState;
     timeDivisor: number = 4;
@@ -3007,7 +3038,6 @@ import {
     DEFAULT_PALETTE,
     drawButton,
     drawIconWithCount,
-    roundRectPath,
     scaleFont,
     type ButtonPalette,
     type IconName,
@@ -4520,9 +4550,8 @@ export abstract class EventSequenceEditor<
         const matrix = (this as unknown as Record<string, never>)["matrix"];
 
         /*
-         * 一对节点用**圆角矩形**画（和正式节点同一套 `paintNode`），
-         * 不用 `Images.START_NODE` / `END_NODE` 那对箭头贴图 —— 预览和落地
-         * 长得不一样，看着像换了个东西。
+         * 一对节点（start 在上、end 在下）：尖端相向 —— start 朝下、end 朝上，
+         * 和落地后同一段两端相向的样子一致。
          */
         const paintPair = (value: number, nodeBeats: number): void => {
             const pos = new Coordinate(value, nodeBeats - beats).mul(matrix);
@@ -4534,6 +4563,7 @@ export abstract class EventSequenceEditor<
                 width,
                 height,
                 NODE_START_COLOR,
+                Math.PI / 2,
             );
             this.paintNode(
                 context,
@@ -4542,7 +4572,50 @@ export abstract class EventSequenceEditor<
                 width,
                 height,
                 NODE_END_COLOR,
+                -Math.PI / 2,
             );
+        };
+
+        /*
+         * 拖动 ghost 的朝向：从自己指向面对面伙伴（同段的另一端）。
+         *
+         * 伙伴也在 ghost 里（多选一起拖）就用它的 ghost 位置，否则用真实位置。
+         * `paintOne` 里 start 画在点上方、end 画在点下方，中心也按同样偏移算。
+         */
+        const draggedAngle = (
+            node: any,
+            value: number,
+            nodeBeats: number,
+            isEnd: boolean,
+        ): number => {
+            const fallback = isEnd ? -Math.PI / 2 : Math.PI / 2;
+            const partner = faceToFacePartner(node);
+
+            if (!partner) return isEnd ? Math.PI / 2 : -Math.PI / 2;
+
+            const partnerGhost = this.dragGhost?.get(partner as any);
+            const partnerValue = partnerGhost
+                ? partnerGhost.value
+                : (partner.value as number);
+            const partnerBeats = partnerGhost
+                ? partnerGhost.beats
+                : TC.toBeats(partner.time);
+            const own = new Coordinate(value, nodeBeats - beats).mul(matrix);
+            const other = new Coordinate(
+                partnerValue,
+                partnerBeats - beats,
+            ).mul(matrix);
+            const ownY = isEnd ? own.y + height / 2 : own.y - height / 2;
+            const otherY =
+                partner instanceof EventEndNode
+                    ? other.y + height / 2
+                    : other.y - height / 2;
+            const dx = other.x - own.x;
+            const dy = otherY - ownY;
+
+            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return fallback;
+
+            return Math.atan2(dy, dx);
         };
 
         /*
@@ -4552,11 +4625,14 @@ export abstract class EventSequenceEditor<
          * "一段的两个端点"成对画出来（那样看起来像带着背靠背的伙伴）。
          */
         const paintOne = (
+            node: any,
             value: number,
             nodeBeats: number,
             isEnd: boolean,
         ): void => {
             const pos = new Coordinate(value, nodeBeats - beats).mul(matrix);
+            const linked =
+                this.sameValueLinked && this.isSameValueLinked(node);
 
             this.paintNode(
                 context,
@@ -4564,7 +4640,12 @@ export abstract class EventSequenceEditor<
                 isEnd ? pos.y : pos.y - height,
                 width,
                 height,
-                isEnd ? NODE_END_COLOR : NODE_START_COLOR,
+                linked
+                    ? NODE_LINKED_COLOR
+                    : isEnd
+                      ? NODE_END_COLOR
+                      : NODE_START_COLOR,
+                draggedAngle(node, value, nodeBeats, isEnd),
             );
         };
 
@@ -4579,6 +4660,7 @@ export abstract class EventSequenceEditor<
         }));
         const dragged = this.dragGhost
             ? [...this.dragGhost].map(([node, ghost]) => ({
+                  node,
                   value: ghost.value,
                   beats: ghost.beats,
                   // 拖动时 end 节点也会进 ghost（拖的就是它），按实际类型画
@@ -4592,7 +4674,7 @@ export abstract class EventSequenceEditor<
 
             for (const ghost of pasted) paintPair(ghost.value, ghost.beats);
             for (const ghost of dragged) {
-                paintOne(ghost.value, ghost.beats, ghost.isEnd);
+                paintOne(ghost.node, ghost.value, ghost.beats, ghost.isEnd);
             }
 
             context.restore();
@@ -4607,7 +4689,7 @@ export abstract class EventSequenceEditor<
         context.save();
         context.globalAlpha = 0.6;
 
-        // 放置预览也用圆角矩形，和落地后长得一样
+        // 放置预览和落地后长得一样：start 在上朝下、end 在下朝上
         this.paintNode(
             context,
             x - width / 2,
@@ -4615,6 +4697,7 @@ export abstract class EventSequenceEditor<
             width,
             height,
             NODE_START_COLOR,
+            Math.PI / 2,
         );
         this.paintNode(
             context,
@@ -4623,6 +4706,7 @@ export abstract class EventSequenceEditor<
             width,
             height,
             NODE_END_COLOR,
+            -Math.PI / 2,
         );
 
         context.restore();
@@ -5025,10 +5109,14 @@ export abstract class EventSequenceEditor<
         });
     }
     /**
-     * 画一个节点方块。
+     * 画一个节点。
      *
-     * 用 canvas 直接画（圆角矩形），不再用贴图 —— 贴图没法按状态换色，
-     * 而"同值联动"需要把整组节点染紫。
+     * 普通节点是**圆角等边三角形**，尖端沿 `angle` 朝向它的面对面伙伴；
+     * 合并（紫节点）模式下的紫节点是**圆角菱形**。用 canvas 直接画而不是
+     * 贴图 —— 贴图没法按状态换色、换方向。
+     *
+     * `(x, y, width, height)` 是节点的轴对齐外框，三角形/菱形都居中画在里面，
+     * 命中区也继续用这个外框。
      */
     protected paintNode(
         context: CanvasRenderingContext2D,
@@ -5037,17 +5125,54 @@ export abstract class EventSequenceEditor<
         width: number,
         height: number,
         color: string,
+        angle: number = -Math.PI / 2,
     ): void {
+        const size = Math.min(width, height);
+        const centerX = x + width / 2;
+        const centerY = y + height / 2;
+
         context.save();
-        roundRectPath(
-            context,
-            x,
-            y,
-            width,
-            height,
-            Math.min(width, height) * 0.28,
-        );
         context.fillStyle = color;
+
+        if (color === NODE_LINKED_COLOR) {
+            // 合并模式：圆角菱形
+            const half = size / 2;
+
+            roundedPolygonPath(
+                context,
+                [
+                    { x: centerX, y: centerY - half },
+                    { x: centerX + half, y: centerY },
+                    { x: centerX, y: centerY + half },
+                    { x: centerX - half, y: centerY },
+                ],
+                size * 0.18,
+            );
+        } else {
+            /*
+             * 圆角等边三角形，尖端指向 `angle`。
+             *
+             * 边长取外框边长（最大宽度刚好等于 size）；外接圆半径
+             * `size / √3`。三角形的重心 / 外心在 1/3 处，直接以中心画会
+             * 上下不对称，所以沿尖端方向回退 R/4，让外框与节点框居中对齐。
+             */
+            const radius = size / Math.sqrt(3);
+            const tipX = Math.cos(angle);
+            const tipY = Math.sin(angle);
+            const cx = centerX - (tipX * radius) / 4;
+            const cy = centerY - (tipY * radius) / 4;
+            const points = [0, 1, 2].map((index) => {
+                const theta = angle + (index * Math.PI * 2) / 3;
+
+                return {
+                    x: cx + Math.cos(theta) * radius,
+                    y: cy + Math.sin(theta) * radius,
+                };
+            });
+
+            roundedPolygonPath(context, points, size * 0.14);
+        }
+
         context.fill();
         context.restore();
     }
@@ -5145,7 +5270,19 @@ export abstract class EventSequenceEditor<
                 context.restore();
             }
 
-            // 节点用 canvas 直接画（不再用贴图）：开始蓝、结束红、成对的紫
+            // 节点用 canvas 直接画：开始蓝、结束红、成对的紫
+            // 三角形尖端朝向面对面伙伴（同一段的另一个端点）
+            const startCenterY = topY - sheight / 2;
+            const endCenterY = topEndY + eheight / 2;
+            const startAngle = Math.atan2(
+                endCenterY - startCenterY,
+                endX - startX,
+            );
+            const endAngle = Math.atan2(
+                startCenterY - endCenterY,
+                startX - endX,
+            );
+
             this.paintNode(
                 context,
                 leftX,
@@ -5153,6 +5290,7 @@ export abstract class EventSequenceEditor<
                 swidth,
                 sheight,
                 linkedStart ? NODE_LINKED_COLOR : NODE_START_COLOR,
+                startAngle,
             );
             this.paintNode(
                 context,
@@ -5161,6 +5299,7 @@ export abstract class EventSequenceEditor<
                 ewidth,
                 eheight,
                 linkedEnd ? NODE_LINKED_COLOR : NODE_END_COLOR,
+                endAngle,
             );
             // console.log(this.type, EventType.speed)
             if (this.type === EventType.speed) {
@@ -5199,6 +5338,8 @@ export abstract class EventSequenceEditor<
                 NODE_WIDTH,
                 NODE_HEIGHT,
                 linked ? NODE_LINKED_COLOR : NODE_START_COLOR,
+                // 末段 start 没有面对面伙伴，尖端默认朝上（时间增大方向）
+                -Math.PI / 2,
             );
             selectionManager.add({
                 target: lastStart,
@@ -5466,6 +5607,28 @@ export function backToBackPartner(
 }
 
 /**
+ * 与 `node` **面对面**的那个节点：同一段事件的两个端点。
+ *
+ * 链是 `startₖ → endₖ → startₖ₊₁ → endₖ₊₁ …`，段内隔着整段时间的
+ * `startₖ` 与 `endₖ` 互为面对面伙伴（和交界处背靠背的 `endₖ / startₖ₊₁` 相对）。
+ *
+ * 节点的三角形尖端朝它。序列最后一个 start 后面没有 end，返回 null。
+ */
+export function faceToFacePartner(
+    node: EventStartNode<any> | EventEndNode<any>,
+): EventStartNode<any> | EventEndNode<any> | null {
+    if (node instanceof EventStartNode) {
+        const next = node.next;
+
+        return next instanceof EventEndNode ? next : null;
+    }
+
+    const previous = node.previous;
+
+    return previous instanceof EventStartNode ? previous : null;
+}
+
+/**
  * 与 `node` **同值的背靠背**伙伴。
  *
  * 两者值相同就是一对同值绑定 —— 一起变紫、合并模式拖动时值一起变。
@@ -5635,6 +5798,42 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             );
         }
 
+        /*
+         * 小窗里的三角形朝向：从节点指向面对面伙伴。
+         *
+         * 和主视图一样，start/end 的尖端相向；伙伴在拖动 ghost 里时
+         * 用它的 ghost 位置，否则用真实位置。
+         */
+        const smallAngle = (
+            node: any,
+            value: number,
+            nodeBeats: number,
+            isEnd: boolean,
+            useGhost: boolean,
+        ): number => {
+            const partner = faceToFacePartner(node);
+
+            if (!partner) return isEnd ? Math.PI / 2 : -Math.PI / 2;
+
+            const partnerGhost = useGhost
+                ? this.dragGhost?.get(partner as any)
+                : undefined;
+            const partnerValue = partnerGhost
+                ? partnerGhost.value
+                : (partner.value as number);
+            const partnerBeats = partnerGhost
+                ? partnerGhost.beats
+                : TC.toBeats(partner.time);
+            const dx = (partnerValue - value) * unitX;
+            const dy = -(partnerBeats - nodeBeats) * unitT;
+
+            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) {
+                return isEnd ? -Math.PI / 2 : Math.PI / 2;
+            }
+
+            return Math.atan2(dy, dx);
+        };
+
         // ---------- 附近的节点 ----------
         /*
          * 这里**不**看"周边节点用过的值"（`adjust()` 里的那套并集），
@@ -5656,6 +5855,9 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                 if (Math.abs(node.value - anchor.x) <= halfValue) {
                     const x = (node.value - anchor.x) * unitX;
                     const y = -(beats - anchor.y) * unitT;
+                    const isEnd = node instanceof EventEndNode;
+                    const linked =
+                        this.sameValueLinked && this.isSameValueLinked(node);
 
                     // 和主视图同一个 `paintNode`：同形状、同尺寸、同配色
                     this.paintNode(
@@ -5664,9 +5866,12 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                         y - this.nodeHeight / 2,
                         this.nodeWidth,
                         this.nodeHeight,
-                        node instanceof EventStartNode
-                            ? NODE_START_COLOR
-                            : NODE_END_COLOR,
+                        linked
+                            ? NODE_LINKED_COLOR
+                            : isEnd
+                              ? NODE_END_COLOR
+                              : NODE_START_COLOR,
+                        smallAngle(node, node.value, beats, isEnd, false),
                     );
                 }
 
@@ -5689,6 +5894,9 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
 
                 const x = (ghost.value - anchor.x) * unitX;
                 const y = -(ghost.beats - anchor.y) * unitT;
+                const isEnd = node instanceof EventEndNode;
+                const linked =
+                    this.sameValueLinked && this.isSameValueLinked(node as any);
 
                 this.paintNode(
                     context,
@@ -5696,9 +5904,18 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                     y - this.nodeHeight / 2,
                     this.nodeWidth,
                     this.nodeHeight,
-                    node instanceof EventEndNode
-                        ? NODE_END_COLOR
-                        : NODE_START_COLOR,
+                    linked
+                        ? NODE_LINKED_COLOR
+                        : isEnd
+                          ? NODE_END_COLOR
+                          : NODE_START_COLOR,
+                    smallAngle(
+                        node,
+                        ghost.value,
+                        ghost.beats,
+                        isEnd,
+                        true,
+                    ),
                 );
             }
 
