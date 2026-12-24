@@ -4550,8 +4550,8 @@ export abstract class EventSequenceEditor<
         const matrix = (this as unknown as Record<string, never>)["matrix"];
 
         /*
-         * 一对节点（start 在上、end 在下）：尖端相向 —— start 朝下、end 朝上，
-         * 和落地后同一段两端相向的样子一致。
+         * 一对节点（start 在上、end 在下）：三角形只看时间维度朝向 ——
+         * start 的面对面伙伴在更晚的时刻，尖端朝上；end 的伙伴更早，尖端朝下。
          */
         const paintPair = (value: number, nodeBeats: number): void => {
             const pos = new Coordinate(value, nodeBeats - beats).mul(matrix);
@@ -4563,7 +4563,7 @@ export abstract class EventSequenceEditor<
                 width,
                 height,
                 NODE_START_COLOR,
-                Math.PI / 2,
+                -Math.PI / 2,
             );
             this.paintNode(
                 context,
@@ -4572,50 +4572,8 @@ export abstract class EventSequenceEditor<
                 width,
                 height,
                 NODE_END_COLOR,
-                -Math.PI / 2,
+                Math.PI / 2,
             );
-        };
-
-        /*
-         * 拖动 ghost 的朝向：从自己指向面对面伙伴（同段的另一端）。
-         *
-         * 伙伴也在 ghost 里（多选一起拖）就用它的 ghost 位置，否则用真实位置。
-         * `paintOne` 里 start 画在点上方、end 画在点下方，中心也按同样偏移算。
-         */
-        const draggedAngle = (
-            node: any,
-            value: number,
-            nodeBeats: number,
-            isEnd: boolean,
-        ): number => {
-            const fallback = isEnd ? -Math.PI / 2 : Math.PI / 2;
-            const partner = faceToFacePartner(node);
-
-            if (!partner) return isEnd ? Math.PI / 2 : -Math.PI / 2;
-
-            const partnerGhost = this.dragGhost?.get(partner as any);
-            const partnerValue = partnerGhost
-                ? partnerGhost.value
-                : (partner.value as number);
-            const partnerBeats = partnerGhost
-                ? partnerGhost.beats
-                : TC.toBeats(partner.time);
-            const own = new Coordinate(value, nodeBeats - beats).mul(matrix);
-            const other = new Coordinate(
-                partnerValue,
-                partnerBeats - beats,
-            ).mul(matrix);
-            const ownY = isEnd ? own.y + height / 2 : own.y - height / 2;
-            const otherY =
-                partner instanceof EventEndNode
-                    ? other.y + height / 2
-                    : other.y - height / 2;
-            const dx = other.x - own.x;
-            const dy = otherY - ownY;
-
-            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return fallback;
-
-            return Math.atan2(dy, dx);
         };
 
         /*
@@ -4645,7 +4603,7 @@ export abstract class EventSequenceEditor<
                     : isEnd
                       ? NODE_END_COLOR
                       : NODE_START_COLOR,
-                draggedAngle(node, value, nodeBeats, isEnd),
+                isEnd ? Math.PI / 2 : -Math.PI / 2,
             );
         };
 
@@ -4689,7 +4647,7 @@ export abstract class EventSequenceEditor<
         context.save();
         context.globalAlpha = 0.6;
 
-        // 放置预览和落地后长得一样：start 在上朝下、end 在下朝上
+        // 放置预览和落地后长得一样：start 在上朝上、end 在下朝下
         this.paintNode(
             context,
             x - width / 2,
@@ -4697,7 +4655,7 @@ export abstract class EventSequenceEditor<
             width,
             height,
             NODE_START_COLOR,
-            Math.PI / 2,
+            -Math.PI / 2,
         );
         this.paintNode(
             context,
@@ -4706,7 +4664,7 @@ export abstract class EventSequenceEditor<
             width,
             height,
             NODE_END_COLOR,
-            -Math.PI / 2,
+            Math.PI / 2,
         );
 
         context.restore();
@@ -5111,9 +5069,10 @@ export abstract class EventSequenceEditor<
     /**
      * 画一个节点。
      *
-     * 普通节点是**圆角等边三角形**，尖端沿 `angle` 朝向它的面对面伙伴；
-     * 合并（紫节点）模式下的紫节点是**圆角菱形**。用 canvas 直接画而不是
-     * 贴图 —— 贴图没法按状态换色、换方向。
+     * 普通节点是**圆角等边三角形**，朝向只看时间维度（只有两种朝向）：
+     * start 的面对面伙伴在更晚时刻，尖端朝上（`-π/2`）；end 的伙伴更早，
+     * 尖端朝下（`+π/2`）。合并（紫节点）模式下的紫节点是**圆角菱形**。
+     * 用 canvas 直接画而不是贴图 —— 贴图没法按状态换色、换方向。
      *
      * `(x, y, width, height)` 是节点的轴对齐外框，三角形/菱形都居中画在里面，
      * 命中区也继续用这个外框。
@@ -5271,18 +5230,7 @@ export abstract class EventSequenceEditor<
             }
 
             // 节点用 canvas 直接画：开始蓝、结束红、成对的紫
-            // 三角形尖端朝向面对面伙伴（同一段的另一个端点）
-            const startCenterY = topY - sheight / 2;
-            const endCenterY = topEndY + eheight / 2;
-            const startAngle = Math.atan2(
-                endCenterY - startCenterY,
-                endX - startX,
-            );
-            const endAngle = Math.atan2(
-                startCenterY - endCenterY,
-                startX - endX,
-            );
-
+            // 三角形只看时间维度朝向：start 朝上（伙伴在更晚的时刻）、end 朝下
             this.paintNode(
                 context,
                 leftX,
@@ -5290,7 +5238,7 @@ export abstract class EventSequenceEditor<
                 swidth,
                 sheight,
                 linkedStart ? NODE_LINKED_COLOR : NODE_START_COLOR,
-                startAngle,
+                -Math.PI / 2,
             );
             this.paintNode(
                 context,
@@ -5299,7 +5247,7 @@ export abstract class EventSequenceEditor<
                 ewidth,
                 eheight,
                 linkedEnd ? NODE_LINKED_COLOR : NODE_END_COLOR,
-                endAngle,
+                Math.PI / 2,
             );
             // console.log(this.type, EventType.speed)
             if (this.type === EventType.speed) {
@@ -5607,28 +5555,6 @@ export function backToBackPartner(
 }
 
 /**
- * 与 `node` **面对面**的那个节点：同一段事件的两个端点。
- *
- * 链是 `startₖ → endₖ → startₖ₊₁ → endₖ₊₁ …`，段内隔着整段时间的
- * `startₖ` 与 `endₖ` 互为面对面伙伴（和交界处背靠背的 `endₖ / startₖ₊₁` 相对）。
- *
- * 节点的三角形尖端朝它。序列最后一个 start 后面没有 end，返回 null。
- */
-export function faceToFacePartner(
-    node: EventStartNode<any> | EventEndNode<any>,
-): EventStartNode<any> | EventEndNode<any> | null {
-    if (node instanceof EventStartNode) {
-        const next = node.next;
-
-        return next instanceof EventEndNode ? next : null;
-    }
-
-    const previous = node.previous;
-
-    return previous instanceof EventStartNode ? previous : null;
-}
-
-/**
  * 与 `node` **同值的背靠背**伙伴。
  *
  * 两者值相同就是一对同值绑定 —— 一起变紫、合并模式拖动时值一起变。
@@ -5798,42 +5724,6 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
             );
         }
 
-        /*
-         * 小窗里的三角形朝向：从节点指向面对面伙伴。
-         *
-         * 和主视图一样，start/end 的尖端相向；伙伴在拖动 ghost 里时
-         * 用它的 ghost 位置，否则用真实位置。
-         */
-        const smallAngle = (
-            node: any,
-            value: number,
-            nodeBeats: number,
-            isEnd: boolean,
-            useGhost: boolean,
-        ): number => {
-            const partner = faceToFacePartner(node);
-
-            if (!partner) return isEnd ? Math.PI / 2 : -Math.PI / 2;
-
-            const partnerGhost = useGhost
-                ? this.dragGhost?.get(partner as any)
-                : undefined;
-            const partnerValue = partnerGhost
-                ? partnerGhost.value
-                : (partner.value as number);
-            const partnerBeats = partnerGhost
-                ? partnerGhost.beats
-                : TC.toBeats(partner.time);
-            const dx = (partnerValue - value) * unitX;
-            const dy = -(partnerBeats - nodeBeats) * unitT;
-
-            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) {
-                return isEnd ? -Math.PI / 2 : Math.PI / 2;
-            }
-
-            return Math.atan2(dy, dx);
-        };
-
         // ---------- 附近的节点 ----------
         /*
          * 这里**不**看"周边节点用过的值"（`adjust()` 里的那套并集），
@@ -5871,7 +5761,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                             : isEnd
                               ? NODE_END_COLOR
                               : NODE_START_COLOR,
-                        smallAngle(node, node.value, beats, isEnd, false),
+                        isEnd ? Math.PI / 2 : -Math.PI / 2,
                     );
                 }
 
@@ -5909,13 +5799,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                         : isEnd
                           ? NODE_END_COLOR
                           : NODE_START_COLOR,
-                    smallAngle(
-                        node,
-                        ghost.value,
-                        ghost.beats,
-                        isEnd,
-                        true,
-                    ),
+                    isEnd ? Math.PI / 2 : -Math.PI / 2,
                 );
             }
 
