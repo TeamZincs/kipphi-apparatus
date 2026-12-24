@@ -4564,6 +4564,7 @@ export abstract class EventSequenceEditor<
                 height,
                 NODE_START_COLOR,
                 -Math.PI / 2,
+                pos.y,
             );
             this.paintNode(
                 context,
@@ -4573,6 +4574,7 @@ export abstract class EventSequenceEditor<
                 height,
                 NODE_END_COLOR,
                 Math.PI / 2,
+                pos.y,
             );
         };
 
@@ -4604,6 +4606,7 @@ export abstract class EventSequenceEditor<
                       ? NODE_END_COLOR
                       : NODE_START_COLOR,
                 isEnd ? Math.PI / 2 : -Math.PI / 2,
+                pos.y,
             );
         };
 
@@ -4656,6 +4659,7 @@ export abstract class EventSequenceEditor<
             height,
             NODE_START_COLOR,
             -Math.PI / 2,
+            y,
         );
         this.paintNode(
             context,
@@ -4665,6 +4669,7 @@ export abstract class EventSequenceEditor<
             height,
             NODE_END_COLOR,
             Math.PI / 2,
+            y,
         );
 
         context.restore();
@@ -5071,11 +5076,15 @@ export abstract class EventSequenceEditor<
      *
      * 普通节点是**圆角等边三角形**，朝向只看时间维度（只有两种朝向）：
      * start 的面对面伙伴在更晚时刻，尖端朝上（`-π/2`）；end 的伙伴更早，
-     * 尖端朝下（`+π/2`）。合并（紫节点）模式下的紫节点是**圆角菱形**。
-     * 用 canvas 直接画而不是贴图 —— 贴图没法按状态换色、换方向。
+     * 尖端朝下（`+π/2`）。
+     *
+     * 合并（紫节点）模式下的紫节点是**圆角菱形**：背靠背的同值一对节点
+     * （交界处的 end + start）合成一个 60° 的菱形，以交界时刻为水平对角线
+     * 的中心。两个节点各自都会画同一个菱形，重叠后就是一个完整菱形。
      *
      * `(x, y, width, height)` 是节点的轴对齐外框，三角形/菱形都居中画在里面，
-     * 命中区也继续用这个外框。
+     * 命中区也继续用这个外框；`anchorY` 是该节点所在时刻的 canvas y
+     * （菱形以它为水平对角线），缺省用外框中心。
      */
     protected paintNode(
         context: CanvasRenderingContext2D,
@@ -5085,6 +5094,7 @@ export abstract class EventSequenceEditor<
         height: number,
         color: string,
         angle: number = -Math.PI / 2,
+        anchorY?: number,
     ): void {
         const size = Math.min(width, height);
         const centerX = x + width / 2;
@@ -5094,18 +5104,26 @@ export abstract class EventSequenceEditor<
         context.fillStyle = color;
 
         if (color === NODE_LINKED_COLOR) {
-            // 合并模式：圆角菱形
-            const half = size / 2;
+            /*
+             * 合并模式：圆角菱形。
+             *
+             * 短对角线（水平）= 边长 = size，长对角线（竖直）= √3 × size，
+             * 所以顶 / 底角为 60°、左右角为 120°。竖直方向以 `anchorY`
+             * （交界时刻）为中心，两个背靠背节点画出来的菱形完全重合。
+             */
+            const halfWidth = size / 2;
+            const halfHeight = halfWidth * Math.sqrt(3);
+            const rhombusY = anchorY ?? centerY;
 
             roundedPolygonPath(
                 context,
                 [
-                    { x: centerX, y: centerY - half },
-                    { x: centerX + half, y: centerY },
-                    { x: centerX, y: centerY + half },
-                    { x: centerX - half, y: centerY },
+                    { x: centerX, y: rhombusY - halfHeight },
+                    { x: centerX + halfWidth, y: rhombusY },
+                    { x: centerX, y: rhombusY + halfHeight },
+                    { x: centerX - halfWidth, y: rhombusY },
                 ],
-                size * 0.18,
+                size * 0.14,
             );
         } else {
             /*
@@ -5239,6 +5257,7 @@ export abstract class EventSequenceEditor<
                 sheight,
                 linkedStart ? NODE_LINKED_COLOR : NODE_START_COLOR,
                 -Math.PI / 2,
+                startY,
             );
             this.paintNode(
                 context,
@@ -5248,6 +5267,7 @@ export abstract class EventSequenceEditor<
                 eheight,
                 linkedEnd ? NODE_LINKED_COLOR : NODE_END_COLOR,
                 Math.PI / 2,
+                endY,
             );
             // console.log(this.type, EventType.speed)
             if (this.type === EventType.speed) {
@@ -5288,6 +5308,7 @@ export abstract class EventSequenceEditor<
                 linked ? NODE_LINKED_COLOR : NODE_START_COLOR,
                 // 末段 start 没有面对面伙伴，尖端默认朝上（时间增大方向）
                 -Math.PI / 2,
+                startY,
             );
             selectionManager.add({
                 target: lastStart,
@@ -5762,6 +5783,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                               ? NODE_END_COLOR
                               : NODE_START_COLOR,
                         isEnd ? Math.PI / 2 : -Math.PI / 2,
+                        y,
                     );
                 }
 
@@ -5800,6 +5822,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                           ? NODE_END_COLOR
                           : NODE_START_COLOR,
                     isEnd ? Math.PI / 2 : -Math.PI / 2,
+                    y,
                 );
             }
 
