@@ -619,6 +619,7 @@
                 exclusive: false,
             };
             targetRangeOn = true;
+            globalOn = false;
             minZ = String(current.minZIndex);
             maxZ = String(current.maxZIndex);
             exclusive = current.exclusive === true;
@@ -882,6 +883,63 @@
             return;
         }
 
+        if (isEffectNode && node instanceof EffectStartNode) {
+            const shader = value.trim();
+
+            if (!shader) {
+                error = "着色器名不能为空";
+
+                return;
+            }
+
+            const startTime = toTime(beats);
+            const endTime = (node.next as any)?.time;
+            const timeChanged = Math.abs(beats - TC.toBeats(node.time)) > 1e-6;
+            const valueChanged = shader !== node.value;
+
+            if (!timeChanged && !valueChanged) return;
+
+            if (timeChanged && endTime && !TC.gt(endTime, startTime)) {
+                error = "开始时间必须早于结束时间";
+
+                return;
+            }
+
+            error = null;
+
+            const effectOps: any[] = [];
+
+            if (timeChanged) {
+                effectOps.push(
+                    new Op.EffectTimeChangeOperation(
+                        chart,
+                        node,
+                        startTime,
+                        endTime
+                    )
+                );
+            }
+
+            if (valueChanged) {
+                effectOps.push(
+                    new Op.EffectPropChangeOperation(
+                        chart,
+                        node,
+                        "shader",
+                        shader
+                    )
+                );
+            }
+
+            ops.tryDo(() =>
+                effectOps.length === 1
+                    ? effectOps[0]
+                    : new Op.ComplexOperation(...effectOps)
+            );
+
+            return;
+        }
+
         const numeric = typeof node.value === "number";
         const next = numeric ? num(value) : value;
 
@@ -1071,6 +1129,29 @@
     function remove(): void {
         if (!operationList) return;
 
+        if (isEffectNode && node instanceof EffectStartNode) {
+            try {
+                const op = new Op.EffectRemoveOperation(chart, node);
+
+                if (op.ineffective) {
+                    error = "这个节点不能单独删除";
+
+                    return;
+                }
+
+                operationList.do(op);
+            } catch {
+                error = "这个节点不能单独删除";
+
+                return;
+            }
+
+            editor?.draw();
+            onclose();
+
+            return;
+        }
+
         try {
             operationList.do(new Op.EventNodePairRemoveOperation(node));
         } catch {
@@ -1086,7 +1167,7 @@
 </script>
 
 <div class="head">
-    <span class="kind">事件节点</span>
+    <span class="kind">{isEffectNode ? "特效节点" : "事件节点"}</span>
 
     <Switch
         bind:checked={
@@ -1119,7 +1200,7 @@
 
     <div class="col">
         <label class="field">
-            <span>值</span>
+            <span>{isEffectNode ? "着色器" : "值"}</span>
             <input type="text" bind:value={value} />
         </label>
     </div>
@@ -1130,6 +1211,13 @@
     里面依次是：求值器种类 → 表达式源码 / 缓动种类 → 贝塞尔控制点。
 -->
 <div class="eval" bind:this={evalRoot} onchange={commit} onblur={commit}>
+    {#if isEffectNode}
+        <!-- 特效节点只有常量求值器：值即着色器名，段内恒定 -->
+        <div class="field">
+            <span>求值器</span>
+            <code>常量求值器</code>
+        </div>
+    {:else}
     <div class="field">
         <span>求值器</span>
         <Segmented
@@ -1242,6 +1330,7 @@
                         <p class="hint">这个节点的缓动类型还没识别</p>
         {/if}
     {/if}
+    {/if}
 </div>
 
 {#if isEffectNode}
@@ -1304,7 +1393,7 @@
     宏：值和时间的宏都从 `chart.macroLib` 里选，选「无」就是解绑。
     谱面一个宏都没有时不占地方。
 -->
-{#if valueMacros.length > 0 || timeMacros.length > 0 || linkedMacros.length > 0}
+{#if !isEffectNode && (valueMacros.length > 0 || timeMacros.length > 0 || linkedMacros.length > 0)}
     <div class="macro">
         {#if valueMacros.length > 0}
             <label class="field">
@@ -1362,7 +1451,9 @@
 {/if}
 
 <div class="actions">
-    <button class="btn" onclick={() => onmacro?.(null)}>宏</button>
+    {#if !isEffectNode}
+        <button class="btn" onclick={() => onmacro?.(null)}>宏</button>
+    {/if}
     <button class="btn danger" onclick={remove}>删除</button>
 </div>
 
@@ -1529,6 +1620,15 @@
         font: inherit;
         appearance: none;
         -webkit-appearance: none;
+    }
+
+    .field code {
+        padding: 8px 10px;
+        border: 1px solid var(--input-border, var(--border));
+        border-radius: 8px;
+        background: var(--input-bg);
+        color: var(--text);
+        font-size: 13px;
     }
 
     .triple {
