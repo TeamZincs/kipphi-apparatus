@@ -5471,118 +5471,6 @@ export function sameValuePartner(
     return partner as EventStartNode<number> | EventEndNode<number>;
 }
 
-/**
- * 这次拖动 ghost 里应该有哪些节点。
- *
- * 三条规则，按优先级：
- *   1. **多选拖动**（`group` 非空）—— 整批一起走；
- *   2. 单节点 + 开了紫节点绑定（`partner` 非空）—— 被拖的那个 + 交界处的伙伴；
- *   3. 其余 —— **只画被拖的那个**。
- *
- * 抽成纯函数是为了能直接测：编辑器实例要 canvas / operationList，太重。
- */
-export function draggedNodes<Node>(
-    selected: Node,
-    group: Iterable<Node> | null,
-    partner: Node | Node[] | null,
-): Node[] {
-    if (group) {
-        const out = [...group];
-
-        // 拖的是集合里的结束节点时它本身不在 group（group 只装开始节点），
-        // 预览也得把它带上，否则看起来只有被多选的节点在动
-        if (!out.includes(selected)) out.unshift(selected);
-
-        return out;
-    }
-
-    const partners =
-        partner === null || partner === undefined
-            ? []
-            : Array.isArray(partner)
-              ? partner
-              : [partner];
-    const out: Node[] = [selected];
-
-    for (const item of partners) {
-        if (item !== selected && !out.includes(item)) out.push(item);
-    }
-
-    return out;
-}
-
-/**
- * 从 `node` 出发，沿**连续同值的背靠背交界**收集整串节点（含自己）。
- *
- * 链是 `start₁ → end₁ → start₂ → end₂ …`，交界是 `endₖ ↔ startₖ₊₁`。
- * 只在交界两侧同值时才连着走 —— 断开的交界就是链的尽头。
- *
- * 用途：紫节点模式开着时，拖任意一个节点都要带上整串（"拖全体背靠背节点对"），
- * 而不是只带交界那一个。只带一个的话，拖动过程中链上其余交界会裂开。
- */
-export function sameValueChain(
-    node: EventStartNode<number> | EventEndNode<number>,
-): Array<EventStartNode<number> | EventEndNode<number>> {
-    const out = new Set<EventStartNode<number> | EventEndNode<number>>();
-
-    out.add(node);
-
-    /**
-     * 交界两侧是不是同值的一对。
-     *
-     * 两个 `instanceof` 顺带把 `HEAD` / `TAIL` 哨兵挡掉了 —— 它们不是
-     * `EventStartNode` / `EventEndNode` 的实例。
-     */
-    const linked = (end: any, start: any): boolean => {
-        if (!(end instanceof EventEndNode)) return false;
-        if (!(start instanceof EventStartNode)) return false;
-
-        return end.value === start.value;
-    };
-
-    // `node` 参与的那个交界：start 看左边，end 看右边
-    const originEnd: any =
-        node instanceof EventStartNode ? node.previous : node;
-    const originStart: any =
-        node instanceof EventStartNode ? node : node.next;
-
-    // 向右走到链尾
-    let end = originEnd;
-    let start = originStart;
-
-    while (linked(end, start)) {
-        out.add(end);
-        out.add(start);
-
-        const nextEnd = start?.next;
-        const nextStart = nextEnd?.next;
-
-        if (!nextEnd || !nextStart) break;
-
-        end = nextEnd;
-        start = nextStart;
-    }
-
-    // 向左走到链头
-    end = originEnd;
-    start = originStart;
-
-    while (linked(end, start)) {
-        out.add(end);
-        out.add(start);
-
-        const prevStart = end?.previous;
-        const prevEnd = prevStart?.previous;
-
-        if (!prevStart || !prevEnd) break;
-
-        end = prevEnd;
-        start = prevStart;
-    }
-
-    return [...out];
-}
-
 export class NumericEventCurveEditor extends EventSequenceEditor<number> {
     override readonly valueType = EventValueType.numeric;
 
@@ -6054,8 +5942,8 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
     /**
      * 把当前指针位置换算成 ghost（预览位置），不碰真实数据。
      *
-     * 多选时每个节点 = **自己的起点** + 同一个偏移；背靠背的伙伴也一起进
-     * ghost，否则拖动过程中交界处会裂开。
+     * 多选时每个节点 = **自己的起点** + 同一个偏移；开了紫节点绑定时，
+     * 再带上同值的背靠背伙伴 —— 但伙伴只跟值，时刻不动。
      */
     private updateDragGhost(): void {
         const selected = this.selectedNode as EventStartNode<any> | null;
@@ -6081,53 +5969,49 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
         >();
         const entries = this.dragGroupStart ?? new Map([[selected, base]]);
 
-        /*
-         * 这次拖动要动哪些节点。
-         *
-         * 紫节点模式开着 → **整串**背靠背的同值节点一起走（拖蓝拖红都一样），
-         * 不只是交界那一个：只带一个的话，链上其余交界会在拖动过程中裂开。
-         *
-         * 看开关本身（`sameValueLinked`）而不是 `linkedDrag` —— 后者是按下时
-         * 算好缓存的，触摸拖动会残留上一轮的值。
-         */
-        const partner = this.sameValueLinked
-            ? sameValueChain(selected as any).filter(
-                  (node) => !this.nodesSelection.has(node as any),
-              )
-            : null;
-
-        for (const node of draggedNodes(
-            selected as EventStartNode<any>,
-            this.dragGroupStart ? this.dragGroupStart.keys() : null,
-            partner as any,
-        )) {
-            const start = entries.get(node);
-
-            if (start) {
-                ghost.set(node, {
-                    value: start.value + deltaValue,
-                    beats: start.beats + deltaBeats,
-                });
-
-                continue;
-            }
-
-            /*
-             * 同值链上的伙伴：值跟着被拖那个走。
-             *
-             * 只有**同一时刻的背靠背伙伴**时刻也跟着走 —— 提交时
-             * `EventNodesBatchTimeChangeOperation` 会把被拖节点所在的那一对
-             * （`getEndStart`）一起挪走；链上其它时刻的节点只改值，时刻不动。
-             */
-            const sameBoundary =
-                Math.abs(TC.toBeats(node.time) - TC.toBeats(selected.time)) < 1e-9;
-
+        for (const [node, start] of entries) {
             ghost.set(node, {
-                value: base.value + deltaValue,
-                beats: sameBoundary
-                    ? TC.toBeats(node.time) + deltaBeats
-                    : TC.toBeats(node.time),
+                value: start.value + deltaValue,
+                beats: start.beats + deltaBeats,
             });
+        }
+
+        // 拖的是集合里的结束节点时它本身不在 group（group 只装开始节点），
+        // 预览也得把它带上，否则看起来只有被多选的节点在动
+        if (!ghost.has(selected)) {
+            ghost.set(selected, {
+                value: base.value + deltaValue,
+                beats: base.beats + deltaBeats,
+            });
+        }
+
+        /*
+         * 紫节点（合并）模式：只带动**同值的背靠背伙伴**，不是整条同值链。
+         *
+         * 伙伴是同刻交界处那一个（`sameValuePartner`），而且**只跟值、不动时刻**
+         * —— 提交时 `EventNodesBatchTimeChangeOperation` 只会挪被拖节点所在
+         * 的那一对（`getEndStart`），伙伴拿到的只有 `value`。
+         *
+         * 看开关本身（`sameValueLinked`）而不是缓存标记：触摸拖动不会残留。
+         */
+        if (this.sameValueLinked) {
+            for (const node of [...ghost.keys()]) {
+                const partner = sameValuePartner(node as any);
+
+                if (!partner || ghost.has(partner)) continue;
+                // 拖集合外的节点时不要连带已多选的节点
+                if (
+                    !this.dragGroupStart &&
+                    this.nodesSelection.has(partner as any)
+                ) {
+                    continue;
+                }
+
+                ghost.set(partner as EventStartNode<any>, {
+                    value: ghost.get(node)!.value,
+                    beats: TC.toBeats((partner as any).time),
+                });
+            }
         }
 
         /*
@@ -6273,12 +6157,6 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                      * `nodesSelection` 只装开始节点，所以拖**结束节点**时不能
                      * 直接 `has` —— 要看它配对的开始节点在不在集合里。
                      *
-                     * 命中之后，每个开始节点左边的**背靠背结束节点**（交界处
-                     * 那个）也要进组：只拖 start 的话交界处会裂开。
-                     * 这里按几何关系取（`previous`），不看值是否相同 ——
-                     * 同值才联动是紫节点模式的事，另一条路径。
-                     */
-                    /*
                      * 拖动的是结束节点时，它在**同一时刻**配对的开始节点是
                      * `next`（背靠背的下一段 start），不是 `previous`（那是
                      * 同一段对面的 start，不同时刻）。
@@ -6299,43 +6177,20 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                         owner instanceof EventStartNode &&
                         this.nodesSelection.has(owner as any)
                             ? (new Map(
-                                  [...this.nodesSelection].flatMap((node) => {
-                                      const entries: Array<
-                                          [any, { value: number; beats: number }]
-                                      > = [
-                                          [
-                                              node,
-                                              {
-                                                  value: (node as any).value as number,
-                                                  beats: TC.toBeats((node as any).time),
-                                              },
-                                          ],
-                                      ];
-                                      /*
-                                       * 交界处那个 end **只在紫节点模式下**才带。
-                                       *
-                                       * 无条件带的话，普通多选拖动也会牵连上一段的
-                                       * 结束节点 —— 看起来就是"没开绑定也连成一片"。
-                                       */
-                                      const partner = this.sameValueLinked
-                                          ? (node as any).previous
-                                          : null;
-
-                                      if (partner && partner.type !== NodeType.HEAD) {
-                                          entries.push([
-                                              partner,
-                                              {
-                                                  value: partner.value as number,
-                                                  beats: TC.toBeats(partner.time),
-                                              },
-                                          ]);
-                                      }
-
-                                      return entries;
-                                  }),
+                                  [...this.nodesSelection].map((node) => [
+                                      node,
+                                      {
+                                          value: (node as any).value as number,
+                                          beats: TC.toBeats((node as any).time),
+                                      },
+                                  ]),
                               ) as any)
                             : null;
                     /*
+                     * 紫节点伙伴不放进 `dragGroupStart` —— 放进去了松手时会
+                     * 给它也带上 `targetBeats`（时刻跟着动）。伙伴只在
+                     * `updateDragGhost` 里按同值背靠背补值，提交时只改值。
+                     *
                      * 背靠背联动**不在这里缓存**。
                      *
                      * 以前这里算一次 `linkedDrag` 存着，拖动过程只看那个标记 ——
