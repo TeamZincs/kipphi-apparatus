@@ -413,6 +413,65 @@
 - 主要询问缓动求值器：提供上一个节点在该序列最常见的三个普通缓动或模板缓动的曲线预览，每个预览曲线中段画圆角矩形标记缓动名字，点击即切换到该缓动并完成询问
 - 询问不强制切入，谱师可以无视，继续使用原来的求值器
 
+### 噪域、Shader 编辑、内核优化与测试覆盖率（追加14）
+
+#### 第九章噪域数据模型与渲染（下个 minor，调研已完成）
+
+- 目标：设计 KPAJSON 的噪域数据模型，并实现渲染、编译
+- 数据形状以 rpe-next（Next 模式）的 `blockAreaList` 为准（`META.RPEVersion` ≥ 220）：
+  - 矩形：`bottomLeft` / `topRight`（1350×900 画布单位）
+  - 生命周期：`appearTime` / `disappearTime`（拍数 `[整数, 分子, 分母]`，经 BPMList 换算）
+  - 激活：`activeIntervals[]`（`startTime` / `endTime` / `readyFlash`），支持多段激活
+  - 反转：`isInvert`；独立动画轨道：`moveXEvents` / `moveYEvents` / `rotateEvents` / `scaleXEvents` / `scaleYEvents`
+  - 轨道事件字段：`startTime` / `endTime` / `start` / `end` / `easingType`(1–29) / `easingLeft` / `easingRight` / `bezier` / `bezierPoints` / `inst` / `anchor` / `transformStart` / `transformEnd` / `transformStep` / `linkgroup`
+  - 编辑字段：`Name`、`editorPositionX`
+- 与原生 BlockAreaList 的区别：原生用屏幕百分比矩形 `bottomLeftPercentage` / `topRightPercentage`、时间为秒、生命周期为 `enableTime` / `disableTime`、反转字段为 `isSubtract`、动画为移动 / 旋转 / 缩放关键帧。解析按矩形字段识别，不能只看版本号或 `blockAreaList` 名字；未知或同时包含两套矩形字段的元素报错并给出 `blockAreaList[index]`
+- 采样与语义要点（rpe-next 0.10.2，提交 `78dfc8b`）：
+  - 显示与激活均为左闭右开；激活区间裁切到生命周期；内部动画事件保留原时间，允许早于出现时间开始
+  - 拍数按全谱 BPMList 换算，不乘判定线 `bpmfactor`；音频 offset 由播放器统一处理，噪域不再重复加减
+  - 移动轨道是画布绝对中心坐标；旋转为顺时针角度；锚点在画布全局坐标；中心按 X 缩放 → Y 缩放 → 旋转累计变换，四角再按当前绝对缩放和旋转计算，最后叠加移动
+  - 缓动支持 1–29、`easingLeft` / `easingRight`、Bezier（Bezier 对 X 求逆后取 Y，不使用左右裁切值）
+  - `readyFlash` 单位秒，默认 0.5（`true` = 0.5，`false` = 0，数字取非负并四舍五入到毫秒）；预警期间不阻挡触点
+  - 合成分组：disabled / ready / active；组内普通矩形取并集，反转矩形默认按奇偶覆盖做 XOR（`noiseAreaOptions.ignoreTripleInversion=true` 时仅在计数恰好为 1 时成立）；最终组覆盖为「普通并集 XOR 反转覆盖」；高状态覆盖先移除低状态材质
+- 渲染参考（docs.chcat1320.top/knowladge/phigros/）：
+  - 贴图：`BlockNoise1.png`（256×256，sRGB，Mirror，Point）、`PointNoise.png`（128×128，Linear，Repeat，Point）、`FD_Noise`（256×256，Linear，Mirror，Point）、`Block.png`（32×32，sRGB，Clamp，Point）
+  - 材质：`BlockRender` / `BlockCompose` / `SubtractBlockBlender` / `EdgeMask` / `GlowMask` / `Unlit/ActiveBlock`；`_ST` 各向异性（compose 位移 (2.13, 1.02)，active 位移 (0.80, 0.30)、火花 (3.00, 1.20)、噪声 (1.50, 1.46)）
+  - 两套独立位移：compose 对遮罩 RT 做双正交扰动；active 对填充与火花做位移并像素化（`_BackgroundPixelScale = 6.0`）
+  - 官方效果：Compose 位移、Edge / Glow 遮罩、场景折射、辉光、触点 Hover；遮罩网格为 `max(1, floor(viewport/8)) × 2`
+  - 显示映射沿用 RPE 谱面视口：`x = 2X/1350`、`y = 2Y/(900×aspect)`；disabled 底色在判定线前绘制，ready / active 在 HUD 后绘制；只有 active 组阻挡触点，普通 / 反转覆盖同时用于显示与输入
+- KPA 侧落点（调研结论）：KPAJSON 顶层与 `judgeLineList` / `effects` 平级新增噪域数组；`Chart` 增加噪域模型及 KPA2 / KPA3 读写、RPE / extra 编译（输出 rpe-next 的 `blockAreaList` 并提升 `META.RPEVersion` ≥ 220）；KPA 内部时间沿用 `TimeT` 拍数；渲染放在 kipphi-player，需先核对现有播放器接口与着色器管线
+- 待确认：见待确认 27
+
+#### 谱面编辑器内编辑 Shader（本版本）
+
+- 目标：谱面编辑器内支持编辑 Shader（本版本完成）
+- 现状调研：
+  - 自定义着色器按 Phira 约定放在谱面包内，`effect.shader` 以 `/` 开头（如 `/shaders/xxx.frag`）；`Chart.scanAllShaders()`（`kipphi/src/chart.ts:1070`）收集这些路径
+  - 读取：`fetchShader(chartId, name)` → `fetchTexture(chartId, name, u8)` → `stripTexturesSegments` 去掉 `textures/` 等段后从谱面目录读文件（`packages/shared/src/background/tauri.ts:717`）
+  - 写入：目前只有 `uploadTexture`（`tauri.ts:698`），按同名路径写文件；尚无专门的 shader 列表 / 读取 / 写入 / 删除接口
+  - 编辑器已有 Monaco（桌面端 `MonacoEditor.grain`，用户脚本页在用），移动端暂无通用代码编辑界面
+  - 预览：`eventSequenceEditors.setShaderResolver` 先查 `player.gpu.getShader(name)`，再走 `fetchShader`；`packages/canvas/src/shaderUniforms.ts` 解析 uniform 时依赖 `BUILTIN_EFFECT_SHADERS`
+  - PEZ 导出目前只带 textures / videos，未带 `scanAllShaders()`（`packages/shared/src/exportChart.ts`），自定义着色器会丢；移动端导入已把 `.glsl` 当 extraFiles 原样落盘
+- 待确认：见待确认 28
+
+#### kipphi 反解法单调性提前跳出与速度序列普通缓动（下个 minor，调研已完成）
+
+- 反解 `JudgeLine.computeTimeRange`（`kipphi/src/judgeline.ts:463` 起）：
+  - 已有 `Monotonicity` 枚举（increasing / decreasing / swinging）与 `speedSequence.monotonicity` 字段（`kipphi/src/event.ts:522`），但没有任何代码计算或更新它，默认永远是 swinging；测试中手工赋值
+  - 现有提前返回只在变号分支和正常分支「找到区间后」触发（`judgeline.ts:604/623/655/665`），TAIL 分支没有；且 `if (lineMonotonicity === increasing && startY >= 0 && endY > 0)` 只覆盖了 increasing 的一半情况
+  - 调研结论：需要在速度序列变化（加载、操作提交、合并）时重新判定单调性（段内速度不跨 0 且整段 FP 单调；普通缓动若单调也要纳入），编辑后失效；随后在 TAIL 分支与所有找到区间处提前返回，并补充 decreasing、窗口全负等对称剪枝
+- 速度序列普通缓动：
+  - 当前速度求值与积分完全按线性：`EventStartNode.getSpeedValueAt`（`kipphi/src/event.ts:402`）固定 `linearEasing`；`getLocalFloorPos`（:414）用梯形面积 `(start + current) / 2`；`getFullLocalFloorPos`（:417）用梯形；`updateFloorPositionAfter` 逐段累加；`computeTimeRange` 内部用线性 `computeTime`
+  - 调研结论：速度序列要支持普通缓动，需要按事件缓动解析计算速度值与积分（非线性的面积 / 反函数），并同步修改 `updateFloorPositionAfter`、`getFloorPositionAt`、`computeTimeRange`（反解，可能需数值求解）与 `rpeChartCompiler` 的导出；模板缓动 / 贝塞尔是否支持需确认（见待确认 29）
+  - 影响面：`judgeline.ts` 的 FP / 反解 / 遮罩渲染、`event.ts` 的 FP 缓存、速度事件操作后的 FP 更新
+- 待确认：见待确认 29
+
+#### 测试覆盖率（追加14）
+
+- kipphi：34 个测试文件 / 484 测试全过，整体 88.59% Funcs / 88.66% Lines；低覆盖：`src/operation/easy.ts` 0% Funcs / 14.57% Lines、`src/macro.ts` 19.61% / 36.28%、`src/jumparray.ts` 75% / 78.17%、`src/extra.ts` 85.71% / 58.11%、`src/evaluator.ts` 71.79% / 68.84%、`src/easing.ts` 65.38% / 83.79%、`src/chart.ts` 89.61% / 86.21%
+- grain：89 个测试文件 / 393 测试（当前 1 个失败：`packages/compiler/tests/home-page.test.ts` 找不到 `#/components/dialogs/CreateChartDialog.grain`）；`packages/compiler` 79 个测试文件、runtime 3、vite-plugin 1、vscode 6；低覆盖：`compiler/shadow.ts` 0% Funcs / 10.17% Lines、`compiler/tsconfig.ts` 0% / 5.45%、`runtime/styles.ts` 0% / 4.76%、`vite-plugin/index.ts` 66.67% / 21.69%、`vscode/ast-utils.ts` 50% / 33.33%、`vscode/runtime-types.ts` 50% / 41.67%
+- 待确认：见待确认 30
+
 ### 实施进度
 
 | # | 条目 | 状态 |
@@ -505,6 +564,10 @@
 | 81 | 2x 放大主视图时 Hold 头 / 体绘制分家修复（追加13） | ✅ Hold 尾端坐标统一过 `matrix`（含 ghost、选中框与命中区） |
 | 82 | 2x / 4x 系列按钮始终在左边（追加13） | ✅ 音符画布放大镜倍数按钮由右侧移到左侧（事件画布原本在左） |
 | 83 | 放置节点对时询问上一节点对求值器（追加13） | 待做（留至下个 minor） |
+| 84 | 第九章噪域 KPAJSON 数据模型与渲染、编译（追加14） | 下个 minor；调研已完成（见整理版「追加14」） |
+| 85 | 谱面编辑器内编辑 Shader（追加14） | 本版本待做；调研已完成（见整理版「追加14」） |
+| 86 | kipphi 反解法单调性提前跳出 + 速度序列普通缓动（追加14） | 下个 minor；调研已完成（见整理版「追加14」） |
+| 87 | 提升 grain 与 kipphi 测试覆盖率（追加14） | 待做；基线已统计（见整理版「追加14」） |
 
 ### 建议实施顺序
 
@@ -522,6 +585,7 @@
 11. 追加5：边缘滚动 pointerout 中断 → 垃圾桶 → 多选联动拖动
     （pointerout 已随边缘滚动一起做了）
 12. 追加6：时间跨度应用到所有编辑器 → 常用值快捷段 → 总览开始值标注 → 播放器整块高度
+13. 追加14：Shader 编辑（本版本）→ 噪域（下个 minor）→ kipphi 反解单调性 / 速度普通缓动（下个 minor）→ 测试覆盖率
 
 ### 待确认
 
@@ -581,6 +645,20 @@
     - 非数值型序列虽然没有数值横轴但是横向排列了来自不同判定线的序列。因为非数值型序列横向不能滚动，所以这里的框选起点锚定横坐标可以是字面意义上的像素的。
 26. 追加13 模式按钮视觉：单次态「蓝框」与持久态「蓝底」是否适用于所有模式按钮（select / selectScope / 笔 / 框选三模式），还是仅限追加13 里提到的按钮？
     - 框选三模式不需要这个框，因为它们不存在用一下返回，用一下就返回的语义已经被父一级selectScope的样式承担，这里如果再加的话用户会误以为框选一次后框选模式会恢复至上次的模式。只有selectScope/edit两个存在蓝框和蓝底的区别。
+27. 追加14 噪域：
+    - KPAJSON 噪域模型是否只覆盖 rpe-next Next 模式 `blockAreaList`，还是也要同时读写原生 BlockAreaList / Line2Area？
+    - 下个 minor 的范围是只做数据模型 + 渲染 + 编译（导入 / 导出），还是也要在编辑器里可视化编辑噪域？
+    - 渲染是否放在 kipphi-player，kipphi 内核只负责数据模型与采样？
+28. 追加14 Shader 编辑：
+    - 编辑范围：只编辑谱面内已有 shader 文件，还是支持新建 / 重命名 / 删除 / 从模板创建？文件放 `shaders/` 还是沿用当前扁平结构？
+    - 桌面端和移动端都做吗？移动端是否需要代码编辑界面？
+    - 是否需要语法高亮、uniform 提示、编译错误提示和实时预览？
+29. 追加14 速度序列普通缓动与单调性：
+    - 「普通缓动」是否指 1–29 号 NormalEasing；模板缓动和贝塞尔是否也需要支持？
+    - 单调性是否按整条速度序列自动判定并随操作更新？像缓动非单调但速度不跨 0 这类情况如何处理？
+30. 追加14 测试覆盖率：
+    - 是否有目标阈值或优先模块（例如先补 kipphi `operation/easy.ts`、`macro.ts`、`evaluator.ts` 和 grain `compiler/shadow.ts`、`runtime/styles.ts`）？
+    - grain 现有 `home-page.test.ts` 失败是否要顺手修？
 
 
 
@@ -691,6 +769,13 @@
   - 询问上个节点对的求值器，应该仅当上个节点的求值器与上上个开始节点的求值器相同（即没有改过）且当前放置的节点对的数值与上一个不同时。
   - 询问求值器主要是询问缓动求值器。应当提供上个节点在该序列最常见的三个普通缓动或模板缓动下的曲线的预览，然后每个预览曲线中段画个圆角矩形标记缓动名字。点击矩形即切到该缓动，询问过程完成。
   - 该询问不强制切入，谱师可以无视，将使用原来的求值器。
+
+# 追加14（会涉及kipphi、kipphi-player）
+- 设计第九章噪域的KPAJSON数据模型，并实现渲染、编译。需要调研理解目前 RPEN 中的噪域数据形状。（在下个minor）
+  - 数据形状需要看 RPEN 的代码，噪域渲染需要看https://docs.chcat1320.top/knowladge/phigros/中的内容。
+- 谱面编辑器内支持编辑Shader （在此版本完成）
+- 给kipphi的反解法添加单调性提前跳出，并尝试给速度序列支持普通缓动。（在下个minor完成）
+- 继续提升grain和kipphi的测试覆盖率
 
 ----
 用户每次追加填写内容到分割线上方。agent不得修改追加的TODO项目prompt原文。将每条TODO的详情整理至“#整理版”，在“##整理版 ###实施进度”最后的表格中添加行。如agent对用户的描述有疑问，在“##整理版 ###待确认”中询问用户。
