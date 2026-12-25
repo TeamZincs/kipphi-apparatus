@@ -442,9 +442,13 @@
   - 官方效果：Compose 位移、Edge / Glow 遮罩、场景折射、辉光、触点 Hover；遮罩网格为 `max(1, floor(viewport/8)) × 2`
   - 显示映射沿用 RPE 谱面视口：`x = 2X/1350`、`y = 2Y/(900×aspect)`；disabled 底色在判定线前绘制，ready / active 在 HUD 后绘制；只有 active 组阻挡触点，普通 / 反转覆盖同时用于显示与输入
 - KPA 侧落点（调研结论）：KPAJSON 顶层与 `judgeLineList` / `effects` 平级新增噪域数组；`Chart` 增加噪域模型及 KPA2 / KPA3 读写、RPE / extra 编译（输出 rpe-next 的 `blockAreaList` 并提升 `META.RPEVersion` ≥ 220）；KPA 内部时间沿用 `TimeT` 拍数；渲染放在 kipphi-player，需先核对现有播放器接口与着色器管线
-- KPA 噪域模型（已定）：几何完全由时间函数 `path(t)`（特定 Path 求值器）给出，承担位置、大小、旋转、缩放等全部变换；KPA 不保留 `moveX` / `moveY` / `rotate` / `scaleX` / `scaleY` 轨道，也不需要 `anchor` 与 `transformStart` / `transformEnd` / `transformStep`；`invert` 作为噪域整体属性保留；生命周期、`activeIntervals`、`readyFlash`、填充规则、名称保留
-- RPE 导出（已定）：对 `path(t)` 按用户选择的横切 / 竖切方向切成条带，每个条带内按时间自适应线性化，生成线性 RPE 事件序列；RPE 格式要求的 `moveX` / `moveY` / `scaleX` / `scaleY` 轨道与 `anchor` 由导出适配层合成（横切条带通常只变化 moveX + scaleX，竖切条带只变化 moveY + scaleY），不进入 KPA 模型；洞按填充规则切成多个区间，不使用 `invert` 表达洞；需给出条带数 / 事件数预览与上限
-- 渲染（已定）：KPA / kipphi-player 直接渲染 `path(t)`（每帧求值后填充遮罩，再走现有噪域材质与 invert 合成），不必先在 CPU 侧栅格化成矩形；CPU 切片栅格化只用于 RPE 导出及可选的 RPE 兼容预览
+- KPA 噪域模型（已定）：几何完全由形状求值器给出，承担位置、大小、旋转、缩放等全部变换；KPA 不保留 `moveX` / `moveY` / `rotate` / `scaleX` / `scaleY` 轨道，也不需要 `anchor` 与 `transformStart` / `transformEnd` / `transformStep`；`invert` 作为噪域整体属性保留；生命周期、`activeIntervals`、`readyFlash`、填充规则、名称保留；时间单位统一为拍
+  - `RectEasedEvaluator`：返回矩形中心 XY、宽高、倾角五个量，可各自指定缓动或共用同一个默认缓动；倾角方向与判定线旋转事件一致（顺时针为正）
+  - `PathExpressionEvaluator`（倾向直接复用现有 `ExpressionEvaluator`）：JS 表达式按拍产出 SVG path，无缓动概念；表达式内自行构造填充轮廓
+  - `AnimatedBitmapEvaluator`：1-bit 黑白动图（GIF / APNG，不是灰度图）逐帧定义覆盖区域；需处理帧合成 / disposal、时间映射（拍）、坐标映射；像素直接二值，不做灰度阈值
+- RPE 导出（已定）：对形状求值器按用户选择的切片方向切成条带，每个条带内按时间自适应线性化，生成线性 RPE 事件序列；RPE 格式要求的 `moveX` / `moveY` / `scaleX` / `scaleY` 轨道与 `anchor` 由导出适配层合成（横切条带通常只变化 moveX + scaleX，竖切条带只变化 moveY + scaleY），不进入 KPA 模型；`RectEasedEvaluator` 可直接精确导出单个噪域 + 轨道；洞按填充规则切成多个区间，不使用 `invert` 表达洞；需给出条带数 / 事件数预览与上限
+  - 当前先支持横切 / 竖切；任意角度斜切、每个采样点自动选最省矩形方案并按大小和位置评分匹配，较复杂，暂搁置
+- 渲染（已定）：KPA / kipphi-player 直接渲染形状求值器（路径求值后填充遮罩 / 位图帧遮罩，再走现有噪域材质与 invert 合成），不必先在 CPU 侧栅格化成矩形；CPU 切片栅格化只用于 RPE 导出及可选的 RPE 兼容预览
 - 待确认：见待确认 27
 
 #### 谱面编辑器内编辑 Shader（3.0.1 与当前版本拆分）
