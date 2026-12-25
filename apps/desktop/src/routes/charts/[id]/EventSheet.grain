@@ -866,7 +866,11 @@
         const query = input.trim().toLowerCase();
         const names = new Set<string>();
 
-        for (const shader of BUILTIN_EFFECT_SHADERS) names.add(shader.name);
+        for (const shader of BUILTIN_EFFECT_SHADERS) {
+            // `#` 开头是播放器内部展开用的分趟着色器（如 `#blur-x` / `#blur-y`），
+            // 谱面里只写组合名 `blur`，不单独展示
+            if (!shader.name.startsWith("#")) names.add(shader.name);
+        }
         // `blur` 是播放器把两趟模糊合成一组的组合名
         names.add("blur");
 

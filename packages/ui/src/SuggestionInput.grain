@@ -165,6 +165,8 @@
         flex-direction: column;
         max-height: 220px;
         overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
         padding: 4px 0;
         border: 1px solid var(--border, #3e3e3e);
         border-radius: var(--border-radius, 7px);
@@ -172,8 +174,14 @@
         box-shadow: var(--box-shadow, 0 8px 24px rgba(0, 0, 0, 0.45));
     }
 
+    .suggestions::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* 列满时不能被 flex 压扁：高度固定，超出部分交给滚动 */
     .suggestion {
         display: block;
+        flex: 0 0 auto;
         width: 100%;
         padding: 6px 10px;
         border: none;
