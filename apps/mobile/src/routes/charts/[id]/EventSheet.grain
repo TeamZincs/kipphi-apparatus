@@ -934,35 +934,74 @@
 
             error = null;
 
-            const effectOps: any[] = [];
-
-            if (timeChanged) {
-                effectOps.push(
-                    new Op.EffectTimeChangeOperation(
-                        chart,
-                        node,
-                        startTime,
-                        endTime
-                    )
+            if (!valueChanged) {
+                ops.tryDo(
+                    () =>
+                        new Op.EffectTimeChangeOperation(
+                            chart,
+                            node,
+                            startTime,
+                            endTime
+                        )
                 );
+
+                return;
             }
 
-            if (valueChanged) {
-                effectOps.push(
-                    new Op.EffectPropChangeOperation(
-                        chart,
-                        node,
-                        "shader",
+            const requestedBeats = beats;
+
+            void (async () => {
+                /*
+                 * 自定义着色器的 uniform 列表要异步读文件；等解析完再一起提交，
+                 * 这样「换 shader」和「清理不匹配的旧 uniform 序列」是同一条可撤销操作。
+                 */
+                const uniforms =
+                    await eventSequenceEditors?.resolveShaderUniforms?.(
                         shader
-                    )
-                );
-            }
+                    );
 
-            ops.tryDo(() =>
-                effectOps.length === 1
-                    ? effectOps[0]
-                    : new Op.ComplexOperation(...effectOps)
-            );
+                // 异步期间节点可能已被别的提交改过，按当前状态重新判断
+                const needTime =
+                    Math.abs(requestedBeats - TC.toBeats(node.time)) > 1e-6;
+                const currentEnd = (node.next as any)?.time;
+
+                if (needTime && currentEnd && !TC.gt(currentEnd, startTime)) {
+                    return;
+                }
+
+                const effectOps: any[] = [];
+
+                if (needTime) {
+                    effectOps.push(
+                        new Op.EffectTimeChangeOperation(
+                            chart,
+                            node,
+                            startTime,
+                            currentEnd
+                        )
+                    );
+                }
+
+                if (shader !== node.value) {
+                    effectOps.push(
+                        new Op.EffectPropChangeOperation(
+                            chart,
+                            node,
+                            "shader",
+                            shader,
+                            uniforms?.map((uniform) => uniform.name)
+                        )
+                    );
+                }
+
+                if (effectOps.length === 0) return;
+
+                ops.tryDo(() =>
+                    effectOps.length === 1
+                        ? effectOps[0]
+                        : new Op.ComplexOperation(...effectOps)
+                );
+            })();
 
             return;
         }

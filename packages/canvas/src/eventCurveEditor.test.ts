@@ -29,6 +29,7 @@ let pickValueGridSpan: (
     rangeLength: number
 ) => number;
 let roundValue: (value: number) => number;
+let EventSequenceEditors: any;
 
 beforeAll(async () => {
     const window = new Window();
@@ -50,6 +51,7 @@ beforeAll(async () => {
         chooseGridStep,
         pickValueGridSpan,
         roundValue,
+        EventSequenceEditors,
     } = await import("./eventCurveEditor"));
 });
 
@@ -258,5 +260,46 @@ describe("拖动产生的脏值不该改网格步长", () => {
 
         expect(span).toBe(6);
         expect(Number.isInteger(span)).toBe(true);
+    });
+});
+
+describe("EventSequenceEditors.resolveShaderUniforms", () => {
+    it("解析自定义着色器的 uniform；失败返回 null 且不污染缓存", async () => {
+        const editors = {
+            shaderUniformCache: new Map(),
+            shaderUniformRequests: new Map(),
+            shaderUniformPending: new Set(),
+            shaderUniformFailed: new Set(),
+            shaderResolver: async (name: string) => {
+                if (name === "/custom.glsl") {
+                    return {
+                        name,
+                        glsl: "uniform float power; // %0.5%",
+                    };
+                }
+                if (name === "broken") throw new Error("boom");
+                return null;
+            },
+            draw() {},
+        };
+
+        const resolve = EventSequenceEditors.prototype.resolveShaderUniforms;
+
+        const custom = await resolve.call(editors, "/custom.glsl");
+        expect(custom?.map((u: any) => u.name)).toEqual(["power"]);
+        expect(custom?.[0]?.defaultValue).toBe(0.5);
+
+        // 解析失败 / 不存在都返回 null，调用方据此保留旧变量
+        expect(await resolve.call(editors, "/missing.glsl")).toBeNull();
+        expect(await resolve.call(editors, "broken")).toBeNull();
+        expect(editors.shaderUniformCache.has("/missing.glsl")).toBe(false);
+        expect(editors.shaderUniformCache.has("broken")).toBe(false);
+
+        // 内置着色器同步返回
+        const builtin = await resolve.call(editors, "chromatic");
+        expect(builtin?.map((u: any) => u.name)).toEqual([
+            "power",
+            "sampleCount",
+        ]);
     });
 });

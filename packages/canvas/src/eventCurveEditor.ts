@@ -2067,6 +2067,8 @@ export class EventSequenceEditors extends EventTarget {
         | null = null;
     private shaderUniformCache = new Map<string, ShaderUniform[]>();
     private shaderUniformPending = new Set<string>();
+    private shaderUniformFailed = new Set<string>();
+    private shaderUniformRequests = new Map<string, Promise<ShaderUniform[] | null>>();
 
     setShaderResolver(
         resolver:
@@ -2076,6 +2078,8 @@ export class EventSequenceEditors extends EventTarget {
         this.shaderResolver = resolver;
         this.shaderUniformCache.clear();
         this.shaderUniformPending.clear();
+        this.shaderUniformFailed.clear();
+        this.shaderUniformRequests.clear();
         this.draw(this.lastBeats);
     }
 
@@ -2097,26 +2101,71 @@ export class EventSequenceEditors extends EventTarget {
             return builtin;
         }
 
-        if (this.shaderUniformPending.has(name)) return null;
+        if (
+            this.shaderUniformPending.has(name) ||
+            this.shaderUniformFailed.has(name)
+        ) {
+            return null;
+        }
+
+        if (!this.shaderResolver) return null;
+
+        void this.resolveShaderUniforms(name);
+
+        return null;
+    }
+
+    /**
+     * 等待某个着色器声明的 uniform 列表。
+     *
+     * 与 {@linkcode getShaderUniforms} 的区别：不返回「等待中」的 `null`，
+     * 而是直接等解析结束。解析失败 / 没有解析器时返回 `null`，调用方据此
+     * 判断「不知道 uniform，别动已有变量」。
+     */
+    resolveShaderUniforms(name: string): Promise<ShaderUniform[] | null> {
+        if (!name) return Promise.resolve([]);
+
+        const cached = this.shaderUniformCache.get(name);
+        if (cached) return Promise.resolve(cached);
+
+        const builtin = builtinShaderUniforms(name);
+        if (builtin) {
+            this.shaderUniformCache.set(name, builtin);
+            return Promise.resolve(builtin);
+        }
+
+        const existing = this.shaderUniformRequests.get(name);
+        if (existing) return existing;
 
         const resolver = this.shaderResolver;
-        if (!resolver) return null;
+        if (!resolver) return Promise.resolve(null);
 
         this.shaderUniformPending.add(name);
-        void Promise.resolve()
+        const request = Promise.resolve()
             .then(() => resolver(name))
             .then((shader) => {
-                this.shaderUniformCache.set(name, shaderUniformsOf(shader));
+                if (!shader) return null;
+
+                const uniforms = shaderUniformsOf(shader);
+                this.shaderUniformCache.set(name, uniforms);
+                this.shaderUniformFailed.delete(name);
+
+                return uniforms;
             })
             .catch(() => {
-                this.shaderUniformCache.set(name, []);
+                this.shaderUniformFailed.add(name);
+
+                return null;
             })
             .finally(() => {
+                this.shaderUniformRequests.delete(name);
                 this.shaderUniformPending.delete(name);
                 this.draw(this.lastBeats);
             });
 
-        return null;
+        this.shaderUniformRequests.set(name, request);
+
+        return request;
     }
     changeLayerActively(layer: LayerID) {
         this.changeTarget({ layerID: layer });

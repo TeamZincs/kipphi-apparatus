@@ -469,9 +469,9 @@ import Button from "@kpa/ui/Button.grain";
         });
     }
 
-    /** 着色器：读出源码，包成 `EffectShader` */
+    /** 着色器：读出源码，包成 `EffectShader`（注册名保留 `/` 前缀，和 effect.shader 一致） */
     async function fetchShader(id: string, name: string): Promise<EffectShader> {
-        const bytes = await fetchTexture(id, name, _ReturnType.u8);
+        const bytes = await fetchTexture(id, name.startsWith("/") ? name.slice(1) : name, _ReturnType.u8);
 
         return { glsl: new TextDecoder().decode(bytes), name };
     }
@@ -551,7 +551,7 @@ import Button from "@kpa/ui/Button.grain";
                 player.use({
                     texture: (name) => fetchTexture(id, name),
                     video: (name) => fetchVideo(id, name),
-                    shader: (name) => fetchShader(id, name.startsWith("/") ? name.slice(1) : name)
+                    shader: (name) => fetchShader(id, name)
                 });
             }
 
@@ -846,10 +846,7 @@ import Button from "@kpa/ui/Button.grain";
             if (!name.startsWith("/") || !chartId) return null;
 
             try {
-                return await fetchShader(
-                    chartId,
-                    name.startsWith("/") ? name.slice(1) : name,
-                );
+                return await fetchShader(chartId, name);
             } catch {
                 return null;
             }
