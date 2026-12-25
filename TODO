@@ -418,6 +418,7 @@
 #### 第九章噪域数据模型与渲染（下个 minor，调研已完成）
 
 - 目标：设计 KPAJSON 的噪域数据模型，并实现渲染、编译
+- 范围：只做 rpe-next Next 模式 `blockAreaList`，**不涉及原生 BlockAreaList / Line2Area**（官谱尚未纳入 kipphi）；KPAJSON 中噪域的序列化方案与编辑器实现方式是后续讨论重点
 - 数据形状以 rpe-next（Next 模式）的 `blockAreaList` 为准（`META.RPEVersion` ≥ 220）：
   - 矩形：`bottomLeft` / `topRight`（1350×900 画布单位）
   - 生命周期：`appearTime` / `disappearTime`（拍数 `[整数, 分子, 分母]`，经 BPMList 换算）
@@ -442,9 +443,15 @@
 - KPA 侧落点（调研结论）：KPAJSON 顶层与 `judgeLineList` / `effects` 平级新增噪域数组；`Chart` 增加噪域模型及 KPA2 / KPA3 读写、RPE / extra 编译（输出 rpe-next 的 `blockAreaList` 并提升 `META.RPEVersion` ≥ 220）；KPA 内部时间沿用 `TimeT` 拍数；渲染放在 kipphi-player，需先核对现有播放器接口与着色器管线
 - 待确认：见待确认 27
 
-#### 谱面编辑器内编辑 Shader（本版本）
+#### 谱面编辑器内编辑 Shader（3.0.1 与当前版本拆分）
 
-- 目标：谱面编辑器内支持编辑 Shader（本版本完成）
+- **当前版本（3.0.0）**：确保 `effect.shader` 改为用户自己编写的着色器时 kipphi-player 加载了该着色器；修改着色器时舍弃不匹配的 uniform（同时覆盖「effect 序列中改 effect 后旧动画变量与新着色器 uniform 不匹配」的情况）
+- **下个 patch（3.0.1）**：谱面编辑器内支持编辑 Shader
+  - 支持编辑已有着色器，也支持从模板新建；新建时把着色器加入 kipphi-player 已加载的着色器表
+  - 编辑时同步修改文件系统中的文件和 kipphi-player 中已加载的着色器程序
+  - 文件放谱面根目录；用户想放 `shaders/` 里就自己加 `/shaders/` 前缀
+  - 桌面端和移动端都做；移动端可以不搞代码编辑界面
+  - 需要语法高亮、uniform 提示、编译错误提示和实时预览；每次修改 shader 并确认后重新扫描 uniform 个数与缺失默认值标记
 - 现状调研：
   - 自定义着色器按 Phira 约定放在谱面包内，`effect.shader` 以 `/` 开头（如 `/shaders/xxx.frag`）；`Chart.scanAllShaders()`（`kipphi/src/chart.ts:1070`）收集这些路径
   - 读取：`fetchShader(chartId, name)` → `fetchTexture(chartId, name, u8)` → `stripTexturesSegments` 去掉 `textures/` 等段后从谱面目录读文件（`packages/shared/src/background/tauri.ts:717`）
@@ -452,25 +459,29 @@
   - 编辑器已有 Monaco（桌面端 `MonacoEditor.grain`，用户脚本页在用），移动端暂无通用代码编辑界面
   - 预览：`eventSequenceEditors.setShaderResolver` 先查 `player.gpu.getShader(name)`，再走 `fetchShader`；`packages/canvas/src/shaderUniforms.ts` 解析 uniform 时依赖 `BUILTIN_EFFECT_SHADERS`
   - PEZ 导出目前只带 textures / videos，未带 `scanAllShaders()`（`packages/shared/src/exportChart.ts`），自定义着色器会丢；移动端导入已把 `.glsl` 当 extraFiles 原样落盘
-- 待确认：见待确认 28
+- 待确认：见待确认 28（已答复）
 
 #### kipphi 反解法单调性提前跳出与速度序列普通缓动（下个 minor，调研已完成）
 
 - 反解 `JudgeLine.computeTimeRange`（`kipphi/src/judgeline.ts:463` 起）：
   - 已有 `Monotonicity` 枚举（increasing / decreasing / swinging）与 `speedSequence.monotonicity` 字段（`kipphi/src/event.ts:522`），但没有任何代码计算或更新它，默认永远是 swinging；测试中手工赋值
   - 现有提前返回只在变号分支和正常分支「找到区间后」触发（`judgeline.ts:604/623/655/665`），TAIL 分支没有；且 `if (lineMonotonicity === increasing && startY >= 0 && endY > 0)` 只覆盖了 increasing 的一半情况
-  - 调研结论：需要在速度序列变化（加载、操作提交、合并）时重新判定单调性（段内速度不跨 0 且整段 FP 单调；普通缓动若单调也要纳入），编辑后失效；随后在 TAIL 分支与所有找到区间处提前返回，并补充 decreasing、窗口全负等对称剪枝
+  - 「单调」指 **FP 的单调**（速度的正负性一致），不是速度本身单调；单调性仅在谱面读取并解析时判定一次，一旦一次编辑使其不单调，在谱面模型生命周期内不再重新判定（遍历所有节点代价太大）
+  - 跨 0：大多数普通缓动值域为 `[0, 1]`，看端点即可判断事件是否含变号零点；Elastic / Back 等会超出值域，一旦出现就放弃反解、整段含入；表达式求值器同理
+  - 调研结论：在 TAIL 分支与所有找到区间处提前返回，并补充 decreasing、窗口全负等对称剪枝
 - 速度序列普通缓动：
+  - 支持 1–29 号 `NormalEasing`；表达式求值器也支持（切割做近似积分即可）
+  - 可积分的求值器增加通用积分方法，可反解的求值器增加反解方法；实现前先出几个例子给用户看
   - 当前速度求值与积分完全按线性：`EventStartNode.getSpeedValueAt`（`kipphi/src/event.ts:402`）固定 `linearEasing`；`getLocalFloorPos`（:414）用梯形面积 `(start + current) / 2`；`getFullLocalFloorPos`（:417）用梯形；`updateFloorPositionAfter` 逐段累加；`computeTimeRange` 内部用线性 `computeTime`
-  - 调研结论：速度序列要支持普通缓动，需要按事件缓动解析计算速度值与积分（非线性的面积 / 反函数），并同步修改 `updateFloorPositionAfter`、`getFloorPositionAt`、`computeTimeRange`（反解，可能需数值求解）与 `rpeChartCompiler` 的导出；模板缓动 / 贝塞尔是否支持需确认（见待确认 29）
-  - 影响面：`judgeline.ts` 的 FP / 反解 / 遮罩渲染、`event.ts` 的 FP 缓存、速度事件操作后的 FP 更新
-- 待确认：见待确认 29
+  - 影响面：`judgeline.ts` 的 FP / 反解 / 遮罩渲染、`event.ts` 的 FP 缓存、速度事件操作后的 FP 更新、`rpeChartCompiler` 导出
+- 待确认：见待确认 29（已答复）
 
 #### 测试覆盖率（追加14）
 
-- kipphi：34 个测试文件 / 484 测试全过，整体 88.59% Funcs / 88.66% Lines；低覆盖：`src/operation/easy.ts` 0% Funcs / 14.57% Lines、`src/macro.ts` 19.61% / 36.28%、`src/jumparray.ts` 75% / 78.17%、`src/extra.ts` 85.71% / 58.11%、`src/evaluator.ts` 71.79% / 68.84%、`src/easing.ts` 65.38% / 83.79%、`src/chart.ts` 89.61% / 86.21%
-- grain：89 个测试文件 / 393 测试（当前 1 个失败：`packages/compiler/tests/home-page.test.ts` 找不到 `#/components/dialogs/CreateChartDialog.grain`）；`packages/compiler` 79 个测试文件、runtime 3、vite-plugin 1、vscode 6；低覆盖：`compiler/shadow.ts` 0% Funcs / 10.17% Lines、`compiler/tsconfig.ts` 0% / 5.45%、`runtime/styles.ts` 0% / 4.76%、`vite-plugin/index.ts` 66.67% / 21.69%、`vscode/ast-utils.ts` 50% / 33.33%、`vscode/runtime-types.ts` 50% / 41.67%
-- 待确认：见待确认 30
+- 目标：grain 与 kipphi 全部文件补到至少 90%（无优先模块）
+- kipphi 基线：34 个测试文件 / 484 测试全过，整体 88.59% Funcs / 88.66% Lines；低覆盖：`src/operation/easy.ts` 0% Funcs / 14.57% Lines、`src/macro.ts` 19.61% / 36.28%、`src/jumparray.ts` 75% / 78.17%、`src/extra.ts` 85.71% / 58.11%、`src/evaluator.ts` 71.79% / 68.84%、`src/easing.ts` 65.38% / 83.79%、`src/chart.ts` 89.61% / 86.21%
+- grain 基线：89 个测试文件 / 393 测试（当前 1 个失败：`packages/compiler/tests/home-page.test.ts` 找不到 `#/components/dialogs/CreateChartDialog.grain`，顺手修）；`packages/compiler` 79 个测试文件、runtime 3、vite-plugin 1、vscode 6；低覆盖：`compiler/shadow.ts` 0% Funcs / 10.17% Lines、`compiler/tsconfig.ts` 0% / 5.45%、`runtime/styles.ts` 0% / 4.76%、`vite-plugin/index.ts` 66.67% / 21.69%、`vscode/ast-utils.ts` 50% / 33.33%、`vscode/runtime-types.ts` 50% / 41.67%
+- 待确认：见待确认 30（已答复）
 
 ### 实施进度
 
@@ -564,10 +575,11 @@
 | 81 | 2x 放大主视图时 Hold 头 / 体绘制分家修复（追加13） | ✅ Hold 尾端坐标统一过 `matrix`（含 ghost、选中框与命中区） |
 | 82 | 2x / 4x 系列按钮始终在左边（追加13） | ✅ 音符画布放大镜倍数按钮由右侧移到左侧（事件画布原本在左） |
 | 83 | 放置节点对时询问上一节点对求值器（追加13） | 待做（留至下个 minor） |
-| 84 | 第九章噪域 KPAJSON 数据模型与渲染、编译（追加14） | 下个 minor；调研已完成（见整理版「追加14」） |
-| 85 | 谱面编辑器内编辑 Shader（追加14） | 本版本待做；调研已完成（见整理版「追加14」） |
-| 86 | kipphi 反解法单调性提前跳出 + 速度序列普通缓动（追加14） | 下个 minor；调研已完成（见整理版「追加14」） |
-| 87 | 提升 grain 与 kipphi 测试覆盖率（追加14） | 待做；基线已统计（见整理版「追加14」） |
+| 84 | 第九章噪域 KPAJSON 数据模型与渲染、编译（追加14） | 下个 minor；调研已完成（只做 rpe-next Next 模式，含编辑） |
+| 85a | 修改为自定义 Shader 时 kipphi-player 加载该 Shader + 舍弃不匹配 uniform（追加14） | ✅ 移动端 `fetchShader` 注册名保留 `/` 前缀、播放器 `loadShader` 统一以请求路径为注册名；`EffectPropChangeOperation` 支持按新着色器 uniform 清理旧变量（撤销 / 重做 / 改写可恢复）；两端 EventSheet 异步解析 uniform 后与换 shader 合并为一条操作 |
+| 85b | 谱面编辑器内编辑 Shader（追加14） | 下个 patch（3.0.1） |
+| 86 | kipphi 反解法单调性提前跳出 + 速度序列普通缓动（追加14） | 下个 minor；调研已完成（含表达式近似积分、通用积分/反解接口） |
+| 87 | 提升 grain 与 kipphi 测试覆盖率（追加14） | 待做；目标全部 ≥ 90%，顺手修 grain 失败用例 |
 
 ### 建议实施顺序
 
@@ -647,18 +659,32 @@
     - 框选三模式不需要这个框，因为它们不存在用一下返回，用一下就返回的语义已经被父一级selectScope的样式承担，这里如果再加的话用户会误以为框选一次后框选模式会恢复至上次的模式。只有selectScope/edit两个存在蓝框和蓝底的区别。
 27. 追加14 噪域：
     - KPAJSON 噪域模型是否只覆盖 rpe-next Next 模式 `blockAreaList`，还是也要同时读写原生 BlockAreaList / Line2Area？
+      - 不需要。你说的原生应该是指官谱，而我们kipphi目前还未涉足哪怕一点。KPAJSON中噪域如何序列化也是我们讨论的重点之一。
     - 下个 minor 的范围是只做数据模型 + 渲染 + 编译（导入 / 导出），还是也要在编辑器里可视化编辑噪域？
+      - 要做编辑，而且编辑的实现方式才应该是我们的讨论重点
     - 渲染是否放在 kipphi-player，kipphi 内核只负责数据模型与采样？
+      - 这种问题还要问我吗？
 28. 追加14 Shader 编辑：
     - 编辑范围：只编辑谱面内已有 shader 文件，还是支持新建 / 重命名 / 删除 / 从模板创建？文件放 `shaders/` 还是沿用当前扁平结构？
+      - 支持编辑已有着色器，也要支持从模板新建，新建时将着色器加入kipphi player已加载的着色器表。编辑时是同步改fs中的文件和 kipphi-player 中已加载的着色器程序。
+      - 文件放根目录，用户想放shaders里让他自己加个 `/shaders/` 就行
     - 桌面端和移动端都做吗？移动端是否需要代码编辑界面？
+      - 做，移动端可以不搞代码编辑界面。
+      - **修正一点：Shader编辑是下个patch（3.0.1）的内容，不是该版本的内容。**
+      - 该版本应该做的是确保修改为用户自己编写的shader时kipphi-player加载了该shader，以及修改shader时舍弃不匹配的uniform（下个问题我也写了这点）
     - 是否需要语法高亮、uniform 提示、编译错误提示和实时预览？
+      - 都要的。每次shader修改并确认，重新扫描查看uniform个数、是否缺失默认值标记。
+      - 另外，现在effect序列中改了effect后，原来的动画变量可能和新的着色器uniform不匹配，这个时候要删掉。
 29. 追加14 速度序列普通缓动与单调性：
     - 「普通缓动」是否指 1–29 号 NormalEasing；模板缓动和贝塞尔是否也需要支持？
+      - 对。然后表达式求值器也可以支持一下，切割做近似积分即可。可积分的求值器们应该加上一个通用的积分方法，可反解的加上反解方法，你可以出几个例子给我看。
     - 单调性是否按整条速度序列自动判定并随操作更新？像缓动非单调但速度不跨 0 这类情况如何处理？
+      - 跨0：大多数普通缓动值域都是 `[0, 1]`，可以通过看端点判断事件有没有变号零点，少数比如Elastic、Back会超出去，一旦出现，放弃反解，整段含入。表达式求值器也是。
+      - “单调”实际上指的是FP的单调，即速度的正负性一致，而不是速度本身的单调性。
+      - 单调性仅在谱面读取并解析时有机会被置为单调。一旦一次编辑使它不单调，在谱面模型的声明周期内它永远不会再次被置为单调（因为这需要遍历所有节点，代价大）
 30. 追加14 测试覆盖率：
-    - 是否有目标阈值或优先模块（例如先补 kipphi `operation/easy.ts`、`macro.ts`、`evaluator.ts` 和 grain `compiler/shadow.ts`、`runtime/styles.ts`）？
-    - grain 现有 `home-page.test.ts` 失败是否要顺手修？
+    - 是否有目标阈值或优先模块（例如先补 kipphi `operation/easy.ts`、`macro.ts`、`evaluator.ts` 和 grain `compiler/shadow.ts`、`runtime/styles.ts`）？没有优先，全部补到至少90%。
+    - grain 现有 `home-page.test.ts` 失败是否要顺手修？可
 
 
 
