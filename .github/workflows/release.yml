@@ -445,11 +445,21 @@ jobs:
           ) ||
           (
             needs.prepare.outputs.is_release == 'true' &&
-            needs.prepare.outputs.prerelease == 'true' &&
             (
-              needs.build-tauri.result == 'success' ||
-              needs.build-electron.result == 'success' ||
-              needs.build-android.result == 'success'
+              (
+                needs.prepare.outputs.prerelease == 'true' &&
+                (
+                  needs.build-tauri.result == 'success' ||
+                  needs.build-electron.result == 'success' ||
+                  needs.build-android.result == 'success'
+                )
+              ) ||
+              (
+                needs.prepare.outputs.prerelease != 'true' &&
+                needs.build-tauri.result == 'success' &&
+                needs.build-electron.result == 'success' &&
+                needs.build-android.result == 'success'
+              )
             )
           )
         )
