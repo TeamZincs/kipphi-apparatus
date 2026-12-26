@@ -2607,7 +2607,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         requestAnimationFrame(() => {
             if (!this.magnifier.animatingNow) return;
 
-            this.parentEditorSet.draw(this.lastBeats);
+            this.redrawParent();
             this.animateZoom();
         });
     }
@@ -2634,7 +2634,7 @@ export abstract class EventSequenceEditorBase extends EventTarget {
 
                     this.magnifier.setIndex(level);
                     this.animateZoom();
-                    this.parentEditorSet.draw(this.lastBeats);
+                    this.redrawParent();
                 },
             });
         }
@@ -3128,6 +3128,17 @@ export abstract class EventSequenceEditorBase extends EventTarget {
         const { context, selectionManager } = this;
         selectionManager.refresh();
         this.drawCoordination(beats);
+    }
+
+    /**
+     * 让外层按**谱面全局拍数**重绘。
+     *
+     * 子编辑器拿到的 `beats` 已经扣过 `timeOffset`（局部时间），直接传回外层
+     * 会被再扣一次 —— 非 0 基准的序列（uniform / 视频 alpha·dim）在按下节点
+     * 或缩放时会整条时间轴漂移一个 `timeOffset`。
+     */
+    protected redrawParent(): void {
+        this.parentEditorSet.draw(this.lastBeats + this.timeOffset);
     }
 
     protected notify(message: string) {
@@ -6215,7 +6226,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
 
         this.magnifier.step(delta);
         this.animateZoom();
-        this.parentEditorSet.draw(this.lastBeats);
+        this.redrawParent();
     }
 
     /** 按住节点 → 定住放大镜中心（局部视图 + 主视图锚点） */
@@ -6686,7 +6697,7 @@ export class NumericEventCurveEditor extends EventSequenceEditor<number> {
                     // 放大镜以这个节点为中心（松手才收起）
                     this.focusMagnifier();
                     // 按住不动也要把局部视图画出来，不等下一次 move
-                    this.parentEditorSet.draw(this.lastBeats);
+                    this.redrawParent();
                     this.dispatchEvent(
                         new KPANodeSelectedEvent(this.selectedNode),
                     );

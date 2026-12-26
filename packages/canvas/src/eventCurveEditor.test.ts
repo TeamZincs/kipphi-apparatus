@@ -30,6 +30,7 @@ let pickValueGridSpan: (
 ) => number;
 let roundValue: (value: number) => number;
 let EventSequenceEditors: any;
+let NumericEventCurveEditor: any;
 
 beforeAll(async () => {
     const window = new Window();
@@ -52,6 +53,7 @@ beforeAll(async () => {
         pickValueGridSpan,
         roundValue,
         EventSequenceEditors,
+        NumericEventCurveEditor,
     } = await import("./eventCurveEditor"));
 });
 
@@ -301,5 +303,51 @@ describe("EventSequenceEditors.resolveShaderUniforms", () => {
             "power",
             "sampleCount",
         ]);
+    });
+});
+
+describe("相对化序列（timeOffset != 0）重绘拍数", () => {
+    it("子编辑器回传外层时加回 timeOffset，避免被再扣一次", () => {
+        const draws: number[] = [];
+        const fake = {
+            lastBeats: 3,
+            timeOffset: 12,
+            parentEditorSet: {
+                draw(beats: number) {
+                    draws.push(beats);
+                },
+            },
+        };
+
+        NumericEventCurveEditor.prototype.redrawParent.call(fake);
+
+        expect(draws).toEqual([15]);
+    });
+
+    it("stepZoom 走 redrawParent，传入的是全局拍数", () => {
+        const draws: number[] = [];
+        const fake = Object.assign(
+            Object.create(NumericEventCurveEditor.prototype),
+            {
+                lastBeats: 2,
+                timeOffset: 8,
+                selectedNode: null,
+                magnifier: {
+                    anchor: { x: 0, y: 0 },
+                    step() {},
+                    animatingNow: false,
+                },
+                animateZoom() {},
+                parentEditorSet: {
+                    draw(beats: number) {
+                        draws.push(beats);
+                    },
+                },
+            },
+        );
+
+        fake.stepZoom(1);
+
+        expect(draws).toEqual([10]);
     });
 });
