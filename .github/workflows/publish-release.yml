@@ -1,0 +1,99 @@
+name: publish-release
+
+# 补发 release：不重新构建，直接下载某次 release workflow 已上传的 kpa-* artifacts
+# 创建 GitHub Release。用于构建成功但 create-release 被跳过 / 失败的情况。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布标签（需与 package.json 版本一致，如 app-v3.0.0）'
+        required: true
+        type: string
+      run_id:
+        description: '来源 Actions run ID（需包含 kpa-* artifacts）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          if [[ ! "$TAG" =~ ^app-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "tag 格式不对: $TAG（示例: app-v3.0.0）"
+            exit 1
+          fi
+          if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "run_id 必须是数字: $RUN_ID"
+            exit 1
+          fi
+
+          VERSION=$(node -p "require('./package.json').version")
+          EXPECTED="app-v$VERSION"
+          if [[ "$TAG" != "$EXPECTED" ]]; then
+            echo "tag $TAG 与 package.json 版本不一致（应为 $EXPECTED）"
+            exit 1
+          fi
+
+          PRE=false
+          if [[ "$VERSION" == *-* ]]; then
+            PRE=true
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION tag=$TAG prerelease=$PRE source_run=$RUN_ID"
+
+      - name: Download artifacts from source run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kpa-*
+          path: dist
+          merge-multiple: true
+          run-id: ${{ inputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check artifacts
+        shell: bash
+        run: |
+          ls -lh dist
+          if [[ -z "$(find dist -maxdepth 1 -type f -print -quit)" ]]; then
+            echo "来源 run 里没有 kpa-* artifacts"
+            exit 1
+          fi
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ format('KPA v{0}', steps.meta.outputs.version) }}
+          body: Windows 用户直接选下面的 .exe 安装，Android 用户选 .apk 安装。
+          draft: false
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          files: |
+            dist/kipphi-apparatus-*.exe
+            dist/kipphi-apparatus-*.dmg
+            dist/kipphi-apparatus-*.zip
+            dist/kipphi-apparatus-*.AppImage
+            dist/kipphi-apparatus-*.deb
+            dist/kipphi-apparatus-*.rpm
+            dist/kipphi-apparatus-*.apk
+            dist/kipphi-apparatus-*.asar
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
