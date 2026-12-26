@@ -567,7 +567,7 @@
 | 65 | 画布 UI 重叠修复（追加12） | ✅ 双编辑器放大镜倍数按钮移到局部视图上方（步长 44）；vdo 层 `+`/`ⓘ` 固定下移到 5 个槽位下并让起点虚线先画 |
 | 66 | 事件画布编辑模式单点不移动时重采鼠标位置（追加12） | ✅ 数值编辑器按下先 `applyDragAt`；文本 / 颜色抽出 `syncPointedTime`，编辑模式按下时重算时间 |
 | 67 | 父线改为整数输入框 + 常用值（追加12） | ✅ 双端 JudgeLineSheet 父线改 NumField 整数输入框；常用值收集已有子线的线（过滤自己 / 成环）；校验不存在、非整数、`JudgeLine.checkinterdependency`；顺带修正 `$node(() => ...)` 写法 |
-| 68 | 长按判定线进入可拖拽模式（追加12，下个 patch） | 待做（工作量较大，单独开分支；交换复合操作下沉 kipphi） |
+| 68 | 长按判定线进入可拖拽模式（追加12，下个 patch） | 3.0.1 计划中（见「3.0.1 计划」B；分支 `feat/line-drag-reorder`） |
 | 69 | 移动端判定线名称就地编辑（追加12） | ✅ 移动端 JudgeLineRow 名称旁加铅笔按钮，就地变输入框；Enter / 失焦提交 `JudgeLineRenameOperation`，Esc 取消 |
 | 70 | 小窗状态 2x / 4x 调节主视图比例尺（追加12） | ✅ 双编辑器支持第二根手指按放大镜倍数按钮（独立 zoomPointerId，不打断主指针拖动），主视图按档位缩放 |
 | 71 | 折叠面板凸出部分加大（追加12） | ✅ 凸起加宽到 min(72vw, 320px)、高 30px、向上凸出 24px，箭头同步放大 |
@@ -585,9 +585,9 @@
 | 83 | 放置节点对时询问上一节点对求值器（追加13） | 待做（留至下个 minor） |
 | 84 | 第九章噪域 KPAJSON 数据模型与渲染、编译（追加14） | 下个 minor；调研已完成（只做 rpe-next Next 模式，含编辑） |
 | 85a | 修改为自定义 Shader 时 kipphi-player 加载该 Shader + 舍弃不匹配 uniform（追加14） | ✅ 移动端 `fetchShader` 注册名保留 `/` 前缀、播放器 `loadShader` 统一以请求路径为注册名；`EffectPropChangeOperation` 支持按新着色器 uniform 清理旧变量（撤销 / 重做 / 改写可恢复）；两端 EventSheet 异步解析 uniform 后与换 shader 合并为一条操作 |
-| 85b | 谱面编辑器内编辑 Shader（追加14） | 下个 patch（3.0.1） |
+| 85b | 谱面编辑器内编辑 Shader（追加14） | 3.0.1 计划中（见「3.0.1 计划」A；分支 `feat/shader-editor`） |
 | 86 | kipphi 反解法单调性提前跳出 + 速度序列普通缓动（追加14） | 下个 minor；调研已完成（含表达式近似积分、通用积分/反解接口） |
-| 87 | 提升 grain 与 kipphi 测试覆盖率（追加14） | 待做；目标全部 ≥ 90%，顺手修 grain 失败用例 |
+| 87 | 提升 grain 与 kipphi 测试覆盖率（追加14） | kipphi 已在 3.0.0 完成；grain 剩余部分见「3.0.1 计划」C |
 
 ### 建议实施顺序
 
@@ -606,6 +606,124 @@
     （pointerout 已随边缘滚动一起做了）
 12. 追加6：时间跨度应用到所有编辑器 → 常用值快捷段 → 总览开始值标注 → 播放器整块高度
 13. 追加14：Shader 编辑（本版本）→ 噪域（下个 minor）→ kipphi 反解单调性 / 速度普通缓动（下个 minor）→ 测试覆盖率
+
+### 3.0.1 计划（2026-12-26 起草，待确认）
+
+3.0.0 已发布（`app-v3.0.0`）。3.0.1 是 patch 版本，范围：
+
+- **85b 谱面编辑器内编辑 Shader**（主功能，追加14 原定下个 patch）
+- **68 长按判定线进入可拖拽模式**（追加12 原定下个 patch 合入）
+- **87 继续补 grain 测试覆盖率**（kipphi 已在 3.0.0 补齐，grain 剩余部分；不阻塞发布）
+- 3.0.0 线上回归修复槽位（发现即修，单独提交）
+
+不在 3.0.1：83（放置节点对询问求值器）、84（噪域）、86（反解单调性 / 速度序列普通缓动）——均留到 3.1.0（下个 minor）。
+
+#### A. 85b 谱面编辑器内编辑 Shader
+
+**现状（代码定位）**
+
+- `kipphi`：`Chart.scanAllShaders()`（`src/chart.ts:1070`）只收集**特效节点正在引用**的 `/...` 路径；新建但还没挂到节点上的 shader 不会进候选
+- `@kpa/shared`：`fetchShader` / `fetchTexture` 走 `stripTexturesSegments` 从谱面根目录读文件；写文件只有 `saveTextFile` / `saveBinaryFile` / `uploadTexture`，没有专门的 shader 列表 / 读写接口；`saveTextFile` 不会自动建父目录
+- `kipphi-player`：`Player.loadShader(path)` 已有同名就跳过；`gpu.addShader(shader)` 会覆盖并销毁旧编译结果；`gpu.removeShader` 可用；编译错误在 `compileEffectFor` 里被吞成 `console.warn`，没有校验接口；`warnedShaders` 记录过「未注册」后不会清除
+- 两端播放器都是 `{ renderer: "webgl1" }`
+- 画布：`eventSequenceEditors.setShaderResolver` 先查 `player.gpu.getShader` 再读文件；uniform 缓存只在重新 `setShaderResolver` 时清空
+- 桌面端有 `MonacoEditor.grain`（用户脚本专用，Monaco 走 `monaco-runtime`：dev 本地、prod esm.sh）；Monaco 的 `basic-languages` **没有 GLSL**（只有 WGSL），需要自己注册词法 / 补全
+- 移动端 `EventSheet` 只有 `SuggestionInput` 候选，没有代码编辑器
+- PEZ 导出 `packages/shared/src/exportChart.ts` 只带 textures / videos，没带 `scanAllShaders()`
+
+**1) kipphi-player（需升版本）**
+
+- 新增 `Player.reloadShader(shader)`（或 `setEffectShader`）：注册 / 覆盖着色器并清掉 `warnedShaders` 里对应项；覆盖后 `gpu.addShader` 自动销毁旧编译结果，下一帧生效
+- 新增 `Player.validateShader(shader): string | null`（或 `gpu.validateEffectShader`）：在当前后端显式编译一次，成功返回 `null`，失败返回带 `getShaderInfoLog` / `getProgramInfoLog` 的错误文本，不把失败结果留在 `compiledShaders` 里
+- 可选：`Player.removeShader(name)` 供将来删除 shader 用（本期不做删除 UI 可不加）
+
+**2) `@kpa/shared` 文件接口**
+
+- `listShaders(chartId): Promise<string[]>`：递归扫谱面目录下 `.glsl` / `.frag`（根目录 + 任意子目录），返回以 `/` 开头的路径，去重排序
+- `readShaderFile(chartId, name): Promise<string>`：去掉开头 `/` 后按 `stripTexturesSegments` 归一化读取（复用 `fetchTexture(..., u8)`）
+- `writeShaderFile(chartId, name, content): Promise<void>`：路径校验（去开头 `/`，拒绝空路径、`..`、绝对路径、跳出谱面目录），自动 `mkdir(parent, { recursive: true })` 后 UTF-8 写入
+- 两端共用（移动端已经直接用 `@kpa/shared/background/tauri`）
+- `convertPEZ`：把 `chart.scanAllShaders()` 的自定义 shader 一起打进 zip（保留 `/shaders/...` 相对路径；与 textures 一样先 `RPEChartCompiler.replaceFilename` 处理路径分隔符）
+
+**3) 桌面端 UI**
+
+- 入口：`EventSheet` 特效节点的「着色器」字段旁加「编辑」按钮（值以 `/` 开头时可点）；侧栏新增「着色器」页（列表 + 新建 + 编辑器），没有选中特效节点也能编辑任意谱面 shader
+- `ShaderEditorDialog` / 侧栏页内容：
+  - 左侧 shader 列表（`listShaders` ∪ `chart.scanAllShaders()`，显示 `/path`）
+  - 「新建」：选模板 + 填文件名（用户自己决定要不要加 `/shaders/` 前缀，默认扩展名待确认）→ `writeShaderFile` → `player.reloadShader` → 加入列表并打开
+  - 模板：最小模板 + 内置着色器（chromatic / blur / pixelate 等）转成单文件 GLSL 模板（模板集合待确认）
+  - Monaco：注册 `glsl` 语言（Monarch 词法：注释、预处理、类型、关键字、内置变量、数字；跟随 `theme` 切明暗）；补全内置变量 `uv` / `screenTexture` / `screenSize` / `time` / `gl_FragColor` 和 `uniform float xxx; // %默认值%` 片段；hover 提示内置变量含义
+  - 工具栏：保存 / 确认、重新读取、当前 uniform 列表（名字 / 分量 / 默认值 / 是否缺默认值标记）；编译错误条（来自 `validateShader`）
+  - 实时预览：编辑时 debounce（约 300ms）`validateShader` → 成功则 `player.reloadShader` 立即生效（不落盘）；「保存」才 `writeShaderFile`。编译失败时保留旧着色器继续渲染，不覆盖
+- 保存后：重新 `resolveShaderUniforms` / 清 `eventSequenceEditors` 的 uniform 缓存并重画（总览的「未创建序列」和缺默认值标记刷新）；刷新 `EventSheet` 的 shader 候选（含未引用的新文件）
+
+**4) 移动端 UI**
+
+- 移动端不做代码编辑界面（按待确认 28）：`EventSheet` 着色器字段旁「编辑」打开底部 Sheet
+  - shader 列表（`listShaders` ∪ 已引用）
+  - 从模板新建（模板 + 文件名）
+  - 只读查看源码（可滚动 / 折行，不编译高亮）
+  - 新建后 `player.reloadShader` 并刷新候选；如允许纯文本编辑再另议
+
+**5) 新建 / 切换 shader 与 uniform**
+
+- 新建后如果当前有特效节点：可直接把节点 shader 改为新路径（复用 85a 的「换 shader + 清理不匹配 uniform 合并成一条操作」逻辑，先 `resolveShaderUniforms` 再提交）
+- 修改已有 shader 文件导致 uniform 增减：只刷新标记 / 总览，不自动删除已有动画变量（避免误删数据；自动清理只在 EventSheet 改 effect 时走 85a）
+
+**6) 测试与验证**
+
+- `packages/shared`：`writeShaderFile` 路径校验、`listShaders` 过滤、PEZ 带 shader（可用纯函数拆出测）
+- `packages/canvas`：`setShaderResolver` / uniform 缓存失效后重算（happy-dom）
+- `kipphi-player`：`validateShader` 成功 / 失败文本、`reloadShader` 覆盖后取到新源码
+- 构建：`bun test`、`apps/mobile` `bun run build` / `bun run typecheck`、`apps/desktop` `bun run build:electron`；文案改动后两端 `bun run locales`
+
+#### B. 68 长按判定线进入可拖拽模式（双端）
+
+**现状**
+
+- 判定线列表三种布局：`ordered` / `tree` / `grouped`（两端各一份 `JudgeLineList.grain`，行组件递归 `JudgeLineRow.grain`）
+- `kipphi` 已有：`JudgeLineSwapId`（交换两条线并整段重排 id / `sequenceMap` / `updateAllFloorPositions`）、`JudgeLineInheritanceChangeOperation`（改父线）、`JudgeLineRegroupOperation`（改组）、`JudgeLineGroupCreateOperation`
+- 缺：把一条线从位置 `from` 移到 `to` 的单条操作（一次撤销）；拖拽模式 UI
+
+**1) kipphi 内核**
+
+- 新增 `JudgeLineReorderOperation(chart, from, to)`：移动 `judgeLines[from]` 到 `to`，区间内整体移位并从较前下标 `renumberLinesFrom`，同步 `sequenceMap`（沿用 `JudgeLineSwapId` 的「先摘 key 再挂回」避免撞名）与 `updateAllFloorPositions`
+  - `from === to` / 越界 → `ineffective`
+  - `undo` 反向移动 / 恢复原顺序（等价于一次反向 reorder），一条操作可撤销
+  - 即「多个交换操作复合下沉到 kipphi」的最终形态；比相邻交换 O(n²) 干净
+- 测试：向前 / 向后移动、序列 id 与 `sequenceMap` 一致、撤销还原、无效输入
+
+**2) 双端列表 UI**
+
+- 进入：在任意 `JudgeLineRow` 上 `pointerdown` 按住 1.5s（位移超阈值 / 抬手 / `pointercancel` 取消）→ 进入拖拽模式；`setPointerCapture`
+- 视觉：所有判定线行变成圆角矩形卡片，散开排列并轻微抖动（CSS 动画）；当前按住的那张跟手
+- 三种布局各管各的：
+  - `ordered`：拖到新槽位（显示插入指示线），松手提交 `JudgeLineReorderOperation`
+  - `tree`：拖到另一条线卡片上 → `JudgeLineInheritanceChangeOperation` 设为该线的子线（先 `checkinterdependency` 拒绝自己 / 后代成环）；拖到根区域空白 → 设父线 `null`；子树随父移动
+  - `grouped`：拖到组标题 / 组区域 → `JudgeLineRegroupOperation`；拖回原组无操作
+- 每次松手提交一条操作（一次撤销）；提交后刷新列表（`reflowAll` / `chartLoaded`）
+- 退出：待确认（建议保持模式可连续拖，点空白 / Esc / 返回退出）
+- 边缘自动滚动、多指只处理第一根指针、`pointercancel` 清理
+- 双端都做（桌面鼠标长按同样 1.5s）
+
+**3) 验证**
+
+- kipphi `bun test`（含新增 reorder 测试）
+- `apps/mobile` build / typecheck、`apps/desktop` build:electron
+- 真机 / 桌面手动验证三种布局、撤销重做、折叠组与空父线
+
+#### C. 87 grain 测试覆盖率（并行，不阻塞）
+
+- 基线：89 个测试文件 / 393 测试，`packages/compiler/tests/home-page.test.ts` 失败（找不到 `#/components/dialogs/CreateChartDialog.grain`，顺手修）
+- 低覆盖：`compiler/shadow.ts` 0% / 10.17%、`compiler/tsconfig.ts` 0% / 5.45%、`runtime/styles.ts` 0% / 4.76%、`vite-plugin/index.ts` 66.67% / 21.69%、`vscode/ast-utils.ts` 50% / 33.33%、`vscode/runtime-types.ts` 50% / 41.67%
+- 目标：全部文件 ≥ 90%；只改测试，若发现真 bug 另开修复并升 grain 版本
+- kipphi 已在 3.0.0 完成（637 pass / 0 fail，低覆盖文件已补齐）
+
+#### D. 分支与发布
+
+- 分支：`feat/shader-editor`（85b）、`feat/line-drag-reorder`（68）；各自跑完验证后合入 master
+- 3.0.1 发布前检查：kipphi / kipphi-player / grain 是否有改动（有则 `bun scripts/release.mjs 3.0.1 --all --yes` 会一并 bump 并发布；只有 KPA 改动则只 bump KPA）
+- 提交规范按 AGENTS.md：逻辑改动与格式化 / 生成物分开；文案改完跑两端 `bun run locales`
 
 ### 待确认
 
@@ -693,6 +811,24 @@
 30. 追加14 测试覆盖率：
     - 是否有目标阈值或优先模块（例如先补 kipphi `operation/easy.ts`、`macro.ts`、`evaluator.ts` 和 grain `compiler/shadow.ts`、`runtime/styles.ts`）？没有优先，全部补到至少90%。
     - grain 现有 `home-page.test.ts` 失败是否要顺手修？可
+
+31. 3.0.1 范围确认：85b（Shader 编辑）与 68（判定线拖拽重排）一起在 3.0.1 发布吗？68 若分支进度慢，是等它一起发还是先发 85b？87 grain 覆盖率要算进 3.0.1 吗？
+    - 
+32. Shader 编辑入口形态：
+    - 桌面端：侧栏新增「着色器」页（列表 + Monaco 编辑器）作为主入口，EventSheet 着色器字段旁加「编辑」快捷按钮？还是只做 EventSheet 弹出的对话框？
+    - 移动端：只做「列表 + 从模板新建 + 只读查看源码」，不做代码编辑，可以吗？
+33. 新建 shader 的命名与归属：
+    - 默认扩展名用 `.glsl` 还是 `.frag`？输入框里用户自己写 `/shaders/xxx` 前缀还是只填文件名？
+    - 从模板新建后，要不要自动把当前特效节点的 shader 改成这个新文件（并走 85a 的 uniform 清理）？
+34. Shader 模板集合：只给一个最小模板，还是把内置着色器（chromatic / blur / pixelate 等）也做成可选模板？
+35. Shader 保存 / 预览 / 报错：
+    - 编辑时 debounce 校验并实时预览（不落盘），点保存才写文件；还是只有点保存才编译应用？
+    - 编译失败时禁止保存（保留旧文件与旧着色器），还是允许保存坏文件（播放器继续用旧的）？
+    - 缺默认值标记显示在编辑器 uniform 列表里就够，还是也要在事件总览标？
+36. 修改已有 shader 导致 uniform 变化时，已有动画变量要自动删掉不匹配的吗？还是只刷新标记、不删数据？
+37. 判定线拖拽模式：
+    - 进入后拖完一次就退出，还是保持拖拽模式可连续拖、点空白 / Esc / 返回才退出？
+    - 树形布局拖到空白处是否表示设为无父线？分组布局拖到空白处怎么处理？折叠中的组能作为放置目标吗？
 
 
 
