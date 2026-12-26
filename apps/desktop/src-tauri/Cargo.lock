@@ -1898,7 +1898,7 @@ dependencies = [
 
 [[package]]
 name = "kipphi-apparatus"
-version = "3.0.0-beta.5"
+version = "3.0.0"
 dependencies = [
  "async-stream",
  "futures",
